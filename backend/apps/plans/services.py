@@ -81,8 +81,9 @@ def validate_composition(composition: CompositionVersion) -> tuple[list[str], li
     """Retorna (erros, avisos). Erros impedem aprovação (KIT-03).
 
     As quantidades são referência de curadoria: não há "total prometido" ao cliente. O que é regra: cada vaga tem
-    categoria de kit com SKU candidato, as categorias pertencem ao box (e só a ele, salvo exceção marcada) e
-    Originals não entram enquanto estiverem suspensos.
+    categoria de kit, as categorias pertencem ao box (e só a ele, salvo exceção marcada) e
+    Originals não entram enquanto estiverem suspensos. Vaga sem SKU candidato é só aviso: a composição pode ir ao ar
+    antes do estoque (o cliente vê o que o box contempla) e a curadoria pede revisão até haver produto.
     """
     from apps.catalog.originals import is_originals_category, originals_enabled
 
@@ -124,7 +125,7 @@ def validate_composition(composition: CompositionVersion) -> tuple[list[str], li
                 candidates = candidates.exclude(product__is_originals=True)
             cheapest = candidates.order_by("cost_cents").values_list("cost_cents", flat=True).first()
             if cheapest is None:
-                errors.append(f"{name} não tem nenhum SKU candidato ativo.")
+                warnings.append(f"{name} não tem nenhum SKU candidato ativo. A curadoria vai pedir revisão até haver produto.")
             else:
                 min_cost += cheapest * line.quantity
     if plan.max_cost_cents and min_cost > plan.max_cost_cents:

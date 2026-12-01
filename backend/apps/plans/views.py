@@ -49,7 +49,14 @@ class PlanSerializer(serializers.ModelSerializer):
         comp = obj.current_composition()
         if comp is None:
             return None
-        return {"categories": [line.display_name for line in comp.ordered_lines() if line.quantity > 0]}
+        from apps.catalog.originals import is_originals_category, originals_enabled
+
+        hide = not originals_enabled()
+        names = [
+            line.display_name for line in comp.ordered_lines()
+            if line.quantity > 0 and not (hide and line.categories() and all(is_originals_category(c) for c in line.categories()))
+        ]
+        return {"categories": names}
 
     def get_available(self, obj) -> bool:
         offer = self._offer(obj)

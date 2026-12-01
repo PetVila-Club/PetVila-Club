@@ -112,8 +112,10 @@ def test_invalid_compositions_are_not_approved(staff):
     empty_cat = Category.objects.create(slug="vazia", name="Categoria sem SKU", is_kit_category=True)
     no_candidates = _draft("essential", {})
     no_candidates.lines.create(category=empty_cat, quantity=1)
-    errors, _ = services.validate_composition(no_candidates)
-    assert any("candidato" in e for e in errors)
+    errors, warnings = services.validate_composition(no_candidates)
+    # Sem produto ainda: o box pode ir ao ar mostrando o que contempla; a curadoria pede revisão.
+    assert not any("candidato" in e for e in errors)
+    assert any("candidato" in w for w in warnings)
     assert any("elegíveis" in e for e in errors)  # categoria fora das elegíveis do box
 
 
@@ -196,3 +198,37 @@ def test_originals_are_hidden_unsellable_and_out_of_curation_while_disabled(api,
     assert sku.is_sellable()
     assert check_compatibility(sku, {"size": "pequeno"}).status == "ok"
     assert api.get("/api/v1/plans/care/").json()["extras"][0]["title"] == "PetVila Originals"
+
+
+def test_public_composition_hides_originals_slot_while_disabled(api, seeded):
+    """Composição antiga ainda publicada com vaga de Originals não pode mostrar a vaga ao cliente."""
+    from django.utils import timezone
+
+    from apps.plans.models import CompositionLine
+
+    plan = Plan.objects.get(code="care")
+    originals, _ = Category.objects.get_or_create(slug="originals", defaults={"name": "Surpresa PetVila Originals",
+                                                                               "is_kit_category": True})
+    snack = Category.objects.get(slug="snack-natural")
+    comp = CompositionVersion.objects.create(plan=plan, version=99, status=CompositionVersion.Status.PUBLISHED,
+                                             valid_from=timezone.now())
+    CompositionLine.objects.create(composition=comp, category=snack, quantity=2, sort=1)
+    CompositionLine.objects.create(composition=comp, category=originals, quantity=1, sort=2)
+
+    categories = api.get("/api/v1/plans/care/").json()["composition"]["categories"]
+    assert "Surpresa PetVila Originals" not in categories
+    assert snack.name in categories
+
+
+def test_box_without_products_yet_can_publish_and_shows_its_contents(api, staff):
+    """Antes do estoque físico, o box vai ao ar mostrando o que contempla; a vaga vazia só gera aviso."""
+    plan = Plan.objects.get(code="essential")
+    empty_cat = Category.objects.create(slug="higiene-nova", name="Higiene nova sem produto", is_kit_category=True)
+    plan.eligible_categories.add(empty_cat)
+    comp = _draft("essential", {})
+    comp.lines.create(label="Higiene nova", category=empty_cat, quantity=1, sort=99)
+
+    services.approve_composition(comp, staff["curador"])
+    services.publish_composition(comp, staff["gestor"])
+
+    assert "Higiene nova" in api.get("/api/v1/plans/essential/").json()["composition"]["categories"]
