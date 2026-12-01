@@ -112,8 +112,10 @@ def test_invalid_compositions_are_not_approved(staff):
     empty_cat = Category.objects.create(slug="vazia", name="Categoria sem SKU", is_kit_category=True)
     no_candidates = _draft("essential", {})
     no_candidates.lines.create(category=empty_cat, quantity=1)
-    errors, _ = services.validate_composition(no_candidates)
-    assert any("candidato" in e for e in errors)
+    errors, warnings = services.validate_composition(no_candidates)
+    # Sem produto ainda: o box pode ir ao ar mostrando o que contempla; a curadoria pede revisão.
+    assert not any("candidato" in e for e in errors)
+    assert any("candidato" in w for w in warnings)
     assert any("elegíveis" in e for e in errors)  # categoria fora das elegíveis do box
 
 
@@ -216,3 +218,17 @@ def test_public_composition_hides_originals_slot_while_disabled(api, seeded):
     categories = api.get("/api/v1/plans/care/").json()["composition"]["categories"]
     assert "Surpresa PetVila Originals" not in categories
     assert snack.name in categories
+
+
+def test_box_without_products_yet_can_publish_and_shows_its_contents(api, staff):
+    """Antes do estoque físico, o box vai ao ar mostrando o que contempla; a vaga vazia só gera aviso."""
+    plan = Plan.objects.get(code="essential")
+    empty_cat = Category.objects.create(slug="higiene-nova", name="Higiene nova sem produto", is_kit_category=True)
+    plan.eligible_categories.add(empty_cat)
+    comp = _draft("essential", {})
+    comp.lines.create(label="Higiene nova", category=empty_cat, quantity=1, sort=99)
+
+    services.approve_composition(comp, staff["curador"])
+    services.publish_composition(comp, staff["gestor"])
+
+    assert "Higiene nova" in api.get("/api/v1/plans/essential/").json()["composition"]["categories"]
