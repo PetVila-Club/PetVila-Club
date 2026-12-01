@@ -15,6 +15,7 @@ from apps.inventory.models import StockLevel, StockMovement
 from apps.logistics import services as logistics
 from apps.logistics.models import Shipment
 from apps.payments.asaas import get_client
+from apps.plans import services as plan_services
 from apps.plans.models import Plan
 from apps.subscriptions.models import Cycle, Subscription
 
@@ -51,8 +52,10 @@ def run_until_shipped(kit, staff):
     return shipment
 
 
-def test_essential_with_pending_price_cannot_be_contracted(auth, tutor):
-    response = contract(auth(tutor), tutor, [tutor.dogs.first()], plan="essential")
+def test_box_without_published_offer_cannot_be_contracted(auth, tutor, staff):
+    happy = Plan.objects.get(code="happy")
+    plan_services.archive_offer(happy.current_offer(), staff["gestor"], "teste")
+    response = contract(auth(tutor), tutor, [tutor.dogs.first()], plan="happy")
     assert response.status_code == 400
     assert response.json()["code"] == "offer_unavailable"
 
@@ -78,9 +81,10 @@ def test_full_care_cycle_two_dogs(auth, api, tutor, staff):
     assert result["created"] == 2
     kits = {k.dog.name: k for k in CycleKit.objects.all()}
 
-    # H01: Care com 10 unidades
+    # Care: 5 unidades de referência (1 mordedor, 2 snacks naturais, 1 complemento, 1 snack funcional)
     for kit in kits.values():
-        assert sum(line.quantity for line in kit.active_lines) == 10
+        assert sum(line.quantity for line in kit.active_lines) == 5
+        assert all(line.slot_id for line in kit.active_lines)
     # PET-02: Paçoca (restrição frango) não recebe frango; Thor (restrição látex) não recebe látex
     pacoca_skus = {line.sku for line in kits["Paçoca"].active_lines}
     assert not any(s.contains.filter(code="frango").exists() for s in pacoca_skus)
@@ -132,8 +136,8 @@ def test_substitution_on_stockout_and_review_of_delivered_sku(auth, api, tutor, 
     kit = curation.generate_kit(Cycle.objects.get(subscription_id=sub["id"]))
     curation.approve_kit(kit, actor=staff["curador"], note="ok")
 
-    # Ruptura: o brinquedo escolhido acaba antes do fechamento
-    toy_line = kit.active_lines.get(category__slug="brinquedo")
+    # Ruptura: o mordedor escolhido acaba antes do fechamento
+    toy_line = kit.active_lines.get(slot__label="Mordedor")
     level = StockLevel.objects.get(sku=toy_line.sku)
     level.physical = level.reserved
     level.save()
@@ -146,8 +150,8 @@ def test_substitution_on_stockout_and_review_of_delivered_sku(auth, api, tutor, 
     latex = SKU.objects.get(product__slug="mordedor-latex")
     with pytest.raises(DomainError):
         curation.substitute_line(toy_line, latex, actor=staff["curador"], justification="ruptura")
-    replacement = SKU.objects.get(product__slug="corda-algodao") if toy_line.sku.product.slug != "corda-algodao" \
-        else SKU.objects.get(product__slug="bolinha-vila")
+    replacement = SKU.objects.get(product__slug="mordedor-nylon-osso") if toy_line.sku.product.slug != "mordedor-nylon-osso" \
+        else SKU.objects.get(product__slug="biobone-g")
     new_line = curation.substitute_line(toy_line, replacement, actor=staff["curador"], justification="Ruptura do original")
     kit.refresh_from_db()
     shipment = run_until_shipped_after_approval(kit, staff)

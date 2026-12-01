@@ -7,7 +7,7 @@ export const SIZES = ['pequeno', 'medio', 'grande'] as const;
 export const AGES = ['filhote', 'jovem', 'adulto', 'senior'] as const;
 export const INTERESTS = ['alimentacao', 'brinquedos', 'higiene', 'passeios', 'organizacao', 'viagens'] as const;
 /** Plano de interesse. '' = não informado (leads anteriores ao campo). */
-export const PLANS = ['essential', 'care', 'undecided'] as const;
+export const PLANS = ['happy', 'essential', 'care', 'undecided'] as const;
 export type PreferredPlan = (typeof PLANS)[number];
 export const isPlan = (v: unknown): v is PreferredPlan => (PLANS as readonly unknown[]).includes(v);
 export const UFS = [

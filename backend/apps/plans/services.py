@@ -26,6 +26,9 @@ def approve_offer(offer: OfferVersion, actor, note: str) -> OfferVersion:
         raise DomainError("Só ofertas em rascunho podem ser aprovadas.")
     if not offer.price_cents:
         raise DomainError("Oferta sem preço não pode ser aprovada. O preço deste plano continua pendente.", code="price_pending")
+    missing = [m for m in (offer.commitment_options or []) if not offer.price_for(m)]
+    if missing:
+        raise DomainError(f"Defina o preço das modalidades {missing} antes de aprovar.", code="price_pending")
     if not note.strip():
         raise DomainError("Registre a aprovação (quem decidiu e em qual instância).")
     offer.status = OfferVersion.Status.APPROVED
@@ -75,46 +78,71 @@ def archive_offer(offer: OfferVersion, actor, reason: str) -> OfferVersion:
 
 
 def validate_composition(composition: CompositionVersion) -> tuple[list[str], list[str]]:
-    """Retorna (erros, avisos). Erros impedem aprovação (KIT-03)."""
+    """Retorna (erros, avisos). Erros impedem aprovação (KIT-03).
+
+    As quantidades são referência de curadoria: não há "total prometido" ao cliente. O que é regra: cada vaga tem
+    categoria de kit com SKU candidato, as categorias pertencem ao box (e só a ele, salvo exceção marcada) e
+    Originals não entram enquanto estiverem suspensos.
+    """
+    from apps.catalog.originals import is_originals_category, originals_enabled
+
     errors: list[str] = []
     warnings: list[str] = []
-    lines = list(composition.lines.select_related("category"))
+    plan = composition.plan
+    lines = composition.ordered_lines()
     if not lines:
-        errors.append("A composição não tem nenhuma categoria.")
-    seen = set()
+        errors.append("A composição não tem nenhuma vaga.")
+    eligible = set(plan.eligible_categories.values_list("pk", flat=True))
+    others = {}
+    for other in Plan.objects.filter(is_active=True).exclude(pk=plan.pk).prefetch_related("eligible_categories"):
+        for cat in other.eligible_categories.all():
+            others.setdefault(cat.pk, other.name)
+    seen: dict[int, str] = {}
+    min_cost = 0
     for line in lines:
+        name = line.display_name
+        cats = line.categories()
         if line.quantity < 0:
-            errors.append(f"Quantidade negativa em {line.category.name}.")
-        if line.category_id in seen:
-            errors.append(f"{line.category.name} aparece mais de uma vez (item contado duas vezes).")
-        seen.add(line.category_id)
-        if not line.category.is_kit_category:
-            errors.append(f"{line.category.name} não é uma categoria de kit.")
-        if line.quantity > 0:
-            candidates = SKU.objects.filter(product__category=line.category, is_active=True, product__is_active=True)
-            if not candidates.exists():
-                errors.append(f"{line.category.name} não tem nenhum SKU candidato ativo.")
-    total = sum(line.quantity for line in lines if line.counts_toward_total)
-    if total != composition.plan.base_item_count:
-        msg = (
-            f"Total de {total} itens difere da base pública de {composition.plan.base_item_count} itens do "
-            f"{composition.plan.name}. Exige confirmação de nova versão e revisão da oferta."
+            errors.append(f"Quantidade negativa em {name}.")
+        if not cats:
+            errors.append(f"A vaga {name} não tem categoria.")
+        for cat in cats:
+            if cat.pk in seen:
+                warnings.append(f"{cat.name} aparece em duas vagas ({seen[cat.pk]} e {name}).")
+            seen[cat.pk] = name
+            if not cat.is_kit_category:
+                errors.append(f"{cat.name} não é uma categoria de kit.")
+            if not originals_enabled() and is_originals_category(cat):
+                errors.append(f"{cat.name}: PetVila Originals estão suspensos e não entram nos boxes.")
+            if eligible and cat.pk not in eligible:
+                errors.append(f"{cat.name} não está entre as categorias elegíveis do {plan.name}.")
+            if cat.pk in others and not cat.shared_between_boxes:
+                errors.append(f"{cat.name} pertence ao {others[cat.pk]}. Cada categoria compõe um único box.")
+        if line.quantity > 0 and cats:
+            candidates = SKU.objects.filter(product__category__in=cats, is_active=True, product__is_active=True)
+            if not originals_enabled():
+                candidates = candidates.exclude(product__is_originals=True)
+            cheapest = candidates.order_by("cost_cents").values_list("cost_cents", flat=True).first()
+            if cheapest is None:
+                errors.append(f"{name} não tem nenhum SKU candidato ativo.")
+            else:
+                min_cost += cheapest * line.quantity
+    if plan.max_cost_cents and min_cost > plan.max_cost_cents:
+        warnings.append(
+            f"Mesmo com os SKUs mais baratos de cada vaga, o custo fica acima do teto interno do {plan.name}. "
+            "A curadoria vai pedir revisão."
         )
-        if composition.total_change_confirmed:
-            warnings.append(msg)
-        else:
-            errors.append(msg)
     return errors, warnings
 
 
 def diff_compositions(new: CompositionVersion, old: CompositionVersion | None) -> list[dict]:
-    old_map = {line.category.slug: line.quantity for line in old.lines.select_related("category")} if old else {}
-    new_map = {line.category.slug: line.quantity for line in new.lines.select_related("category")}
+    old_map = {line.display_name: line.quantity for line in old.ordered_lines()} if old else {}
+    new_map = {line.display_name: line.quantity for line in new.ordered_lines()}
     rows = []
-    for slug in sorted(set(old_map) | set(new_map)):
-        before, after = old_map.get(slug, 0), new_map.get(slug, 0)
+    for key in sorted(set(old_map) | set(new_map)):
+        before, after = old_map.get(key, 0), new_map.get(key, 0)
         if before != after:
-            rows.append({"category": slug, "before": before, "after": after})
+            rows.append({"category": key, "before": before, "after": after})
     return rows
 
 
@@ -172,8 +200,10 @@ def clone_composition(composition: CompositionVersion, actor) -> CompositionVers
     version = (plan.compositions.aggregate(m=Max("version"))["m"] or 0) + 1
     draft = CompositionVersion.objects.create(plan=plan, version=version, created_by=actor,
                                               notes=f"Criada a partir da v{composition.version}")
-    for line in composition.lines.all():
-        draft.lines.create(category=line.category, quantity=line.quantity, counts_toward_total=line.counts_toward_total)
+    for line in composition.ordered_lines():
+        new_line = draft.lines.create(label=line.label, category=line.category, quantity=line.quantity,
+                                      counts_toward_total=line.counts_toward_total, sort=line.sort)
+        new_line.eligible_categories.set(line.eligible_categories.all())
     audit(actor, "composition_cloned", draft, changes={"from": composition.pk})
     return draft
 
@@ -208,9 +238,9 @@ def recommend_plan_for_cart(lines) -> dict | None:
         if offer is None or not offer.price_cents:
             continue
         composition = plan.current_composition()
-        covered = set()
+        covered = {c.slug for c in plan.eligible_categories.all()}
         if composition:
-            covered = {line.category.slug for line in composition.lines.select_related("category") if line.quantity > 0}
+            covered |= {c.slug for line in composition.ordered_lines() if line.quantity > 0 for c in line.categories()}
         score = sum(line.quantity for line in lines if line.sku.product.category.slug in covered)
         candidates.append((score, plan.highlight, -plan.sort, plan, offer))
     if not candidates:
@@ -233,6 +263,7 @@ def recommend_plan_for_cart(lines) -> dict | None:
         "tagline": plan.tagline,
         "highlight": plan.highlight,
         "price_cents": offer.price_cents,
+        "from_price_cents": min(row["price_cents"] for row in offer.price_table()) if offer.price_table() else offer.price_cents,
         "matches_cart": score > 0,
         "top_item": top.sku.product.name,
         "department_slug": dept_slug,

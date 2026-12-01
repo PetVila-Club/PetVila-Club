@@ -20,6 +20,7 @@ export default function Checkout() {
   const [billing, setBilling] = useState('PIX');
   const [quote, setQuote] = useState<Quote | null>(null);
   const [accept, setAccept] = useState(false);
+  const [useCredit, setUseCredit] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,6 +37,15 @@ export default function Checkout() {
 
   if (!cart.items.length) return <div className="wrap page"><Empty title="Carrinho vazio"><Link className="btn" to="/loja">Ir para a loja</Link></Empty></div>;
 
+  // Mesma regra do servidor: o que sobra para pagar respeita a cobrança mínima do provedor (R$ 5,00).
+  const MIN_CHARGE = 500;
+  const balance = quote?.credit_available_cents ?? 0;
+  const creditCents = !quote || balance <= 0 ? 0
+    : balance >= quote.total_cents ? quote.total_cents
+    : Math.min(balance, Math.max(0, quote.total_cents - MIN_CHARGE));
+  const appliedCredit = useCredit ? creditCents : 0;
+  const toPay = quote ? quote.total_cents - appliedCredit : 0;
+
   const confirm = async () => {
     if (!quote || !addressId) return;
     setBusy(true);
@@ -43,7 +53,8 @@ export default function Checkout() {
     setNotice('');
     try {
       const order = await api<Order>('/checkout/store/', {
-        body: { items, address_id: addressId, billing_type: billing, expected_total_cents: quote.total_cents, accept_terms: accept },
+        body: { items, address_id: addressId, billing_type: billing, expected_total_cents: quote.total_cents, accept_terms: accept,
+          use_credit: useCredit && creditCents > 0 },
         headers: { 'Idempotency-Key': key.current },
       });
       cart.clear();
@@ -94,6 +105,16 @@ export default function Checkout() {
                 <div className="summary__row"><span>Frete{quote.zone ? ` (${quote.zone})` : ''}</span><span>{money(quote.shipping_cents)}</span></div>
                 {quote.eta_days && <div className="summary__row small muted"><span>Prazo estimado</span><span>{quote.eta_days} dias úteis após a confirmação</span></div>}
                 <div className="summary__row summary__row--total"><span>Total</span><span>{money(quote.total_cents)}</span></div>
+                {creditCents > 0 && (
+                  <>
+                    <label className="check small">
+                      <input type="checkbox" checked={useCredit} onChange={(e) => setUseCredit(e.target.checked)} />
+                      <span>Usar meu crédito PetVila (saldo de {money(balance)})</span>
+                    </label>
+                    {useCredit && <div className="summary__row"><span>Crédito PetVila</span><span>− {money(appliedCredit)}</span></div>}
+                    {useCredit && <div className="summary__row summary__row--total"><span>A pagar</span><span>{money(toPay)}</span></div>}
+                  </>
+                )}
                 <p className="small muted">Compra única, sem cobrança recorrente.</p>
               </div>
               {quote.problems.map((p) => <Alert tone="warn" key={p}>{p}</Alert>)}
@@ -105,7 +126,7 @@ export default function Checkout() {
               {error && <Alert tone="error">{error}</Alert>}
               <button type="button" className="btn btn--brand btn--block" onClick={confirm}
                 disabled={busy || !accept || !quote.can_checkout || !user?.cpf}>
-                {busy ? 'Gerando cobrança…' : `Confirmar e pagar ${money(quote.total_cents)}`}
+                {busy ? 'Gerando cobrança…' : toPay === 0 ? 'Confirmar pedido com crédito' : `Confirmar e pagar ${money(toPay)}`}
               </button>
             </>
           )}

@@ -28,6 +28,7 @@ class Payment(TimeStampedModel):
     class Purpose(models.TextChoices):
         ORDER = "order", "Pedido avulso"
         SUBSCRIPTION = "subscription", "Ciclo de assinatura"
+        ADJUSTMENT = "adjustment", "Diferença de troca de box"
 
     provider = models.CharField(max_length=20, default="asaas")
     purpose = models.CharField("finalidade", max_length=20, choices=Purpose.choices)

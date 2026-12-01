@@ -3,18 +3,16 @@
  * Artes da embalagem PetVila, vetorizadas do print das caixas (src/assets/brand).
  * Decorativas: entram inline e escondidas do leitor de tela. O cão herda a cor do `color`.
  */
-import caixas from '../assets/brand/caixas-petvila.svg?raw';
-import caixa from '../assets/brand/caixa-petvila.svg?raw';
 import cao from '../assets/brand/cao-petvila.svg?raw';
 import vila from '../assets/brand/vila-panorama.svg?raw';
 
 interface Props {
-  art: 'caixas' | 'caixa' | 'cao' | 'vila';
+  art: 'cao' | 'vila';
   class?: string;
   [key: `data-${string}`]: string | number | undefined;
 }
 const { art, class: cls = '', ...attrs } = Astro.props;
-const raw = { caixas, caixa, cao, vila }[art];
+const raw = { cao, vila }[art];
 const svg = raw.replace(/\s(role|aria-label)="[^"]*"/g, '').replace('<svg ', '<svg aria-hidden="true" focusable="false" ');
 ---
 

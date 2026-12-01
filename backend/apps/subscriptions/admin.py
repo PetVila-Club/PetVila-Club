@@ -4,7 +4,7 @@ from apps.core.admin_utils import ReadOnlyAdminMixin, ReasonForm, form_action
 from apps.core.services import format_brl
 
 from . import services
-from .models import Cycle, Subscription, SubscriptionEvent
+from .models import BoxChange, Cycle, Subscription, SubscriptionEvent
 
 
 class CycleInline(ReadOnlyAdminMixin, admin.TabularInline):
@@ -23,12 +23,13 @@ class EventInline(ReadOnlyAdminMixin, admin.TabularInline):
 
 @admin.register(Subscription)
 class SubscriptionAdmin(admin.ModelAdmin):
-    list_display = ["number", "user", "kind", "plan", "dog", "status", "value", "next_billing_date", "cancel_effective_date"]
+    list_display = ["number", "user", "kind", "plan", "dog", "status", "value", "commitment_months", "commitment_ends_on",
+                    "next_billing_date", "cancel_effective_date"]
     list_filter = ["kind", "status", "plan", "billing_type"]
     search_fields = ["user__email", "user__full_name", "dog__name", "asaas_subscription_id"]
     readonly_fields = [f.name for f in Subscription._meta.fields]
     inlines = [CycleInline, EventInline]
-    actions = ["cancel_action", "pause_action", "resume_action"]
+    actions = ["cancel_action", "release_commitment_action", "pause_action", "resume_action"]
 
     def has_add_permission(self, request):
         return False
@@ -43,6 +44,12 @@ class SubscriptionAdmin(admin.ModelAdmin):
     @form_action(form_class=ReasonForm, title="Cancelar assinatura (atendimento assistido)", success="Cancelamento registrado")
     def cancel_action(self, request, obj, data):
         services.cancel_subscription(obj, actor=request.user, reason=data["note"])
+
+    @form_action(form_class=ReasonForm, title="Liberar da fidelidade e cancelar agora (Gestor)",
+                 description="Exceção à fidelidade. Só o Gestor, com justificativa registrada.",
+                 success="Cancelamento liberado")
+    def release_commitment_action(self, request, obj, data):
+        services.cancel_subscription(obj, actor=request.user, reason=data["note"], override=True)
 
     @form_action(form_class=ReasonForm, title="Pausar assinatura", success="Assinatura pausada")
     def pause_action(self, request, obj, data):
@@ -75,3 +82,22 @@ class CycleAdmin(admin.ModelAdmin):
         from apps.curation.services import generate_kit
 
         run_each(self, request, queryset, lambda c: generate_kit(c, actor=request.user), "Sugestões geradas")
+
+
+@admin.register(BoxChange)
+class BoxChangeAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
+    """Fila de trocas de box. Aplicadas pela rotina diária no corte do ciclo de início."""
+
+    list_display = ["subscription", "from_plan", "to_plan", "status", "effective_on", "effective_cycle_number", "price",
+                    "adjustment", "adjustment_value"]
+    list_filter = ["status", "to_plan", "adjustment"]
+    search_fields = ["subscription__user__email", "subscription__dog__name"]
+    readonly_fields = [f.name for f in BoxChange._meta.fields]
+
+    @admin.display(description="valor mensal")
+    def price(self, obj):
+        return f"{format_brl(obj.from_price_cents)} → {format_brl(obj.to_price_cents)}"
+
+    @admin.display(description="diferença")
+    def adjustment_value(self, obj):
+        return format_brl(obj.adjustment_cents) if obj.adjustment_cents else "—"

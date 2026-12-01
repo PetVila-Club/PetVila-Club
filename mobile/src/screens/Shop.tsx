@@ -21,12 +21,13 @@ export function HomeScreen({ navigation }: NativeStackScreenProps<RootStack, 'Ta
         <Card key={plan.code} dark={plan.highlight}>
           <Text variant="h2" style={plan.highlight && { color: colors.chamego }}>{plan.name}</Text>
           <Text style={[{ fontFamily: fonts.bold }, plan.highlight && { color: colors.chamego }]}>{plan.tagline}</Text>
-          {plan.composition?.lines.filter((l) => l.quantity > 0).map((l) => (
-            <Text key={l.category} variant="small" style={plan.highlight && { color: colors.chamego }}>{l.quantity} × {l.category_name}</Text>
+          {plan.purpose ? <Text variant="small" style={plan.highlight && { color: colors.chamego }}>{plan.purpose}</Text> : null}
+          {plan.composition?.categories.map((c) => (
+            <Text key={c} variant="small" style={plan.highlight && { color: colors.chamego }}>• {c}</Text>
           ))}
-          <Text variant="small" style={[{ fontFamily: fonts.bold }, plan.highlight && { color: colors.chamego }]}>{plan.composition?.total_items} itens por mês</Text>
+          <Text variant="small" style={[{ fontFamily: fonts.bold }, plan.highlight && { color: colors.chamego }]}>Frete grátis em todas as entregas do box</Text>
           {plan.offer ? (
-            <Text variant="price" style={plan.highlight && { color: colors.chamego }}>{money(plan.offer.price_cents)}<Text variant="small" style={plan.highlight && { color: colors.chamego }}> /mês</Text></Text>
+            <Text variant="price" style={plan.highlight && { color: colors.chamego }}><Text variant="small" style={plan.highlight && { color: colors.chamego }}>a partir de </Text>{money(plan.offer.from_price_cents)}<Text variant="small" style={plan.highlight && { color: colors.chamego }}> /mês</Text></Text>
           ) : (
             <Text variant="small" style={plan.highlight && { color: colors.chamego }}>Preço em aprovação. Em breve.</Text>
           )}

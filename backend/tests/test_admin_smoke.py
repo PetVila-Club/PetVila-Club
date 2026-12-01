@@ -22,9 +22,9 @@ def test_admin_index_shows_routine(admin_client, seeded):
 
 
 def test_form_action_intermediate_page(admin_client, seeded):
-    from apps.plans.models import OfferVersion
+    from apps.plans.models import OfferVersion, Plan
 
-    offer = OfferVersion.objects.get(plan__code="essential")
+    offer = OfferVersion.objects.create(plan=Plan.objects.get(code="essential"), version=99, price_cents=None)
     response = admin_client.post("/painel/plans/offerversion/", {"action": "approve", "_selected_action": [offer.pk]})
     assert response.status_code == 200
     assert "Justificativa" in response.content.decode()

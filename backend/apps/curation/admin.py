@@ -6,6 +6,7 @@ from django.utils.html import format_html, format_html_join
 
 from apps.catalog.models import SKU
 from apps.core.admin_utils import OptionalReasonForm, ReadOnlyAdminMixin, ReasonForm, form_action, run_each
+from apps.core.services import format_brl
 
 from . import services
 from .models import CycleKit, KitLine
@@ -77,14 +78,16 @@ class CycleKitAdmin(admin.ModelAdmin):
             chosen = ", ".join(f"{c['sku']} ×{c['chosen_units']} ({c['score']:+d})" for c in cat["candidates"] if c["chosen_units"])
             others = ", ".join(f"{c['sku']} ({c['score']:+d})" for c in cat["candidates"] if not c["chosen_units"])
             rejected = "; ".join(f"{r['sku']}: {r['reason']}" for r in cat["rejected"])
-            rows.append((cat["category"], cat["quantity"], chosen or "—", others or "—", rejected or "—"))
+            rows.append((cat.get("slot") or cat["category"], cat["quantity"], chosen or "—", others or "—", rejected or "—"))
         table = format_html_join(
             "", "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>", rows,
         )
         return format_html(
-            "<p>Regras {} · pesos {}</p><table><tr><th>Categoria</th><th>Qtd</th><th>Escolhidos</th><th>Outros elegíveis</th>"
+            "<p>Regras {} · pesos {} · custo da sugestão {} (teto interno {})</p><table><tr><th>Vaga</th><th>Qtd</th><th>Escolhidos</th><th>Outros elegíveis</th>"
             "<th>Rejeitados e motivo</th></tr>{}</table>",
-            obj.engine_version, json.dumps(obj.trace.get("weights", {})), table,
+            obj.engine_version, json.dumps(obj.trace.get("weights", {})),
+            format_brl(obj.trace["cost_cents"]) if obj.trace.get("cost_cents") is not None else "—",
+            format_brl(obj.trace["max_cost_cents"]) if obj.trace.get("max_cost_cents") else "sem teto", table,
         )
 
     @admin.display(description="cópia congelada no fechamento")

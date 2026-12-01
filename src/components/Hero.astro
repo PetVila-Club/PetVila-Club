@@ -1,7 +1,7 @@
 ---
 import CtaButton from './CtaButton.astro';
 import Photo from './Photo.astro';
-import BrandArt from './BrandArt.astro';
+import BoxPhoto from './BoxPhoto.astro';
 import { photos } from '../content/photos';
 import { hero } from '../content/copy';
 const words = hero.headline.split(' ');
@@ -16,7 +16,7 @@ const words = hero.headline.split(' ');
     <div class="hero__photo" data-depth="-8" data-scroll-speed="0.12">
       <Photo photo={photos.hero} shape="arch" ratio="3:4" sizes="(min-width: 760px) 24rem, 40vw" priority class="hero__ph" />
     </div>
-    <div aria-hidden="true" class="hero__ill" data-depth="22" data-scroll-speed="-0.3"><BrandArt art="caixa" /></div>
+    <div aria-hidden="true" class="hero__ill" data-depth="22" data-scroll-speed="-0.3"><BoxPhoto sizes="(min-width: 760px) 18rem, 30vw" priority /></div>
     <svg aria-hidden="true" class="hero__squiggle" data-depth="-26" viewBox="0 0 220 60"><path d="M4 40 C 30 4, 52 4, 70 32 S 110 58, 130 28 S 178 2, 216 30" fill="none" stroke="var(--fucinho)" stroke-width="4" stroke-linecap="round" pathLength="1" /></svg>
   </div>
 
@@ -89,9 +89,9 @@ const words = hero.headline.split(' ');
     top: 17vh;
     rotate: 4deg;
   }
-  /* Caixa PetVila em 3D, vetorizada do print da embalagem. */
+  /* Foto real das caixas PetVila, recortada. */
   .hero__ill {
-    width: min(19vw, 16rem);
+    width: min(22vw, 18rem);
     right: 31vw;
     top: 44vh;
     filter: drop-shadow(0 1.2rem 1.4rem color-mix(in srgb, var(--fucinho) 22%, transparent));

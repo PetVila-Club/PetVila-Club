@@ -5,7 +5,8 @@ from rest_framework.response import Response
 from apps.orders.views import client_ip
 from apps.payments.serializers import PaymentSerializer
 
-from .models import Cycle, Subscription
+from . import box_change
+from .models import BoxChange, Cycle, Subscription
 from .services import (
     cancel_subscription,
     contract_food,
@@ -26,11 +27,30 @@ class CycleSerializer(serializers.ModelSerializer):
                   "shipping_cents", "paid_at"]
 
 
+class BoxChangeSerializer(serializers.ModelSerializer):
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    from_plan_name = serializers.CharField(source="from_plan.name", read_only=True)
+    to_plan_name = serializers.CharField(source="to_plan.name", read_only=True)
+    to_plan_code = serializers.CharField(source="to_plan.code", read_only=True)
+    adjustment_label = serializers.CharField(source="get_adjustment_display", read_only=True)
+    adjustment_payment_url = serializers.CharField(source="adjustment_payment.invoice_url", default=None, read_only=True)
+
+    class Meta:
+        model = BoxChange
+        fields = ["id", "status", "status_label", "from_plan_name", "to_plan_name", "to_plan_code", "from_price_cents",
+                  "to_price_cents", "effective_on", "adjustment", "adjustment_label", "adjustment_cents",
+                  "adjustment_payment_url", "adjustment_paid_at", "created_at"]
+
+
 class SubscriptionSerializer(serializers.ModelSerializer):
     number = serializers.CharField(read_only=True)
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     kind_label = serializers.CharField(source="get_kind_display", read_only=True)
     plan_name = serializers.CharField(source="plan.name", default=None, read_only=True)
+    plan_code = serializers.CharField(source="plan.code", default=None, read_only=True)
+    in_commitment = serializers.SerializerMethodField()
+    box_change = serializers.SerializerMethodField()
+    next_box_change_on = serializers.SerializerMethodField()
     dog_name = serializers.CharField(source="dog.name", default=None, read_only=True)
     sku_name = serializers.SerializerMethodField()
     cycles = CycleSerializer(many=True, read_only=True)
@@ -40,11 +60,37 @@ class SubscriptionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Subscription
-        fields = ["id", "number", "kind", "kind_label", "status", "status_label", "plan_name", "dog", "dog_name",
-                  "sku_name", "quantity", "frequency_days", "commitment_months", "price_cents", "shipping_cents",
+        fields = ["id", "number", "kind", "kind_label", "status", "status_label", "plan_name", "plan_code", "dog", "dog_name",
+                  "sku_name", "quantity", "frequency_days", "commitment_months", "commitment_ends_on", "in_commitment",
+                  "box_change", "next_box_change_on", "price_cents", "shipping_cents",
                   "total_per_cycle_cents", "billing_type", "shipping_address", "started_at", "next_billing_date",
                   "next_cutoff_date", "cancel_requested_at", "cancel_effective_date", "cycles", "pending_payment",
                   "created_at"]
+
+    def get_in_commitment(self, obj) -> bool:
+        from .services import in_commitment
+
+        return in_commitment(obj)
+
+    def get_box_change(self, obj):
+        """Troca aberta, diferença pendente ou troca aplicada nos últimos 45 dias (para a Minha Vila)."""
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        change = obj.box_changes.exclude(status=BoxChange.Status.CANCELED).order_by("-created_at").first()
+        if change is None:
+            return None
+        pending = change.adjustment == BoxChange.Adjustment.CREDIT_OFFER or (
+            change.adjustment == BoxChange.Adjustment.CHARGE and change.adjustment_paid_at is None)
+        recent = change.applied_at is None or timezone.now() - change.applied_at <= timedelta(days=45)
+        return BoxChangeSerializer(change).data if (pending or recent) else None
+
+    def get_next_box_change_on(self, obj):
+        if obj.kind != Subscription.Kind.KIT or obj.status != Subscription.Status.ACTIVE:
+            return None
+        window = box_change.next_window(obj)
+        return window[1] if window else None
 
     def get_sku_name(self, obj):
         return obj.sku.display_name if obj.sku_id else None
@@ -64,13 +110,40 @@ class SubscriptionViewSet(viewsets.ReadOnlyModelViewSet):
         return (
             Subscription.objects.filter(user=self.request.user)
             .select_related("plan", "dog", "sku__product")
-            .prefetch_related("cycles", "payments")
+            .prefetch_related("cycles", "payments", "box_changes__to_plan", "box_changes__from_plan")
         )
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         sub = self.get_object()
         result = cancel_subscription(sub, actor=request.user, reason=request.data.get("reason", ""))
+        sub.refresh_from_db()
+        return Response({**result, "subscription": SubscriptionSerializer(sub).data})
+
+    @action(detail=True, methods=["get"], url_path="box-options")
+    def box_options(self, request, pk=None):
+        return Response({"options": box_change.options_for(self.get_object())})
+
+    @action(detail=True, methods=["post", "delete"], url_path="box-change")
+    def box_change(self, request, pk=None):
+        sub = self.get_object()
+        if request.method == "DELETE":
+            box_change.cancel_change(sub, actor=request.user)
+            message = "Pedido de troca desfeito. Seu box atual continua."
+        else:
+            change = box_change.request_change(sub, request.data.get("plan", ""), actor=request.user)
+            message = (f"Troca para o {change.to_plan.name} agendada. Vale a partir da cobrança de "
+                       f"{change.effective_on:%d/%m/%Y}, sem reiniciar o seu período contratado.")
+        sub.refresh_from_db()
+        return Response({"message": message, "subscription": SubscriptionSerializer(sub).data})
+
+    @action(detail=True, methods=["post"], url_path="box-change/settle")
+    def settle_box_change(self, request, pk=None):
+        sub = self.get_object()
+        change = sub.box_changes.filter(adjustment=BoxChange.Adjustment.CREDIT_OFFER).first()
+        if change is None:
+            return Response({"detail": "Não há diferença a devolver."}, status=400)
+        result = box_change.settle_credit(change, actor=request.user, choice=request.data.get("choice", ""))
         sub.refresh_from_db()
         return Response({**result, "subscription": SubscriptionSerializer(sub).data})
 

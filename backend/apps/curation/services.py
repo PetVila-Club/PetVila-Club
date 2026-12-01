@@ -8,7 +8,7 @@ from django.utils import timezone
 from apps.catalog.models import SKU, Category
 from apps.core.exceptions import DomainError
 from apps.core.models import OperationalAlert
-from apps.core.services import Roles, audit, get_setting, raise_alert, require_role
+from apps.core.services import Roles, audit, get_setting, has_role, raise_alert, require_role
 from apps.inventory import services as stock
 from apps.inventory.models import StockLevel
 from apps.plans.models import KitModel
@@ -39,8 +39,9 @@ def _stock_map() -> dict[int, int]:
 
 @transaction.atomic
 def generate_kit(cycle: Cycle, *, actor=None, regenerate: bool = False) -> CycleKit:
-    cycle = Cycle.objects.select_for_update(of=("self",)).select_related("subscription__plan", "subscription__dog").get(pk=cycle.pk)
+    cycle = Cycle.objects.select_for_update(of=("self",)).select_related("subscription__plan", "subscription__dog", "plan").get(pk=cycle.pk)
     sub = cycle.subscription
+    plan = cycle.plan or sub.plan  # o box do ciclo; uma troca de box agendada não muda ciclo já criado
     if sub.kind != Subscription.Kind.KIT:
         raise DomainError("Ciclos de ração não passam por curadoria de kit.")
     if cycle.paid_at is None:
@@ -54,15 +55,15 @@ def generate_kit(cycle: Cycle, *, actor=None, regenerate: bool = False) -> Cycle
     dog = sub.dog
     profile_version = dog.snapshot_version()
     profile = profile_version.data
-    composition = sub.plan.current_composition(at=timezone.now())
+    composition = plan.current_composition(at=timezone.now())
     if composition is None:
-        raise_alert(OperationalAlert.Kind.CURATION, f"{sub.plan.name} sem composição publicada", obj=sub.plan,
-                    dedupe_key=f"no-composition:{sub.plan_id}")
-        raise DomainError(f"{sub.plan.name} não tem composição publicada.")
-    models = list(KitModel.objects.filter(plan=sub.plan, status=KitModel.Status.ACTIVE))
+        raise_alert(OperationalAlert.Kind.CURATION, f"{plan.name} sem composição publicada", obj=plan,
+                    dedupe_key=f"no-composition:{plan.pk}")
+        raise DomainError(f"{plan.name} não tem composição publicada.")
+    models = list(KitModel.objects.filter(plan=plan, status=KitModel.Status.ACTIVE))
     dog_hist, house_hist = _history(cycle)
     result = engine.suggest(profile=profile, composition=composition, kit_models=models, history_dog=dog_hist,
-                            history_household=house_hist, stock=_stock_map())
+                            history_household=house_hist, stock=_stock_map(), max_cost_cents=plan.max_cost_cents)
 
     review = list(result["review"])
     missing = dog.missing_required_fields()
@@ -82,16 +83,16 @@ def generate_kit(cycle: Cycle, *, actor=None, regenerate: bool = False) -> Cycle
     kit.engine_version = result["engine_version"]
     kit.trace = result
     kit.review_reasons = review
-    kit.group_key = engine.group_key(sub.plan.code, profile)
+    kit.group_key = engine.group_key(plan.code, profile)
     kit.status = CycleKit.Status.NEEDS_REVIEW if review else CycleKit.Status.SUGGESTED
     kit.save()
 
-    categories = {c.slug: c for c in Category.objects.filter(slug__in=[c["category"] for c in result["categories"]])}
+    slots = {line.pk: line for line in composition.ordered_lines()}
     for cat in result["categories"]:
         for sku_id, qty in cat["lines"]:
-            sku = SKU.objects.get(pk=sku_id)
-            KitLine.objects.create(kit=kit, category=categories[cat["category"]], sku=sku, quantity=qty,
-                                   unit_cost_cents=sku.cost_cents)
+            sku = SKU.objects.select_related("product").get(pk=sku_id)
+            KitLine.objects.create(kit=kit, category_id=sku.product.category_id, slot=slots.get(cat["slot_id"]), sku=sku,
+                                   quantity=qty, unit_cost_cents=sku.cost_cents)
     if cycle.status == Cycle.Status.PAID:
         cycle.status = Cycle.Status.CURATION
         cycle.save(update_fields=["status", "updated_at"])
@@ -109,26 +110,42 @@ def generate_pending_kits(actor=None) -> dict:
     return {"created": created, "failed": failed}
 
 
+def _slot_categories(line) -> set[int]:
+    if line.slot_id:
+        return {c.pk for c in line.slot.categories()}
+    return {line.category_id}
+
+
+def kit_cost_cents(kit: CycleKit) -> int:
+    return sum(line.unit_cost_cents * line.quantity for line in kit.active_lines)
+
+
+def kit_plan(kit: CycleKit):
+    return kit.cycle.plan or kit.cycle.subscription.plan
+
+
 def validate_kit(kit: CycleKit) -> list[str]:
     errors = []
     missing = kit.dog.missing_required_fields()
     if missing:
         errors.append("Cadastro do cão incompleto: " + ", ".join(missing))
     profile = kit.profile_version.data
-    by_category: dict[int, int] = {}
-    for line in kit.active_lines.select_related("sku__product", "category"):
+    lines = list(kit.active_lines.select_related("sku__product", "category", "slot__category"))
+    for line in lines:
         compat = engine.check_compatibility(line.sku, profile)
         if compat.status == "blocked":
             errors.append(f"{line.sku.display_name}: incompatível ({compat.reason}).")
         elif compat.status == "unknown":
             errors.append(f"{line.sku.display_name}: {compat.reason}. Trate o cadastro antes de aprovar.")
-        if line.sku.product.category_id != line.category_id:
-            errors.append(f"{line.sku.display_name} não pertence à categoria {line.category.name}.")
-        by_category[line.category_id] = by_category.get(line.category_id, 0) + line.quantity
-    for comp_line in kit.composition.lines.select_related("category"):
-        got = by_category.get(comp_line.category_id, 0)
+        if line.sku.product.category_id not in _slot_categories(line):
+            where = line.slot.display_name if line.slot_id else line.category.name
+            errors.append(f"{line.sku.display_name} não pertence a {where}.")
+    for comp_line in kit.composition.ordered_lines():
+        got = sum(line.quantity for line in lines
+                  if line.slot_id == comp_line.pk or (line.slot_id is None and comp_line.category_id
+                                                       and line.category_id == comp_line.category_id))
         if got != comp_line.quantity:
-            errors.append(f"{comp_line.category.name}: {got} de {comp_line.quantity} unidade(s). Nenhuma redução pode ser silenciosa.")
+            errors.append(f"{comp_line.display_name}: {got} de {comp_line.quantity} unidade(s). Nenhuma redução pode ser silenciosa.")
     return errors
 
 
@@ -145,6 +162,12 @@ def approve_kit(kit: CycleKit, *, actor, note: str = "") -> CycleKit:
         raise DomainError("Aprovação bloqueada: " + " ".join(errors), code="kit_invalid")
     if kit.status == CycleKit.Status.NEEDS_REVIEW and not note.strip():
         raise DomainError("Kit com exceção exige justificativa na aprovação.")
+    plan = kit_plan(kit)
+    cost = kit_cost_cents(kit)
+    if plan.max_cost_cents and cost > plan.max_cost_cents:
+        if not has_role(actor, Roles.GESTOR) or not note.strip():
+            raise DomainError("Custo do kit acima do teto interno do box: só o Gestor aprova, com justificativa.",
+                              code="kit_over_cost_cap")
     kit.status = CycleKit.Status.APPROVED
     kit.approved_by = actor
     kit.approved_at = timezone.now()
@@ -181,14 +204,15 @@ def substitute_line(line: KitLine, new_sku: SKU, *, actor, justification: str) -
         raise DomainError("Esta linha já foi substituída.")
     if kit.cycle.status in (Cycle.Status.SHIPPED, Cycle.Status.DELIVERED):
         raise DomainError("Kit já expedido. Registre uma ocorrência de reenvio em vez de alterar o conteúdo.")
-    if new_sku.product.category_id != line.category_id:
-        raise DomainError("O substituto precisa ser da mesma categoria.")
+    if new_sku.product.category_id not in _slot_categories(line):
+        raise DomainError("O substituto precisa ser de uma categoria da mesma vaga do box.")
     if new_sku.pk == line.sku_id:
         raise DomainError("Escolha um SKU diferente.")
     compat = engine.check_compatibility(new_sku, kit.profile_version.data)
     if compat.status != "ok":
         raise DomainError(f"Substituição bloqueada: {new_sku.display_name} {compat.reason}.", code="incompatible")
-    new_line = KitLine.objects.create(kit=kit, category=line.category, sku=new_sku, quantity=line.quantity,
+    new_line = KitLine.objects.create(kit=kit, category_id=new_sku.product.category_id, slot=line.slot, sku=new_sku,
+                                      quantity=line.quantity,
                                       unit_cost_cents=new_sku.cost_cents, replaces=line, justification=justification,
                                       decided_by=actor)
     line.status = KitLine.Status.SUBSTITUTED
@@ -212,7 +236,7 @@ def build_snapshot(kit: CycleKit) -> dict:
     return {
         "frozen_at": timezone.now().isoformat(),
         "cycle": kit.cycle.code,
-        "plan": sub.plan.code,
+        "plan": kit_plan(kit).code,
         "offer": kit.cycle.offer_snapshot,
         "composition": kit.composition.snapshot(),
         "kit_model": kit.kit_model.name if kit.kit_model else None,

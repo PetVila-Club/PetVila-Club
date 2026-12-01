@@ -22,12 +22,16 @@ class Command(BaseCommand):
     def run_once(self):
         from apps.curation.services import generate_pending_kits
         from apps.orders.services import expire_unpaid_orders
-        from apps.subscriptions.services import apply_scheduled_cancellations
+        from apps.subscriptions.box_change import apply_due_changes
+        from apps.subscriptions.services import apply_scheduled_cancellations, renew_commitments
 
         expired = expire_unpaid_orders()
         canceled = apply_scheduled_cancellations()
+        renewed = renew_commitments()
+        changes = apply_due_changes()
         kits = generate_pending_kits()
         self.stdout.write(
-            f"pedidos expirados={expired} cancelamentos aplicados={canceled} "
+            f"pedidos expirados={expired} cancelamentos aplicados={canceled} fidelidades renovadas={renewed} "
+            f"trocas de box aplicadas={changes['applied']} pendentes no provedor={changes['pending']} "
             f"sugestões geradas={kits['created']} falhas={len(kits['failed'])}"
         )

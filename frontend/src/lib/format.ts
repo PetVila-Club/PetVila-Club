@@ -48,3 +48,10 @@ export function statusTone(status: string): 'ok' | 'warn' | 'danger' | '' {
   if (['pending', 'pending_payment', 'awaiting_payment', 'paused', 'PENDING', 'received', 'waiting_customer'].includes(status)) return 'warn';
   return '';
 }
+
+/** Modalidades de contratação dos boxes. 1 = Mensal, sem fidelidade. */
+export const COMMITMENT_LABEL: Record<number, string> = { 1: 'Mensal', 3: 'Trimestral', 6: 'Semestral', 12: 'Anual' };
+export function commitmentLabel(months: number | null | undefined): string {
+  if (!months) return '—';
+  return COMMITMENT_LABEL[months] || `${months} meses`;
+}

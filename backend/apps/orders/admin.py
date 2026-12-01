@@ -3,7 +3,7 @@ from django.contrib import admin
 from apps.core.admin_utils import ReadOnlyAdminMixin, ReasonForm, form_action
 from apps.core.services import format_brl
 
-from .models import Order, OrderLine, ShippingZone
+from .models import Order, OrderLine, ShippingZone, StoreCreditEntry
 from .services import cancel_unpaid_order
 
 
@@ -50,3 +50,30 @@ class ShippingZoneAdmin(admin.ModelAdmin):
     @admin.display(description="frete")
     def price(self, obj):
         return format_brl(obj.price_cents)
+
+
+@admin.register(StoreCreditEntry)
+class StoreCreditEntryAdmin(admin.ModelAdmin):
+    """Extrato de créditos PetVila. Lançamentos não são editados: um ajuste é um novo lançamento manual."""
+
+    list_display = ["created_at", "user", "kind", "value", "order", "box_change", "note"]
+    list_filter = ["kind"]
+    search_fields = ["user__email", "user__full_name", "note"]
+    fields = ["user", "kind", "amount_cents", "note"]
+
+    @admin.display(description="valor")
+    def value(self, obj):
+        sign = "-" if obj.amount_cents < 0 else ""
+        return f"{sign}{format_brl(abs(obj.amount_cents))}"
+
+    def get_readonly_fields(self, request, obj=None):
+        return self.fields if obj else []
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.kind = StoreCreditEntry.Kind.MANUAL
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)

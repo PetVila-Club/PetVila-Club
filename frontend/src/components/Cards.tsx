@@ -67,22 +67,27 @@ export function ProductRow({ title, link, products }: { title: string; link?: st
 }
 
 export function PlanCard({ plan, cta = true }: { plan: Plan; cta?: boolean }) {
+  const categories = plan.composition?.categories ?? [];
   return (
     <article className={`plan ${plan.highlight ? 'plan--core' : ''}`} aria-labelledby={`plan-${plan.code}`}>
       <div className="plan__blob" aria-hidden="true" />
-      {plan.highlight && <span className="badge badge--brand plan__flag">Experiência completa</span>}
+      {plan.highlight && <span className="badge badge--brand plan__flag">Mais completo</span>}
       <h3 id={`plan-${plan.code}`} className="plan__name">{plan.name}</h3>
       <p className="plan__tagline">{plan.tagline}</p>
+      {plan.purpose && <p className="plan__purpose">{plan.purpose}</p>}
       <p className="plan__copy">{plan.description}</p>
-      {plan.extras.map((extra) => (
-        <div className="plan__originals" key={extra.title}>
-          <p className="plan__originals-title">★ {extra.title}</p>
-          <p className="small">{extra.copy}</p>
-        </div>
-      ))}
+      {categories.length > 0 && (
+        <ul className="plan__cats" aria-label="O que vem no box">
+          {categories.map((c) => <li key={c}>{c}</li>)}
+        </ul>
+      )}
       <div className="plan__foot">
         {plan.offer ? (
-          <p><span className="price">{money(plan.offer.price_cents)}</span><span className="price__note"> por mês</span></p>
+          <p>
+            <span className="price__note">a partir de </span>
+            <span className="price">{money(plan.offer.from_price_cents)}</span><span className="price__note">/mês</span>
+            <br /><span className="plan__ship">Frete grátis em todas as entregas do box</span>
+          </p>
         ) : (
           <p className="price__note">Preço em aprovação. Em breve disponível para assinatura.</p>
         )}

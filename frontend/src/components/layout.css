@@ -119,3 +119,4 @@
   .topbar__in { padding-block: 0.4rem; font-size: 0.8rem; line-height: 1.35; }
   .hdr__in { padding-block: 0.5rem; }
 }
+.box-photo { display: block; width: 100%; height: auto; }

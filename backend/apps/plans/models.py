@@ -8,12 +8,25 @@ from apps.core.models import TimeStampedModel
 
 
 class Plan(TimeStampedModel):
+    """Box do Club (Vila Happy, Vila Essential, Vila Care). O cliente é assinante do Club, não de um box."""
+
     code = models.SlugField("código", unique=True)
     name = models.CharField("nome", max_length=80)
-    tagline = models.CharField("frase", max_length=160, blank=True)
+    tagline = models.CharField("frase", max_length=160, blank=True, help_text='Propósito do box. Ex.: "Para brincar."')
+    purpose = models.CharField("tema", max_length=80, blank=True, help_text='Ex.: "Diversão e enriquecimento ambiental".')
     description = models.TextField("descrição", blank=True)
     base_item_count = models.PositiveSmallIntegerField(
-        "total de itens prometido", help_text="Base pública (7 no Essential, 10 no Care). Mudar exige nova versão de oferta."
+        "itens de referência (interno)", null=True, blank=True,
+        help_text="Só referência para a curadoria. A quantidade de itens não é exibida nem prometida ao cliente.",
+    )
+    max_cost_cents = models.PositiveIntegerField(
+        "custo máximo interno de composição (centavos)", null=True, blank=True,
+        help_text="Teto de custo por box. Interno: nunca exibido ao cliente.",
+    )
+    eligible_categories = models.ManyToManyField(
+        Category, blank=True, related_name="box_plans", limit_choices_to={"is_kit_category": True},
+        verbose_name="categorias elegíveis",
+        help_text="Categorias que podem compor este box. Uma categoria pertence a um único box, salvo exceção marcada na categoria.",
     )
     highlight = models.BooleanField("destaque", default=False)
     extras = models.JSONField("destaques extras (ex.: Originals)", default=list, blank=True)
@@ -86,9 +99,22 @@ class OfferVersion(TimeStampedModel):
     def __str__(self):
         return f"{self.plan.name} · oferta v{self.version} ({self.get_status_display()})"
 
+    def price_for(self, commitment_months: int | None) -> int | None:
+        """Valor mensal da modalidade (1 = Mensal, sem fidelidade). Sem tabela, vale o preço de referência."""
+        if commitment_months:
+            row = next((p for p in self.prices.all() if p.commitment_months == commitment_months), None)
+            if row is not None:
+                return row.price_cents
+        return self.price_cents
+
+    def price_table(self) -> list[dict]:
+        options = self.commitment_options or sorted(p.commitment_months for p in self.prices.all())
+        return [{"commitment_months": m, "price_cents": self.price_for(m)} for m in options]
+
     def snapshot(self) -> dict:
         return {
             "offer_id": self.pk,
+            "prices": self.price_table(),
             "plan": self.plan.code,
             "version": self.version,
             "price_cents": self.price_cents,
@@ -99,6 +125,32 @@ class OfferVersion(TimeStampedModel):
             "benefits": self.benefits,
             "terms": self.terms,
         }
+
+
+class OfferPrice(models.Model):
+    """Preço mensal por modalidade de contratação dentro de uma oferta."""
+
+    class Commitment(models.IntegerChoices):
+        MENSAL = 1, "Mensal (sem fidelidade)"
+        TRIMESTRAL = 3, "Trimestral"
+        SEMESTRAL = 6, "Semestral"
+        ANUAL = 12, "Anual"
+
+    offer = models.ForeignKey(OfferVersion, on_delete=models.CASCADE, related_name="prices", verbose_name="oferta")
+    commitment_months = models.PositiveSmallIntegerField("modalidade", choices=Commitment.choices)
+    price_cents = models.PositiveIntegerField("valor mensal (centavos)")
+
+    class Meta:
+        verbose_name = "preço por modalidade"
+        verbose_name_plural = "preços por modalidade"
+        unique_together = [("offer", "commitment_months")]
+        ordering = ["commitment_months"]
+
+    def __str__(self):
+        return f"{self.get_commitment_months_display()}: {self.price_cents}"
+
+
+COMMITMENT_LABELS = dict(OfferPrice.Commitment.choices)
 
 
 class CompositionVersion(TimeStampedModel):
@@ -144,33 +196,70 @@ class CompositionVersion(TimeStampedModel):
         return sum(line.quantity for line in self.lines.all() if line.counts_toward_total)
 
     def snapshot(self) -> dict:
+        """Registro interno (kit, auditoria). Não é exposto ao cliente com quantidades."""
         return {
             "composition_id": self.pk,
             "plan": self.plan.code,
             "version": self.version,
             "lines": [
-                {"category": line.category.slug, "category_name": line.category.name, "quantity": line.quantity}
-                for line in self.lines.select_related("category").order_by("category__sort")
+                {"category": line.key, "category_name": line.display_name, "quantity": line.quantity,
+                 "categories": [c.slug for c in line.categories()]}
+                for line in self.ordered_lines()
             ],
             "total_items": self.total_items,
         }
 
+    def ordered_lines(self) -> list["CompositionLine"]:
+        lines = list(self.lines.select_related("category").prefetch_related("eligible_categories"))
+        return sorted(lines, key=lambda line: (line.sort, line.pk or 0))
+
 
 class CompositionLine(models.Model):
+    """Vaga do box: quantidade de referência preenchida por qualquer uma das categorias elegíveis.
+
+    Ex.: "1 brinquedo de estímulo sensorial ou cognitivo" = uma vaga com as categorias de estímulo cognitivo e de
+    enriquecimento ambiental. Linhas antigas usam só `category`.
+    """
+
     composition = models.ForeignKey(CompositionVersion, on_delete=models.CASCADE, related_name="lines")
-    category = models.ForeignKey(Category, on_delete=models.PROTECT, limit_choices_to={"is_kit_category": True},
-                                 verbose_name="categoria")
-    quantity = models.IntegerField("quantidade (unidades comerciais)")
+    label = models.CharField("vaga", max_length=120, blank=True, help_text="Ex.: Brinquedo interativo")
+    category = models.ForeignKey(Category, null=True, blank=True, on_delete=models.PROTECT,
+                                 limit_choices_to={"is_kit_category": True}, verbose_name="categoria",
+                                 help_text="Uma categoria só. Para mais de uma, use as categorias elegíveis.")
+    eligible_categories = models.ManyToManyField(Category, blank=True, related_name="+",
+                                                 limit_choices_to={"is_kit_category": True},
+                                                 verbose_name="categorias elegíveis da vaga")
+    quantity = models.IntegerField("quantidade de referência (unidades)")
     counts_toward_total = models.BooleanField("conta no total", default=True)
+    sort = models.PositiveSmallIntegerField("ordem", default=0)
 
     class Meta:
-        verbose_name = "linha da composição"
-        verbose_name_plural = "linhas da composição"
-        # Uma categoria só pode aparecer uma vez: evita item contado duas vezes.
-        unique_together = [("composition", "category")]
+        verbose_name = "vaga da composição"
+        verbose_name_plural = "vagas da composição"
+        ordering = ["sort", "id"]
 
     def __str__(self):
-        return f"{self.quantity} × {self.category.name}"
+        return f"{self.quantity} × {self.display_name}"
+
+    def categories(self) -> list[Category]:
+        cats = list(self.eligible_categories.all()) if self.pk else []
+        if self.category_id and all(c.pk != self.category_id for c in cats):
+            cats.insert(0, self.category)
+        return cats
+
+    @property
+    def display_name(self) -> str:
+        if self.label:
+            return self.label
+        return " ou ".join(c.name for c in self.categories()) or "Vaga sem categoria"
+
+    @property
+    def key(self) -> str:
+        if self.category_id and not self.label:
+            return self.category.slug
+        from django.utils.text import slugify
+
+        return slugify(self.label) or f"vaga-{self.pk}"
 
 
 class KitModel(TimeStampedModel):

@@ -14,6 +14,8 @@ class DogSerializer(serializers.ModelSerializer):
     restrictions = serializers.SlugRelatedField(slug_field="code", queryset=Tag.objects.all(), many=True, required=False)
     preferences_detail = TagSerializer(source="preferences", many=True, read_only=True)
     restrictions_detail = TagSerializer(source="restrictions", many=True, read_only=True)
+    health_conditions = serializers.SlugRelatedField(slug_field="code", queryset=Tag.objects.filter(kind="health"),
+                                                     many=True, required=False)
     missing_fields = serializers.SerializerMethodField()
     age_years = serializers.IntegerField(read_only=True)
 
@@ -21,7 +23,8 @@ class DogSerializer(serializers.ModelSerializer):
         model = Dog
         fields = [
             "id", "name", "birth_date", "estimated_age_years", "age_years", "size", "weight_kg", "breed",
-            "preferences", "restrictions", "preferences_detail", "restrictions_detail", "notes", "is_active",
+            "preferences", "restrictions", "preferences_detail", "restrictions_detail", "temperament", "bite_intensity",
+            "health_conditions", "notes", "is_active",
             "profile_version", "missing_fields", "created_at",
         ]
         read_only_fields = ["id", "profile_version", "created_at"]
@@ -47,7 +50,7 @@ class DogViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "patch", "head", "options", "delete"]
 
     def get_queryset(self):
-        return Dog.objects.filter(tutor=self.request.user).prefetch_related("preferences", "restrictions")
+        return Dog.objects.filter(tutor=self.request.user).prefetch_related("preferences", "restrictions", "health_conditions")
 
     @transaction.atomic
     def perform_create(self, serializer):

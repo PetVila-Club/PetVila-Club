@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as WebBrowser from 'expo-web-browser';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { api, date, health, idempotencyKey, money } from '../api';
+import { api, COMMITMENT_LABEL, date, health, idempotencyKey, money } from '../api';
 import type { RootStack } from '../navigation';
 import { useAuth, useFetch } from '../state';
 import { colors, fonts } from '../theme';
@@ -181,17 +181,24 @@ export function SubscriptionDetailScreen({ route, navigation }: NativeStackScree
       <Card>
         <Row><Text>Valor por ciclo</Text><Text style={{ fontFamily: fonts.bold }}>{money(sub.total_per_cycle_cents)}</Text></Row>
         <Row><Text>Próxima cobrança</Text><Text>{date(sub.next_billing_date)}</Text></Row>
+        {sub.commitment_months ? <Row><Text>Modalidade</Text><Text>{COMMITMENT_LABEL[sub.commitment_months] || `${sub.commitment_months} meses`}</Text></Row> : null}
+        {sub.in_commitment && sub.commitment_ends_on ? <Row><Text>Fidelidade até</Text><Text>{date(sub.commitment_ends_on)}</Text></Row> : null}
         {sub.next_cutoff_date && <Row><Text>Data de corte</Text><Text>{date(sub.next_cutoff_date)}</Text></Row>}
         {sub.cancel_effective_date && <Row><Text>Cancelamento efetivo</Text><Text>{date(sub.cancel_effective_date)}</Text></Row>}
       </Card>
       {sub.pending_payment && <Button title="Pagar cobrança pendente" variant="brand" onPress={() => navigation.navigate('Payment', { payment: sub.pending_payment!, title: sub.number })} />}
       {message ? <Notice tone="ok">{message}</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {open && sub.status === 'active' && <Button title="Pausar" variant="ghost" onPress={() => act('pause')} />}
+      {open && sub.status === 'active' && !sub.in_commitment && <Button title="Pausar" variant="ghost" onPress={() => act('pause')} />}
+      {open && sub.kind === 'kit' && <Text variant="small" style={{ color: colors.inkSoft }}>Para trocar de box, acesse Minha Vila no site. A troca vale no próximo trimestre.</Text>}
       {open && sub.status === 'paused' && <Button title="Retomar" onPress={() => act('resume')} />}
       {open && (
         <>
-          <Text variant="small" style={{ color: colors.inkSoft }}>Antes da data de corte, cancelar impede novas cobranças. Depois dela, o ciclo já processado é entregue e o cancelamento vale em seguida.</Text>
+          <Text variant="small" style={{ color: colors.inkSoft }}>
+            {sub.in_commitment
+              ? `Sua assinatura tem fidelidade até ${date(sub.commitment_ends_on)}. O cancelamento fica registrado e vale ao fim desse período, com as mensalidades e entregas seguindo até lá.`
+              : 'Antes da data de corte, cancelar impede novas cobranças. Depois dela, o ciclo já processado é entregue e o cancelamento vale em seguida.'}
+          </Text>
           <Button title="Cancelar assinatura" variant="ghost" onPress={() => act('cancel')} />
         </>
       )}
@@ -259,6 +266,8 @@ export function SubscribeScreen({ route, navigation }: NativeStackScreenProps<Ro
   if (!p.offer || !p.available) return <Screen><Text variant="h2">{p.name}</Text><Notice>Preço em aprovação. Em breve disponível.</Notice></Screen>;
   const offer = p.offer;
   const months = commitment ?? offer.commitment_options[0] ?? null;
+  const priceFor = (m: number | null) => offer.prices.find((x) => x.commitment_months === m)?.price_cents ?? offer.price_cents;
+  const boxPrice = priceFor(months);
 
   const submit = async () => {
     setBusy(true);
@@ -282,7 +291,7 @@ export function SubscribeScreen({ route, navigation }: NativeStackScreenProps<Ro
     <Screen>
       <Text variant="eyebrow">Assinatura</Text>
       <Text variant="title">{p.name}</Text>
-      <Text>{money(offer.price_cents)} por mês, por cão. {p.composition?.total_items} itens com curadoria humana.</Text>
+      <Text>{p.tagline} A partir de {money(offer.from_price_cents)} por mês, por cão, com frete grátis e curadoria humana.</Text>
       <Text style={{ fontFamily: fonts.bold }}>Para quais cães?</Text>
       {dogs.data?.filter((d) => d.is_active).map((d) => (
         <Choice key={d.id} label={d.name} detail={d.missing_fields.length ? `Complete: ${d.missing_fields.join(', ')}` : `${d.size} · restrições: ${d.restrictions_detail.map((t) => t.name).join(', ') || 'nenhuma'}`}
@@ -291,15 +300,23 @@ export function SubscribeScreen({ route, navigation }: NativeStackScreenProps<Ro
       {!dogs.data?.length && <Notice tone="warn">Cadastre seu cão em Minha Vila no site para assinar.</Notice>}
       {offer.commitment_options.length > 0 && (
         <View style={{ gap: 8 }}>
-          <Text style={{ fontFamily: fonts.bold }}>Ciclo (entrega sempre mensal)</Text>
-          {offer.commitment_options.map((m) => <Choice key={m} label={`${m} meses`} selected={months === m} onPress={() => setCommitment(m)} />)}
+          <Text style={{ fontFamily: fonts.bold }}>Modalidade (entrega sempre mensal)</Text>
+          {offer.commitment_options.map((m) => (
+            <Choice key={m} label={`${COMMITMENT_LABEL[m] || `${m} meses`}: ${money(priceFor(m))}/mês`}
+              detail={m === 1 ? 'Sem fidelidade' : `Fidelidade de ${m} meses`} selected={months === m} onPress={() => setCommitment(m)} />
+          ))}
         </View>
       )}
       <AddressChoice value={addressId} onChange={setAddressId} />
       <BillingChoice value={billing} onChange={setBilling} recurring />
       <Card>
-        <Row><Text>Total mensal</Text><Text variant="price">{money((offer.price_cents + offer.shipping_cents) * selected.length)}</Text></Row>
-        <Text variant="small">Cobrança recorrente automática, uma por cão. A curadoria começa após a confirmação do pagamento.</Text>
+        <Row><Text>Total mensal</Text><Text variant="price">{money((boxPrice + offer.shipping_cents) * selected.length)}</Text></Row>
+        <Text variant="small">
+          Cobrança recorrente automática no cartão, uma por cão. {months && months > 1
+            ? `Fidelidade de ${months} meses: se pedir o cancelamento antes, a assinatura segue ativa e cobrada até o fim do período. Você tem 7 dias após a contratação para desistir sem custo. `
+            : 'Sem fidelidade. '}
+          A cada 3 meses dá para trocar de box sem recomeçar o contrato. A curadoria começa após a confirmação do pagamento.
+        </Text>
       </Card>
       <Choice label={`Aceito as condições da assinatura (oferta v${offer.version}) e autorizo a cobrança recorrente`} selected={accept} onPress={() => setAccept(!accept)} />
       {error ? <Notice tone="error">{error}</Notice> : null}

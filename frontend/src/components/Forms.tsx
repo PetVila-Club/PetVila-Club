@@ -95,6 +95,9 @@ export function DogForm({ initial, onSaved, onCancel }: { initial?: Dog; onSaved
     breed: initial?.breed || '',
     preferences: initial?.preferences || [],
     restrictions: initial?.restrictions || [],
+    temperament: initial?.temperament || '',
+    bite_intensity: initial?.bite_intensity || '',
+    health_conditions: initial?.health_conditions || [],
     notes: initial?.notes || '',
   });
   const [error, setError] = useState('');
@@ -139,11 +142,31 @@ export function DogForm({ initial, onSaved, onCancel }: { initial?: Dog; onSaved
         <Field label="Data de nascimento" hint="Ou informe a idade estimada ao lado."><input type="date" value={form.birth_date} onChange={(e) => set('birth_date', e.target.value)} /></Field>
         <Field label="Idade estimada (anos)"><input type="number" min="0" max="30" value={form.estimated_age_years} onChange={(e) => set('estimated_age_years', e.target.value)} /></Field>
         <Field label="Raça (opcional)"><input value={form.breed} onChange={(e) => set('breed', e.target.value)} /></Field>
+        <Field label="Temperamento" hint="Ajuda a escolher brinquedos e desafios.">
+          <select value={form.temperament} onChange={(e) => set('temperament', e.target.value)}>
+            <option value="">Não sei dizer</option>
+            <option value="calmo">Calmo</option>
+            <option value="equilibrado">Equilibrado</option>
+            <option value="agitado">Agitado</option>
+          </select>
+        </Field>
+        <Field label="Como ele morde os brinquedos?" hint="Define a resistência dos mordedores.">
+          <select value={form.bite_intensity} onChange={(e) => set('bite_intensity', e.target.value)}>
+            <option value="">Não sei dizer</option>
+            <option value="leve">Leve: brinca sem destruir</option>
+            <option value="moderada">Moderada: rói com vontade</option>
+            <option value="forte">Forte: destrói rápido</option>
+          </select>
+        </Field>
       </div>
       <TagPicker legend="Restrições declaradas" name="restrictions" hint="O que o seu cão não pode receber. Itens com estes ingredientes ou materiais nunca entram no kit. Isto não é diagnóstico veterinário."
-        tags={tags.filter((t) => t.kind !== 'feature')} value={form.restrictions} onChange={(v) => set('restrictions', v)} />
+        tags={tags.filter((t) => t.kind === 'ingredient' || t.kind === 'material')} value={form.restrictions} onChange={(v) => set('restrictions', v)} />
+      {tags.some((t) => t.kind === 'health') && (
+        <TagPicker legend="Condições de saúde" name="health_conditions" hint="Quando houver alguma, a curadoria revisa o box do seu cão antes do envio. Isto não substitui orientação veterinária."
+          tags={tags.filter((t) => t.kind === 'health')} value={form.health_conditions} onChange={(v) => set('health_conditions', v)} />
+      )}
       <TagPicker legend="Preferências" name="preferences" hint="Ajuda a curadoria a escolher. Não garante exclusividade."
-        tags={tags} value={form.preferences} onChange={(v) => set('preferences', v)} />
+        tags={tags.filter((t) => t.kind !== 'health')} value={form.preferences} onChange={(v) => set('preferences', v)} />
       <Field label="Observações para a curadoria"><textarea value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
       {initial && <p className="small muted">Alterações valem para os próximos ciclos. Kits já fechados mantêm o perfil usado na curadoria.</p>}
       {error && <Alert tone="error">{error}</Alert>}

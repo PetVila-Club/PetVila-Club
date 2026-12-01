@@ -118,3 +118,6 @@ export const date = (value: string | null | undefined) => {
   const [y, m, d] = value.slice(0, 10).split('-');
   return `${d}/${m}/${y}`;
 };
+
+/** Modalidades de contratação dos boxes. 1 = Mensal, sem fidelidade. */
+export const COMMITMENT_LABEL: Record<number, string> = { 1: 'Mensal', 3: 'Trimestral', 6: 'Semestral', 12: 'Anual' };
