@@ -196,3 +196,23 @@ def test_originals_are_hidden_unsellable_and_out_of_curation_while_disabled(api,
     assert sku.is_sellable()
     assert check_compatibility(sku, {"size": "pequeno"}).status == "ok"
     assert api.get("/api/v1/plans/care/").json()["extras"][0]["title"] == "PetVila Originals"
+
+
+def test_public_composition_hides_originals_slot_while_disabled(api, seeded):
+    """Composição antiga ainda publicada com vaga de Originals não pode mostrar a vaga ao cliente."""
+    from django.utils import timezone
+
+    from apps.plans.models import CompositionLine
+
+    plan = Plan.objects.get(code="care")
+    originals, _ = Category.objects.get_or_create(slug="originals", defaults={"name": "Surpresa PetVila Originals",
+                                                                               "is_kit_category": True})
+    snack = Category.objects.get(slug="snack-natural")
+    comp = CompositionVersion.objects.create(plan=plan, version=99, status=CompositionVersion.Status.PUBLISHED,
+                                             valid_from=timezone.now())
+    CompositionLine.objects.create(composition=comp, category=snack, quantity=2, sort=1)
+    CompositionLine.objects.create(composition=comp, category=originals, quantity=1, sort=2)
+
+    categories = api.get("/api/v1/plans/care/").json()["composition"]["categories"]
+    assert "Surpresa PetVila Originals" not in categories
+    assert snack.name in categories
