@@ -35,13 +35,13 @@ export default function Home() {
               <p>Brinquedos, snacks, higiene, Refeição Natural e ração, com o mesmo olhar da curadoria PetVila.</p>
               <span className="btn btn--brand">Ver produtos</span>
             </div>
-            <div className="banner__art" aria-hidden="true"><BoxArt /></div>
+            <div className="banner__art" aria-hidden="true"><BoxArt sizes="(min-width: 56rem) 20rem, 40vw" /></div>
           </Link>
           <Link to="/planos" className="banner banner--club">
             <div className="banner__text">
               <h2>Club PetVila</h2>
-              <p>Kit mensal para cada cão e preço de membro na loja.</p>
-              <span className="btn btn--ghost">Conhecer os planos</span>
+              <p>Três boxes mensais, com frete grátis, e preço de membro na loja.</p>
+              <span className="btn btn--ghost">Conhecer os boxes</span>
             </div>
             <div className="banner__dog" aria-hidden="true"><DogArt /></div>
           </Link>

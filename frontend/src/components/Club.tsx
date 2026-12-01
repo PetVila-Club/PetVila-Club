@@ -27,14 +27,14 @@ export function ClubBand() {
             <li key={b.title}><strong>{b.title}</strong><span>{b.copy}</span></li>
           ))}
         </ul>
-        <Link to="/planos" className="btn btn--brand">Conhecer os planos</Link>
+        <Link to="/planos" className="btn btn--brand">Conhecer os boxes</Link>
       </div>
       <div className="club-band__plans">
         {plans.data?.map((p) => (
           <Link key={p.code} to="/planos" className={`club-plan ${p.highlight ? 'club-plan--core' : ''}`}>
             <span className="club-plan__name">{p.name}</span>
             <span className="club-plan__tag">{p.tagline}</span>
-            <span className="club-plan__price">{p.offer ? <>{money(p.offer.price_cents)}<small> por mês</small></> : 'Preço em breve'}</span>
+            <span className="club-plan__price">{p.offer ? <><small>a partir de </small>{money(p.offer.from_price_cents)}<small>/mês</small></> : 'Preço em breve'}</span>
           </Link>
         ))}
       </div>
@@ -59,7 +59,7 @@ export function ClubNote({ listCents, memberCents }: { listCents: number | null;
   return (
     <div className="club-note">
       <p className="club-note__price"><b>{money(memberCents)}</b> para membros do Club</p>
-      <p className="small">Assine o Vila Essential ou o Vila Care e pague o preço de membro neste e em outros produtos.</p>
+      <p className="small">Assine um box do Club e pague o preço de membro neste e em outros produtos.</p>
       <Link to="/planos">Conhecer o Club</Link>
     </div>
   );
@@ -112,7 +112,7 @@ export function ClubCartOffer({ quote, compact = false }: { quote: Quote; compac
         <Link to={`/assinar/${offer.plan_code}?carrinho=1`} className="btn btn--brand">
           {savings > 0 ? `Assinar e levar por ${money(quote.member_merchandise_cents)}` : `Assinar o ${offer.plan_name}`}
         </Link>
-        <span className="small">{offer.plan_name}: {money(offer.price_cents)} por mês, por cão. <Link to="/planos">Comparar planos</Link></span>
+        <span className="small">{offer.plan_name}: a partir de {money(offer.from_price_cents)} por mês, por cão, com frete grátis. <Link to="/planos">Comparar planos</Link></span>
       </div>
     </section>
   );

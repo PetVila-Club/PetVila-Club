@@ -7,7 +7,7 @@ import { Alert, Spinner } from '../components/common';
 import { DogForm } from '../components/Forms';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
-import { money, SIZE_LABEL } from '../lib/format';
+import { commitmentLabel, money, SIZE_LABEL } from '../lib/format';
 import { errorMessage, useApi } from '../lib/useApi';
 import './subscribe.css';
 
@@ -81,7 +81,9 @@ export default function SubscribePlan() {
   const offer = p.offer;
   const activeDogs = (dogs.data || []).filter((d) => d.is_active);
   const commitmentValue = commitment ?? offer.commitment_options[0] ?? null;
-  const perDog = offer.price_cents + offer.shipping_cents;
+  const priceFor = (m: number | null) => offer.prices.find((x) => x.commitment_months === m)?.price_cents ?? offer.price_cents;
+  const boxPrice = priceFor(commitmentValue);
+  const perDog = boxPrice + offer.shipping_cents;
   const toggle = (id: number) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   const options = foodOptions(foodDetails);
@@ -171,14 +173,16 @@ export default function SubscribePlan() {
 
           {offer.commitment_options.length > 0 && (
             <fieldset>
-              <legend>Ciclo de assinatura</legend>
-              <p className="field__hint" style={{ marginBottom: '0.6rem' }}>A entrega é sempre mensal; o ciclo é a duração mínima do compromisso.</p>
+              <legend>Modalidade</legend>
+              <p className="field__hint" style={{ marginBottom: '0.6rem' }}>
+                O box chega todo mês em qualquer modalidade. Quanto maior o período, menor a mensalidade.
+              </p>
               <div className="choice-grid">
                 {offer.commitment_options.map((m) => (
                   <label className="choice" key={m}>
                     <input type="radio" name="commitment" checked={commitmentValue === m} onChange={() => setCommitment(m)} />
-                    <strong>{m} meses</strong>
-                    <span className="small muted">{m} curadorias, uma por mês</span>
+                    <strong>{commitmentLabel(m)}: {money(priceFor(m))}/mês</strong>
+                    <span className="small muted">{m === 1 ? 'Sem fidelidade, cancele quando quiser' : `Fidelidade de ${m} meses`}</span>
                   </label>
                 ))}
               </div>
@@ -252,8 +256,8 @@ export default function SubscribePlan() {
         <aside className="card card--strong stack" aria-labelledby="resumo-assinatura">
           <h2 id="resumo-assinatura" style={{ fontSize: 'var(--step-1)' }}>Resumo da contratação</h2>
           <div className="summary">
-            <div className="summary__row"><span>{p.name} (por cão)</span><span>{money(offer.price_cents)}/mês</span></div>
-            <div className="summary__row"><span>Frete por entrega</span><span>{offer.shipping_cents ? money(offer.shipping_cents) : 'Incluso'}</span></div>
+            <div className="summary__row"><span>{p.name}, {commitmentLabel(commitmentValue)} (por cão)</span><span>{money(boxPrice)}/mês</span></div>
+            <div className="summary__row"><span>Frete do box</span><span>{offer.shipping_cents ? money(offer.shipping_cents) : 'Grátis'}</span></div>
             <div className="summary__row"><span>Cães selecionados</span><span>{selected.length}</span></div>
             {food && <div className="summary__row"><span>Ração: {foodQty} × {food.product.name} <span className="muted">(preço de assinante)</span></span><span>{money(foodTotal)}/mês</span></div>}
             <div className="summary__row summary__row--total"><span>Total mensal</span><span>{money(monthly)}</span></div>
@@ -268,7 +272,10 @@ export default function SubscribePlan() {
           </div>
           <p className="small">
             <strong>Cobrança automática no cartão de crédito</strong> todo mês, uma por cão{food ? ' e uma da ração' : ''}.
-            {commitmentValue ? ` Ciclo mínimo de ${commitmentValue} meses.` : ''} A primeira cobrança é gerada agora; a curadoria começa após a confirmação do pagamento.
+            {commitmentValue && commitmentValue > 1
+              ? ` Fidelidade de ${commitmentValue} meses: se pedir o cancelamento antes, a assinatura segue ativa e cobrada até o fim do período. Você tem 7 dias após a contratação para desistir sem custo.`
+              : ' Sem fidelidade: o cancelamento vale a partir do próximo ciclo.'}
+            {' '}A cada 3 meses você pode trocar de box sem recomeçar o contrato. A primeira cobrança é gerada agora; a curadoria começa após a confirmação do pagamento.
             {withCart ? ' Os itens do carrinho são uma cobrança única no cartão, à parte.' : ''}
           </p>
           {offer.terms && <p className="small muted">{offer.terms}</p>}

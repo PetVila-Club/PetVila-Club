@@ -1,11 +1,112 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client';
-import type { Subscription } from '../../api/types';
+import type { BoxOption, Subscription } from '../../api/types';
 import { Alert, Empty, Spinner, StatusBadge } from '../../components/common';
 import { PaymentBox } from '../../components/PaymentBox';
-import { BILLING_LABEL, date, money } from '../../lib/format';
+import { BILLING_LABEL, commitmentLabel, date, money } from '../../lib/format';
 import { errorMessage, useApi } from '../../lib/useApi';
+
+/** Troca de box a cada trimestre, sem recomeçar o contrato. */
+function BoxChangePanel({ sub, onChange }: { sub: Subscription; onChange: () => void }) {
+  const [options, setOptions] = useState<BoxOption[] | null>(null);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const change = sub.box_change;
+
+  const run = async (fn: () => Promise<{ message?: string }>) => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fn();
+      setMessage(res.message || '');
+      setOptions(null);
+      onChange();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const loadOptions = async () => {
+    setError('');
+    try {
+      const res = await api<{ options: BoxOption[] }>(`/me/subscriptions/${sub.id}/box-options/`);
+      setOptions(res.options);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+
+  const pendingCredit = change?.adjustment === 'credit_offer';
+  const pendingCharge = change?.adjustment === 'charge' && !change.adjustment_paid_at && change.adjustment_payment_url;
+  const openChange = change && (change.status === 'scheduled' || change.status === 'provider_pending');
+
+  return (
+    <div className="box-change stack">
+      {openChange && change && (
+        <Alert tone="info">
+          Troca agendada: do {change.from_plan_name} para o {change.to_plan_name} a partir de {date(change.effective_on)}, por{' '}
+          {money(change.to_price_cents)}/mês.{' '}
+          {change.status === 'scheduled' && (
+            <button type="button" className="btn--link" disabled={busy}
+              onClick={() => run(() => api(`/me/subscriptions/${sub.id}/box-change/`, { method: 'DELETE' }))}>Desistir da troca</button>
+          )}
+        </Alert>
+      )}
+      {change?.status === 'applied' && (
+        <p className="small muted">Troca aplicada: agora você recebe o {change.to_plan_name}.{change.adjustment_label ? ` ${change.adjustment_label}.` : ''}</p>
+      )}
+      {pendingCharge && change && (
+        <Alert tone="warn">
+          A troca gerou uma cobrança complementar de {money(change.adjustment_cents)} referente ao mês em andamento.{' '}
+          <a href={change.adjustment_payment_url!} target="_blank" rel="noreferrer">Pagar a diferença</a>
+        </Alert>
+      )}
+      {pendingCredit && change && (
+        <div className="alert alert--info stack">
+          <p>
+            Como o novo box é mais barato, sobram {money(change.adjustment_cents)} do mês que você já pagou. Como prefere receber?
+          </p>
+          <div className="btn-row">
+            <button type="button" className="btn btn--sm" disabled={busy}
+              onClick={() => run(() => api(`/me/subscriptions/${sub.id}/box-change/settle/`, { body: { choice: 'credit' } }))}>Crédito na loja</button>
+            <button type="button" className="btn btn--sm btn--ghost" disabled={busy}
+              onClick={() => run(() => api(`/me/subscriptions/${sub.id}/box-change/settle/`, { body: { choice: 'refund' } }))}>Reembolso no cartão</button>
+          </div>
+        </div>
+      )}
+      {!openChange && sub.status === 'active' && !sub.cancel_requested_at && (
+        options === null ? (
+          <div>
+            <button type="button" className="btn btn--sm btn--ghost" onClick={loadOptions}>Trocar de box</button>
+            {sub.next_box_change_on && <p className="small muted" style={{ marginTop: '0.4rem' }}>Próxima troca possível a partir de {date(sub.next_box_change_on)}.</p>}
+          </div>
+        ) : (
+          <fieldset className="stack">
+            <legend>Trocar para</legend>
+            {options.length === 0 && <p className="small muted">Nenhum outro box disponível para troca agora.</p>}
+            {options.map((o) => (
+              <div className="list__item" key={o.plan}>
+                <div>
+                  <strong>{o.name}</strong> <span className="small muted">{o.tagline}</span>
+                  <p className="small">{money(o.price_cents)}/mês na sua modalidade{o.effective_on ? `, a partir de ${date(o.effective_on)}` : ''}</p>
+                </div>
+                <button type="button" className="btn btn--sm" disabled={busy}
+                  onClick={() => run(() => api(`/me/subscriptions/${sub.id}/box-change/`, { body: { plan: o.plan } }))}>Escolher</button>
+              </div>
+            ))}
+            <p className="small muted">A troca vale no próximo trimestre e não recomeça sua fidelidade.</p>
+            <button type="button" className="btn--link small" onClick={() => setOptions(null)}>Voltar</button>
+          </fieldset>
+        )
+      )}
+      {message && <Alert tone="ok">{message}</Alert>}
+      {error && <Alert tone="error">{error}</Alert>}
+    </div>
+  );
+}
 
 function SubscriptionCard({ sub, onChange }: { sub: Subscription; onChange: () => void }) {
   const [message, setMessage] = useState('');
@@ -41,13 +142,15 @@ function SubscriptionCard({ sub, onChange }: { sub: Subscription; onChange: () =
       <div className="summary small">
         <div className="summary__row"><span>Valor por ciclo</span><strong>{money(sub.total_per_cycle_cents)}</strong></div>
         {sub.kind === 'food' && <div className="summary__row"><span>Entrega</span><span>{sub.quantity} un. a cada {sub.frequency_days} dias</span></div>}
-        {sub.commitment_months && <div className="summary__row"><span>Ciclo contratado</span><span>{sub.commitment_months} meses</span></div>}
+        {sub.commitment_months && <div className="summary__row"><span>Modalidade</span><span>{commitmentLabel(sub.commitment_months)}</span></div>}
+        {sub.in_commitment && sub.commitment_ends_on && <div className="summary__row"><span>Fidelidade até</span><span>{date(sub.commitment_ends_on)}</span></div>}
         <div className="summary__row"><span>Pagamento</span><span>{BILLING_LABEL[sub.billing_type]}</span></div>
         <div className="summary__row"><span>Próxima cobrança</span><span>{date(sub.next_billing_date)}</span></div>
         {sub.next_cutoff_date && open && <div className="summary__row"><span>Data de corte para mudanças</span><span>{date(sub.next_cutoff_date)}</span></div>}
         {sub.cancel_effective_date && <div className="summary__row"><span>Cancelamento efetivo em</span><strong>{date(sub.cancel_effective_date)}</strong></div>}
       </div>
       {sub.pending_payment && <PaymentBox payment={sub.pending_payment} onChange={onChange} />}
+      {sub.kind === 'kit' && open && <BoxChangePanel sub={sub} onChange={onChange} />}
       {sub.cycles.length > 0 && (
         <details>
           <summary className="small" style={{ cursor: 'pointer', fontWeight: 600 }}>Histórico de ciclos ({sub.cycles.length})</summary>
@@ -65,13 +168,21 @@ function SubscriptionCard({ sub, onChange }: { sub: Subscription; onChange: () =
       {error && <Alert tone="error">{error}</Alert>}
       {open && !sub.cancel_effective_date && (
         <div className="btn-row">
-          {sub.status === 'active' && <button type="button" className="btn btn--sm btn--ghost" disabled={busy} onClick={() => act('pause')}>Pausar</button>}
+          {sub.status === 'active' && !sub.in_commitment && <button type="button" className="btn btn--sm btn--ghost" disabled={busy} onClick={() => act('pause')}>Pausar</button>}
           {sub.status === 'paused' && <button type="button" className="btn btn--sm" disabled={busy} onClick={() => act('resume')}>Retomar</button>}
           {!confirming ? (
             <button type="button" className="btn--link small" onClick={() => setConfirming(true)}>Cancelar assinatura</button>
           ) : (
             <div className="alert alert--warn stack" style={{ width: '100%' }}>
-              <p>Confirma o cancelamento? Antes da data de corte ({date(sub.next_cutoff_date)}) nenhuma nova cobrança é feita. Depois dela, o ciclo já processado é entregue e o cancelamento vale em seguida. Ciclos pagos são sempre entregues.</p>
+              {sub.in_commitment ? (
+                <p>
+                  Sua modalidade {commitmentLabel(sub.commitment_months).toLowerCase()} tem fidelidade até {date(sub.commitment_ends_on)}. Se confirmar, o
+                  cancelamento fica registrado e vale ao fim desse período: as mensalidades e as entregas seguem até lá. Se a contratação tem
+                  menos de 7 dias, o cancelamento é imediato e a cobrança é devolvida.
+                </p>
+              ) : (
+                <p>Confirma o cancelamento? Antes da data de corte ({date(sub.next_cutoff_date)}) nenhuma nova cobrança é feita. Depois dela, o ciclo já processado é entregue e o cancelamento vale em seguida. Ciclos pagos são sempre entregues.</p>
+              )}
               <div className="btn-row">
                 <button type="button" className="btn btn--sm" disabled={busy} onClick={() => act('cancel')}>Confirmar cancelamento</button>
                 <button type="button" className="btn btn--sm btn--ghost" onClick={() => setConfirming(false)}>Manter assinatura</button>
@@ -90,7 +201,7 @@ export default function Subscriptions() {
   return (
     <>
       <h2 style={{ fontSize: 'var(--step-1)' }}>Assinaturas</h2>
-      {!data?.length && <Empty title="Nenhuma assinatura"><Link to="/planos" className="btn">Ver planos</Link></Empty>}
+      {!data?.length && <Empty title="Nenhuma assinatura"><Link to="/planos" className="btn">Ver os boxes</Link></Empty>}
       {data?.map((s) => <SubscriptionCard key={s.id} sub={s} onChange={reload} />)}
     </>
   );

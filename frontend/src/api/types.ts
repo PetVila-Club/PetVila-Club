@@ -1,4 +1,4 @@
-export interface Tag { id: number; code: string; name: string; kind: 'ingredient' | 'material' | 'feature' }
+export interface Tag { id: number; code: string; name: string; kind: 'ingredient' | 'material' | 'feature' | 'health' }
 export interface Category { id: number; slug: string; name: string; description: string; is_kit_category: boolean }
 
 export interface SKU {
@@ -18,15 +18,16 @@ export interface ProductSummary {
 }
 export interface Product extends ProductSummary { description: string; conservation: string; skus: SKU[] }
 
+export interface OfferPrice { commitment_months: number; price_cents: number }
 export interface Offer {
-  id: number; version: number; price_cents: number; currency: string; billing_cycle: string; shipping_cents: number;
-  commitment_options: number[]; benefits: string; terms: string;
+  id: number; version: number; price_cents: number; prices: OfferPrice[]; from_price_cents: number; currency: string;
+  billing_cycle: string; shipping_cents: number; commitment_options: number[]; benefits: string; terms: string;
 }
-export interface CompositionLine { category: string; category_name: string; quantity: number }
+/** Box do Club. Sem quantidade de itens nem custo: a API só expõe o que o cliente pode ver. */
 export interface Plan {
-  id: number; code: string; name: string; tagline: string; description: string; base_item_count: number;
+  id: number; code: string; name: string; tagline: string; purpose: string; description: string;
   highlight: boolean; extras: { title: string; copy: string }[]; offer: Offer | null;
-  composition: { version: number; lines: CompositionLine[]; total_items: number } | null; available: boolean;
+  composition: { categories: string[] } | null; available: boolean;
 }
 
 export interface User {
@@ -43,11 +44,13 @@ export interface Dog {
   id: number; name: string; birth_date: string | null; estimated_age_years: number | null; age_years: number | null;
   size: '' | 'pequeno' | 'medio' | 'grande'; weight_kg: string | null; breed: string; preferences: string[];
   restrictions: string[]; preferences_detail: Tag[]; restrictions_detail: Tag[]; notes: string; is_active: boolean;
+  temperament: '' | 'calmo' | 'equilibrado' | 'agitado'; bite_intensity: '' | 'leve' | 'moderada' | 'forte';
+  health_conditions: string[];
   profile_version: number; missing_fields: string[];
 }
 
 export interface Payment {
-  id: number; external_id: string; purpose: 'order' | 'subscription'; billing_type: string; status: string;
+  id: number; external_id: string; purpose: 'order' | 'subscription' | 'adjustment'; billing_type: string; status: string;
   status_label: string; is_paid: boolean; value_cents: number; refunded_cents: number; due_date: string | null;
   invoice_url: string; bank_slip_url: string; pix_payload: string; pix_qr_image: string; confirmed_at: string | null;
   reference: string; created_at: string;
@@ -58,13 +61,15 @@ export interface QuoteLine {
   total_cents: number; member_unit_price_cents: number; available: number;
 }
 export interface ClubOffer {
-  plan_code: string; plan_name: string; tagline: string; highlight: boolean; price_cents: number; matches_cart: boolean;
+  plan_code: string; plan_name: string; tagline: string; highlight: boolean; price_cents: number; from_price_cents: number;
+  matches_cart: boolean;
   top_item: string; department_slug: string | null; department_name: string | null;
 }
 export interface Quote {
   lines: QuoteLine[]; member_pricing: boolean; subtotal_cents: number; discount_cents: number; shipping_cents: number;
   total_cents: number; eta_days: number | null; zone: string | null; problems: string[]; can_checkout: boolean;
   member_merchandise_cents: number; club_savings_cents: number; club_offer: ClubOffer | null;
+  credit_available_cents?: number;
 }
 
 export interface OrderLine {
@@ -73,7 +78,7 @@ export interface OrderLine {
 }
 export interface Order {
   id: number; number: string; status: string; status_label: string; subtotal_cents: number; discount_cents: number;
-  shipping_cents: number; total_cents: number; member_pricing: boolean; shipping_address: Record<string, string>;
+  shipping_cents: number; total_cents: number; credit_cents: number; member_pricing: boolean; shipping_address: Record<string, string>;
   eta_days: number | null; billing_type: string; lines: OrderLine[]; payment: Payment | null;
   shipments: { id: number; number: string; status: string; status_label: string; tracking_code: string; tracking_url: string }[];
   created_at: string; paid_at: string | null;
@@ -83,10 +88,18 @@ export interface Cycle {
   id: number; code: string; number: number; status: string; status_label: string; billing_date: string | null;
   cutoff_date: string | null; price_cents: number; shipping_cents: number; paid_at: string | null;
 }
+export interface BoxChange {
+  id: number; status: 'scheduled' | 'provider_pending' | 'applied' | 'canceled'; status_label: string;
+  from_plan_name: string; to_plan_name: string; to_plan_code: string; from_price_cents: number; to_price_cents: number;
+  effective_on: string; adjustment: 'none' | 'charge' | 'credit_offer' | 'credit' | 'refund'; adjustment_label: string;
+  adjustment_cents: number; adjustment_payment_url: string | null; adjustment_paid_at: string | null; created_at: string;
+}
+export interface BoxOption { plan: string; name: string; tagline: string; price_cents: number; effective_on: string | null }
 export interface Subscription {
   id: number; number: string; kind: 'kit' | 'food'; kind_label: string; status: string; status_label: string;
-  plan_name: string | null; dog: number | null; dog_name: string | null; sku_name: string | null; quantity: number;
-  frequency_days: number; commitment_months: number | null; price_cents: number; shipping_cents: number;
+  plan_name: string | null; plan_code: string | null; dog: number | null; dog_name: string | null; sku_name: string | null; quantity: number;
+  frequency_days: number; commitment_months: number | null; commitment_ends_on: string | null; in_commitment: boolean;
+  box_change: BoxChange | null; next_box_change_on: string | null; price_cents: number; shipping_cents: number;
   total_per_cycle_cents: number; billing_type: string; shipping_address: Record<string, string>; started_at: string | null;
   next_billing_date: string | null; next_cutoff_date: string | null; cancel_requested_at: string | null;
   cancel_effective_date: string | null; cycles: Cycle[]; pending_payment: Payment | null; created_at: string;
