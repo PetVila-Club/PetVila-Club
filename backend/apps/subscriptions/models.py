@@ -96,6 +96,8 @@ class Cycle(TimeStampedModel):
         CANCELED = "canceled", "Cancelado"
 
     subscription = models.ForeignKey(Subscription, on_delete=models.PROTECT, related_name="cycles", verbose_name="assinatura")
+    plan = models.ForeignKey(Plan, null=True, blank=True, on_delete=models.PROTECT, related_name="+", verbose_name="box",
+                             help_text="Box congelado no ciclo: uma troca de box nunca muda um ciclo já criado.")
     number = models.PositiveIntegerField("nº do ciclo")
     status = models.CharField("situação", max_length=20, choices=Status.choices, default=Status.AWAITING_PAYMENT)
     billing_date = models.DateField("data de cobrança", null=True, blank=True)

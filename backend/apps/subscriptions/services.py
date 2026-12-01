@@ -153,7 +153,8 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
             sub, created = Subscription.objects.get_or_create(
                 user=user, checkout_key=checkout_key, dog=dog, kind=Subscription.Kind.KIT,
                 defaults=dict(
-                    plan=plan, offer=offer, commitment_months=commitment_months, price_cents=offer.price_cents,
+                    plan=plan, offer=offer, commitment_months=commitment_months,
+                    price_cents=offer.price_for(commitment_months),
                     shipping_cents=offer.shipping_cents, billing_type=billing_type, shipping_address=address.snapshot(),
                     accepted_terms=accepted,
                 ),
@@ -245,7 +246,7 @@ def get_or_create_cycle_for_payment(payment) -> Cycle:
             number = (sub.cycles.aggregate(m=Max("number"))["m"] or 0) + 1
             billing = payment.due_date or date.today()
             cycle = Cycle.objects.create(
-                subscription=sub, number=number, billing_date=billing, cutoff_date=cutoff_for(billing),
+                subscription=sub, plan_id=sub.plan_id, number=number, billing_date=billing, cutoff_date=cutoff_for(billing),
                 price_cents=sub.price_cents, shipping_cents=sub.shipping_cents,
                 offer_snapshot=sub.offer.snapshot() if sub.offer else sub.accepted_terms,
                 external_payment_id=payment.external_id,

@@ -9,31 +9,72 @@ from apps.plans import services
 from apps.plans.models import CompositionVersion, KitModel, OfferVersion, Plan
 
 
-def test_essential_without_price_cannot_be_published(staff):
-    offer = OfferVersion.objects.get(plan__code="essential", version=1)
+def test_offer_without_price_cannot_be_published(staff):
+    offer = OfferVersion.objects.create(plan=Plan.objects.get(code="happy"), version=99, price_cents=None)
     with pytest.raises(DomainError):
         services.approve_offer(offer, staff["gestor"], "tentativa")
     with pytest.raises(DomainError):
         services.publish_offer(offer, staff["gestor"])
-    assert Plan.objects.get(code="essential").current_offer() is None
+
+    # Toda modalidade oferecida precisa de preço próprio na tabela.
+    partial = OfferVersion.objects.create(plan=Plan.objects.get(code="happy"), version=100, price_cents=16990,
+                                          commitment_options=[1, 3, 6, 12])
+    partial.prices.create(commitment_months=1, price_cents=16990)
+    partial.prices.create(commitment_months=3, price_cents=15990)
+    assert partial.price_for(6) == 16990  # sem linha, cai no preço de referência...
+    partial.commitment_options = [1, 3, 6, 12, 24]
+    partial.save()
+    partial.price_cents = None
+    with pytest.raises(DomainError):  # ...mas sem preço nenhum não aprova
+        services.approve_offer(partial, staff["gestor"], "tentativa")
 
 
-def test_public_plan_api_hides_pending_price(api, seeded):
-    data = {p["code"]: p for p in api.get("/api/v1/plans/").json()}
-    assert data["essential"]["offer"] is None
-    assert data["essential"]["available"] is False
-    assert data["care"]["offer"]["price_cents"] == 20990  # publicado só porque o seed usou --demo-approve
-    assert data["essential"]["composition"]["total_items"] == 7
-    assert data["care"]["composition"]["total_items"] == 10
+def test_public_plan_api_shows_three_boxes_with_price_table_and_no_internal_cost(api, seeded):
+    plans = api.get("/api/v1/plans/").json()
+    assert [p["code"] for p in plans] == ["happy", "essential", "care"]
+    data = {p["code"]: p for p in plans}
+    assert [p["tagline"] for p in plans] == ["Para brincar.", "Para a rotina.", "Para cuidar."]
+    assert data["care"]["highlight"] is True and not data["happy"]["highlight"]
+    table = {code: {row["commitment_months"]: row["price_cents"] for row in p["offer"]["prices"]} for code, p in data.items()}
+    assert table == {
+        "happy": {1: 16990, 3: 15990, 6: 14990, 12: 13990},
+        "essential": {1: 19990, 3: 18990, 6: 17990, 12: 16990},
+        "care": {1: 22990, 3: 21990, 6: 20990, 12: 19990},
+    }
+    assert data["care"]["offer"]["from_price_cents"] == 19990
+    assert data["care"]["offer"]["shipping_cents"] == 0
+    raw = api.get("/api/v1/plans/").content.decode()
+    for internal in ("max_cost", "cost_cents", "base_item_count", "total_items", "quantity", "internal_notes"):
+        assert internal not in raw
+    assert data["happy"]["composition"]["categories"] == [
+        "Brinquedo interativo", "Brinquedo recreativo", "Brinquedo de estímulo sensorial ou cognitivo"]
 
 
-def test_draft_reference_price_is_not_official(db):
+def test_boxes_are_drafts_until_a_manager_publishes(db):
     from django.core.management import call_command
 
     call_command("seed_demo", verbosity=0)  # sem --demo-approve
     care = Plan.objects.get(code="care")
     assert care.current_offer() is None
-    assert care.offers.get(version=1).price_cents == 20990
+    draft = care.offers.get(status="draft")
+    assert draft.price_for(12) == 19990 and draft.price_for(1) == 22990
+    assert care.compositions.get(status="draft").lines.count() == 4  # 4 vagas
+
+
+def test_setup_boxes_runs_once_and_maps_legacy_categories(db):
+    from django.core.management import call_command
+
+    from apps.catalog.models import Product
+
+    old = Category.objects.create(slug="snack-padrao", name="Snacks", is_kit_category=True)
+    product = Product.objects.create(name="Biscoito antigo", slug="biscoito-antigo", category=old)
+    call_command("setup_boxes", verbosity=0)
+    call_command("setup_boxes", verbosity=0)
+    product.refresh_from_db()
+    old.refresh_from_db()
+    assert product.category.slug == "snack-convencional"
+    assert not old.is_kit_category
+    assert OfferVersion.objects.filter(plan__code="care").count() == 1  # segunda execução não duplica
 
 
 def test_support_role_cannot_publish_price(staff):
@@ -53,43 +94,59 @@ def test_new_offer_version_does_not_change_contracted_value(staff, tutor):
     assert old.valid_until is not None
 
 
-def _draft(plan_code, quantities, confirm=False):
+def _draft(plan_code, quantities):
     plan = Plan.objects.get(code=plan_code)
     comp = services.clone_composition(plan.current_composition(), None)
-    comp.total_change_confirmed = confirm
-    comp.save()
-    for slug, qty in quantities.items():
-        comp.lines.filter(category__slug=slug).update(quantity=qty)
+    for label, qty in quantities.items():
+        comp.lines.filter(label=label).update(quantity=qty)
     return comp
 
 
 def test_invalid_compositions_are_not_approved(staff):
-    negative = _draft("essential", {"snack-padrao": -1})
+    negative = _draft("essential", {"Snack convencional": -1})
     errors, _ = services.validate_composition(negative)
     assert any("negativa" in e for e in errors)
     with pytest.raises(DomainError):
         services.approve_composition(negative, staff["curador"])
 
     empty_cat = Category.objects.create(slug="vazia", name="Categoria sem SKU", is_kit_category=True)
-    no_candidates = _draft("essential", {"snack-padrao": 2})
+    no_candidates = _draft("essential", {})
     no_candidates.lines.create(category=empty_cat, quantity=1)
     errors, _ = services.validate_composition(no_candidates)
     assert any("candidato" in e for e in errors)
+    assert any("elegíveis" in e for e in errors)  # categoria fora das elegíveis do box
 
 
-def test_total_change_requires_confirmation_and_preserves_history(staff):
-    draft = _draft("essential", {"snack-padrao": 4})
+def test_categories_do_not_overlap_between_boxes_and_originals_stay_out(staff):
+    draft = _draft("essential", {})
+    toys = Category.objects.get(slug="brinquedo-recreativo")
+    draft.plan.eligible_categories.add(toys)
+    draft.lines.create(label="Brinquedo", category=toys, quantity=1)
     errors, _ = services.validate_composition(draft)
-    assert any("difere da base" in e for e in errors)
-    draft.total_change_confirmed = True
-    draft.save()
+    assert any("pertence ao Vila Happy" in e for e in errors)
+    toys.shared_between_boxes = True
+    toys.save()
+    errors, _ = services.validate_composition(draft)
+    assert not any("pertence ao" in e for e in errors)
+
+    originals = Category.objects.get(slug="originals")
+    draft.plan.eligible_categories.add(originals)
+    draft.lines.create(label="Surpresa", category=originals, quantity=1)
+    errors, _ = services.validate_composition(draft)
+    assert any("Originals" in e for e in errors)
+
+
+def test_reference_quantities_change_without_public_promise_and_keep_history(staff):
+    draft = _draft("essential", {"Snack convencional": 3})
+    errors, _ = services.validate_composition(draft)
+    assert errors == []
     services.approve_composition(draft, staff["curador"])
     previous = draft.plan.current_composition()
     services.publish_composition(draft, staff["gestor"])
     draft.refresh_from_db()
     assert draft.previous == previous
     assert draft.plan.current_composition() == draft
-    assert previous.lines.get(category__slug="snack-padrao").quantity == 3
+    assert previous.lines.get(label="Snack convencional").quantity == 2
 
 
 def test_sixth_kit_model_is_blocked(seeded):

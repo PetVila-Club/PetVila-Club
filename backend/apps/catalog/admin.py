@@ -8,8 +8,13 @@ from .models import SKU, Category, Product, StoreCategory, Tag
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
-    list_display = ["name", "slug", "is_kit_category", "show_in_store", "sort"]
+    list_display = ["name", "slug", "is_kit_category", "boxes", "shared_between_boxes", "show_in_store", "sort"]
     list_editable = ["sort", "show_in_store"]
+    list_filter = ["is_kit_category"]
+
+    @admin.display(description="box")
+    def boxes(self, obj):
+        return ", ".join(p.name for p in obj.box_plans.all()) or "—"
     prepopulated_fields = {"slug": ["name"]}
 
 

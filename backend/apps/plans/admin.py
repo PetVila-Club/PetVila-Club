@@ -6,7 +6,7 @@ from apps.core.admin_utils import OptionalReasonForm, ReasonForm, form_action, r
 from apps.core.services import format_brl
 
 from . import services
-from .models import CompositionLine, CompositionVersion, KitModel, OfferVersion, Plan
+from .models import CompositionLine, CompositionVersion, KitModel, OfferPrice, OfferVersion, Plan
 
 
 class PublishForm(forms.Form):
@@ -16,13 +16,28 @@ class PublishForm(forms.Form):
 
 @admin.register(Plan)
 class PlanAdmin(admin.ModelAdmin):
-    list_display = ["name", "code", "base_item_count", "current_price", "current_composition_total", "is_active"]
-    prepopulated_fields = {"code": ["name"]}
+    """Boxes do Club. Preços ficam nas ofertas; composição e vagas, nas composições."""
 
-    @admin.display(description="preço publicado")
+    list_display = ["name", "tagline", "code", "current_price", "max_cost", "current_composition_total", "highlight", "is_active"]
+    prepopulated_fields = {"code": ["name"]}
+    filter_horizontal = ["eligible_categories"]
+    fieldsets = (
+        (None, {"fields": ("name", "code", "tagline", "purpose", "description", "highlight", "is_active", "sort")}),
+        ("Curadoria (interno, nunca exibido ao cliente)", {"fields": ("eligible_categories", "max_cost_cents", "base_item_count")}),
+        ("Destaques extras", {"fields": ("extras",),
+                              "description": "Extras que citam PetVila Originals só aparecem com a chave originals_enabled ligada."}),
+    )
+
+    @admin.display(description="preços publicados")
     def current_price(self, obj):
         offer = obj.current_offer()
-        return format_brl(offer.price_cents) if offer else "Pendente (não publicado)"
+        if not offer:
+            return "Pendente (não publicado)"
+        return " · ".join(f"{row['commitment_months']}m {format_brl(row['price_cents'])}" for row in offer.price_table())
+
+    @admin.display(description="teto de custo")
+    def max_cost(self, obj):
+        return format_brl(obj.max_cost_cents) if obj.max_cost_cents else "—"
 
     @admin.display(description="itens na composição vigente")
     def current_composition_total(self, obj):
@@ -30,8 +45,20 @@ class PlanAdmin(admin.ModelAdmin):
         return comp.total_items if comp else "—"
 
 
+class OfferPriceInline(admin.TabularInline):
+    model = OfferPrice
+    extra = 0
+
+    def has_change_permission(self, request, obj=None):
+        return obj is None or obj.status == OfferVersion.Status.DRAFT
+
+    has_add_permission = has_change_permission
+    has_delete_permission = has_change_permission
+
+
 @admin.register(OfferVersion)
 class OfferVersionAdmin(admin.ModelAdmin):
+    inlines = [OfferPriceInline]
     list_display = ["plan", "version", "status", "price", "valid_from", "valid_until", "approved_by", "published_by"]
     list_filter = ["plan", "status"]
     readonly_fields = ["status", "approved_by", "approved_at", "approval_note", "published_by", "published_at",
@@ -39,7 +66,9 @@ class OfferVersionAdmin(admin.ModelAdmin):
     actions = ["approve", "publish", "archive"]
     fieldsets = (
         (None, {"fields": ("plan", "version", "status")}),
-        ("Condição comercial", {"fields": ("price_cents", "billing_cycle", "commitment_options", "shipping_cents", "benefits", "terms")}),
+        ("Condição comercial", {"fields": ("price_cents", "billing_cycle", "commitment_options", "shipping_cents", "benefits", "terms"),
+                                "description": "Preço de referência = valor do Mensal. Modalidades: 1 (Mensal), 3, 6 e 12 meses; "
+                                               "o valor de cada uma fica em Preços por modalidade, abaixo."}),
         ("Vigência", {"fields": ("valid_from", "valid_until")}),
         ("Aprovação", {"fields": ("approved_by", "approved_at", "approval_note", "published_by", "published_at")}),
         ("Interno", {"fields": ("internal_notes",)}),
@@ -82,6 +111,7 @@ class OfferVersionAdmin(admin.ModelAdmin):
 class CompositionLineInline(admin.TabularInline):
     model = CompositionLine
     extra = 0
+    fields = ["sort", "label", "category", "eligible_categories", "quantity", "counts_toward_total"]
 
     def has_change_permission(self, request, obj=None):
         return obj is None or obj.status == CompositionVersion.Status.DRAFT
@@ -99,9 +129,9 @@ class CompositionVersionAdmin(admin.ModelAdmin):
                        "validation", "diff"]
     actions = ["submit", "approve", "publish", "clone"]
 
-    @admin.display(description="total de itens")
+    @admin.display(description="itens de referência")
     def total(self, obj):
-        return f"{obj.total_items} / base {obj.plan.base_item_count}"
+        return obj.total_items
 
     @admin.display(description="validação")
     def validation(self, obj):

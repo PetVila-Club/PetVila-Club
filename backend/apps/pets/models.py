@@ -3,7 +3,7 @@ from datetime import date
 from django.conf import settings
 from django.db import models, transaction
 
-from apps.catalog.models import DogSize, Tag
+from apps.catalog.models import BiteIntensity, DogSize, Tag, Temperament
 from apps.core.models import TimeStampedModel
 
 
@@ -19,6 +19,14 @@ class Dog(TimeStampedModel):
     breed = models.CharField("raça", max_length=80, blank=True)
     preferences = models.ManyToManyField(Tag, blank=True, related_name="preferred_by", verbose_name="preferências")
     restrictions = models.ManyToManyField(Tag, blank=True, related_name="restricted_for", verbose_name="restrições declaradas")
+    temperament = models.CharField("temperamento", max_length=20, choices=Temperament.choices, blank=True)
+    bite_intensity = models.CharField("intensidade da mordida", max_length=20, choices=BiteIntensity.choices, blank=True)
+    health_conditions = models.ManyToManyField(
+        Tag, blank=True, related_name="condition_of", limit_choices_to={"kind": "health"},
+        verbose_name="condições de saúde declaradas",
+        help_text="Informação do tutor. Kit de cão com condição declarada sempre passa por revisão humana; "
+                  "a PetVila não faz recomendação clínica.",
+    )
     notes = models.TextField("observações", blank=True)
     is_active = models.BooleanField("ativo", default=True)
     profile_version = models.PositiveIntegerField("versão do perfil", default=0)
@@ -53,7 +61,7 @@ class Dog(TimeStampedModel):
         return missing
 
     def profile_data(self) -> dict:
-        return {
+        data = {
             "dog_id": self.pk,
             "name": self.name,
             "birth_date": self.birth_date.isoformat() if self.birth_date else None,
@@ -65,6 +73,14 @@ class Dog(TimeStampedModel):
             "restrictions": sorted(self.restrictions.values_list("code", flat=True)),
             "notes": self.notes,
         }
+        # Campos novos (01/12/2026) só entram quando preenchidos, para não gerar versão nova de perfis antigos.
+        extra = {
+            "temperament": self.temperament,
+            "bite_intensity": self.bite_intensity,
+            "health_conditions": sorted(self.health_conditions.values_list("code", flat=True)) if self.pk else [],
+        }
+        data.update({k: v for k, v in extra.items() if v})
+        return data
 
     @transaction.atomic
     def snapshot_version(self) -> "DogProfileVersion":

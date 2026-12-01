@@ -2,28 +2,44 @@
 Motor de sugestão por regras (CUR-01/03). Determinístico: mesmas entradas e mesma
 versão de regras produzem o mesmo resultado. A decisão final é sempre humana.
 
+Cada vaga da composição do box é preenchida por SKUs das categorias elegíveis da vaga.
+
 Ordem das regras:
-  1. Bloqueios: SKU inativo, refrigeração não homologada, restrição declarada, porte inadequado.
+  1. Bloqueios: SKU inativo, Originals suspensos, refrigeração não homologada, restrição declarada,
+     porte, intensidade da mordida e fase de vida inadequados.
   2. Informação desconhecida não equivale a compatível: o SKU vai para revisão e não é escolhido.
   3. Sem estoque disponível: rejeitado.
-  4. Pontuação: preferências (+3 cada), repetição para o cão na janela (-6),
-     repetição na casa na janela (-2). Desempate por menor custo e depois por código.
+  4. Pontuação: preferências (+3 cada), temperamento indicado (+2) ou não indicado (-2), repetição para o cão
+     na janela (-6), repetição na casa na janela (-2). Desempate por menor custo e depois por código.
+  5. Teto interno de custo do box: se a melhor seleção passa do teto, as vagas mais caras são refeitas
+     priorizando custo; se ainda passar, o kit vai para revisão.
+  6. Condição de saúde declarada: o kit sempre vai para revisão humana (sem regra clínica).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 
-from apps.catalog.models import SKU
+from apps.catalog.models import SKU, life_stage_for
 
-ENGINE_VERSION = "regras-1.0"
-WEIGHTS = {"preference": 3, "repeat_dog": -6, "repeat_household": -2}
+ENGINE_VERSION = "regras-2.0"
+WEIGHTS = {"preference": 3, "temperament": 2, "repeat_dog": -6, "repeat_household": -2}
 
 
 @dataclass(frozen=True)
 class Compat:
     status: str  # ok | blocked | unknown
     reason: str = ""
+
+
+def profile_age(profile: dict) -> int | None:
+    birth = profile.get("birth_date")
+    if birth:
+        b = date.fromisoformat(birth)
+        today = date.today()
+        return today.year - b.year - ((today.month, today.day) < (b.month, b.day))
+    return profile.get("estimated_age_years")
 
 
 def check_compatibility(sku: SKU, profile: dict) -> Compat:
@@ -48,6 +64,12 @@ def check_compatibility(sku: SKU, profile: dict) -> Compat:
         return Compat("unknown", "porte do cão não informado")
     if size not in sku.suitable_sizes:
         return Compat("blocked", f"não indicado para porte {size}")
+    bite = profile.get("bite_intensity")
+    if bite and sku.suitable_bite and bite not in sku.suitable_bite:
+        return Compat("blocked", f"não indicado para mordida {bite}")
+    stage = life_stage_for(profile_age(profile))
+    if stage and sku.suitable_life_stages and stage not in sku.suitable_life_stages:
+        return Compat("blocked", f"não indicado para a fase {stage}")
     return Compat("ok")
 
 
@@ -56,11 +78,11 @@ def group_key(plan_code: str, profile: dict) -> str:
     return f"{plan_code}|{profile.get('size') or 'sem-porte'}|{restrictions}"
 
 
-def _select_for_category(category, quantity: int, candidates: list[SKU], profile: dict, history_dog: set[int],
-                         history_household: set[int], stock: dict[int, int]) -> dict:
+def _evaluate(candidates: list[SKU], profile: dict, history_dog: set[int], history_household: set[int],
+              stock: dict[int, int]) -> tuple[list[dict], list[dict]]:
     preferences = set(profile.get("preferences") or [])
-    evaluated = []
-    rejected = []
+    temperament = profile.get("temperament")
+    evaluated, rejected = [], []
     for sku in sorted(candidates, key=lambda s: s.code):
         compat = check_compatibility(sku, profile)
         if compat.status != "ok":
@@ -73,6 +95,12 @@ def _select_for_category(category, quantity: int, candidates: list[SKU], profile
         matched = sorted({t.code for t in sku.contains.all()} & preferences)
         score = WEIGHTS["preference"] * len(matched)
         notes = [f"preferência: {', '.join(matched)}"] if matched else []
+        if temperament and sku.suitable_temperaments:
+            if temperament in sku.suitable_temperaments:
+                score += WEIGHTS["temperament"]
+                notes.append(f"indicado para temperamento {temperament}")
+            else:
+                score -= WEIGHTS["temperament"]
         if sku.pk in history_dog:
             score += WEIGHTS["repeat_dog"]
             notes.append("já entregue a este cão na janela de variedade")
@@ -80,39 +108,54 @@ def _select_for_category(category, quantity: int, candidates: list[SKU], profile
             score += WEIGHTS["repeat_household"]
             notes.append("já entregue a outro cão da casa na janela")
         evaluated.append({"sku": sku, "score": score, "notes": notes, "available": available})
+    return evaluated, rejected
 
-    evaluated.sort(key=lambda e: (-e["score"], e["sku"].cost_cents, e["sku"].code))
+
+def _allocate(evaluated: list[dict], quantity: int, *, prefer_cost: bool) -> tuple[dict[int, int], int]:
+    if prefer_cost:
+        order = sorted(evaluated, key=lambda e: (e["sku"].cost_cents, -e["score"], e["sku"].code))
+    else:
+        order = sorted(evaluated, key=lambda e: (-e["score"], e["sku"].cost_cents, e["sku"].code))
     allocation: dict[int, int] = {}
     remaining = quantity
     # Primeiro, SKUs distintos; depois completa com unidades extras dos melhores, respeitando o estoque.
-    for entry in evaluated:
+    for entry in order:
         if remaining == 0:
             break
         allocation[entry["sku"].pk] = 1
         remaining -= 1
     idx = 0
-    while remaining > 0 and evaluated:
-        entry = evaluated[idx % len(evaluated)]
+    while remaining > 0 and order:
+        entry = order[idx % len(order)]
         pk = entry["sku"].pk
         if allocation.get(pk, 0) < entry["available"]:
             allocation[pk] = allocation.get(pk, 0) + 1
             remaining -= 1
         idx += 1
-        if idx > len(evaluated) * (quantity + 1):
+        if idx > len(order) * (quantity + 1):
             break
+    return allocation, remaining
 
+
+def _slot_result(line, evaluated, rejected, history_dog, *, prefer_cost=False) -> dict:
+    allocation, remaining = _allocate(evaluated, line.quantity, prefer_cost=prefer_cost)
+    name = line.display_name
     review = []
     if remaining > 0:
-        review.append(f"{category.name}: faltam {remaining} unidade(s) sem candidato compatível com estoque")
+        review.append(f"{name}: faltam {remaining} unidade(s) sem candidato compatível com estoque")
     chosen = [e for e in evaluated if e["sku"].pk in allocation]
-    if chosen and all(e["sku"].pk in history_dog for e in chosen) and quantity > 0:
-        review.append(f"{category.name}: só há SKU repetido para este cão; aprovar ou substituir")
+    if chosen and all(e["sku"].pk in history_dog for e in chosen) and line.quantity > 0:
+        review.append(f"{name}: só há SKU repetido para este cão; aprovar ou substituir")
     if any(r["kind"] == "unknown" for r in rejected) and remaining > 0:
-        review.append(f"{category.name}: há SKU com informação incompleta; completar cadastro")
+        review.append(f"{name}: há SKU com informação incompleta; completar cadastro")
+    costs = {e["sku"].pk: e["sku"].cost_cents for e in evaluated}
     return {
-        "category": category.slug,
-        "quantity": quantity,
+        "category": line.key,
+        "slot_id": line.pk,
+        "slot": name,
+        "quantity": line.quantity,
         "lines": [(pk, qty) for pk, qty in allocation.items()],
+        "cost_cents": sum(costs[pk] * qty for pk, qty in allocation.items()),
         "score": sum(e["score"] * allocation[e["sku"].pk] for e in chosen),
         "candidates": [
             {"sku": e["sku"].code, "score": e["score"], "notes": e["notes"], "chosen_units": allocation.get(e["sku"].pk, 0)}
@@ -120,42 +163,66 @@ def _select_for_category(category, quantity: int, candidates: list[SKU], profile
         ],
         "rejected": rejected,
         "review": review,
+        "_evaluated": evaluated,
     }
 
 
 def suggest(*, profile: dict, composition, kit_models: list, history_dog: set[int], history_household: set[int],
-            stock: dict[int, int]) -> dict:
-    lines = [line for line in composition.lines.select_related("category").order_by("category__sort") if line.quantity > 0]
+            stock: dict[int, int], max_cost_cents: int | None = None) -> dict:
+    lines = [line for line in composition.ordered_lines() if line.quantity > 0]
     options = kit_models or [None]
     results = []
     for model in sorted(options, key=lambda m: m.pk if m else 0):
         pool = set(model.skus.values_list("pk", flat=True)) if model else set()
-        categories = []
+        slots = []
         for line in lines:
             candidates = list(
-                SKU.objects.filter(product__category=line.category, is_active=True)
+                SKU.objects.filter(product__category__in=line.categories(), is_active=True)
                 .select_related("product").prefetch_related("contains")
             )
             in_pool = [s for s in candidates if s.pk in pool]
             if in_pool:
                 candidates = in_pool
-            categories.append(_select_for_category(line.category, line.quantity, candidates, profile,
-                                                   history_dog, history_household, stock))
-        review = [r for c in categories for r in c["review"]]
+            evaluated, rejected = _evaluate(candidates, profile, history_dog, history_household, stock)
+            slots.append(_slot_result(line, evaluated, rejected, history_dog))
+        review = [r for c in slots for r in c["review"]]
+        total_cost = sum(c["cost_cents"] for c in slots)
+        if max_cost_cents and total_cost > max_cost_cents:
+            # Refaz as vagas mais caras priorizando custo até caber no teto.
+            for idx in sorted(range(len(slots)), key=lambda i: -slots[i]["cost_cents"]):
+                if total_cost <= max_cost_cents:
+                    break
+                slot = slots[idx]
+                cheaper = _slot_result(lines[idx], slot["_evaluated"], slot["rejected"], history_dog, prefer_cost=True)
+                if cheaper["cost_cents"] < slot["cost_cents"]:
+                    total_cost += cheaper["cost_cents"] - slot["cost_cents"]
+                    slots[idx] = cheaper
+            review = [r for c in slots for r in c["review"]]
+            if total_cost > max_cost_cents:
+                review.append("Custo da seleção acima do teto interno do box: exige aprovação do Gestor com justificativa")
+        for slot in slots:
+            slot.pop("_evaluated", None)
         results.append({
             "kit_model_id": model.pk if model else None,
             "kit_model": model.name if model else None,
-            "score": sum(c["score"] for c in categories),
+            "score": sum(c["score"] for c in slots),
+            "cost_cents": total_cost,
             "review": review,
-            "categories": categories,
+            "categories": slots,
         })
     results.sort(key=lambda r: (len(r["review"]) > 0, -r["score"], r["kit_model_id"] or 0))
     best = results[0]
+    review = list(best["review"])
+    if profile.get("health_conditions"):
+        review.insert(0, "Condição de saúde declarada (" + ", ".join(profile["health_conditions"]) + "): revisão humana "
+                         "obrigatória. A PetVila não faz recomendação clínica.")
     return {
         "engine_version": ENGINE_VERSION,
         "weights": WEIGHTS,
         "chosen_model_id": best["kit_model_id"],
         "options": [{"kit_model": r["kit_model"], "score": r["score"], "review": r["review"]} for r in results],
         "categories": best["categories"],
-        "review": best["review"],
+        "cost_cents": best["cost_cents"],
+        "max_cost_cents": max_cost_cents,
+        "review": review,
     }

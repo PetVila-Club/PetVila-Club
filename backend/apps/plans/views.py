@@ -11,7 +11,8 @@ class PlanSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Plan
-        fields = ["id", "code", "name", "tagline", "description", "base_item_count", "highlight", "extras",
+        # Sem custo, teto ou quantidade de itens: só o que o cliente pode ver.
+        fields = ["id", "code", "name", "tagline", "purpose", "description", "highlight", "extras",
                   "offer", "composition", "available"]
 
     def _offer(self, obj):
@@ -28,6 +29,8 @@ class PlanSerializer(serializers.ModelSerializer):
             "id": offer.pk,
             "version": offer.version,
             "price_cents": offer.price_cents,
+            "prices": offer.price_table(),
+            "from_price_cents": min((row["price_cents"] for row in offer.price_table()), default=offer.price_cents),
             "currency": offer.currency,
             "billing_cycle": offer.billing_cycle,
             "shipping_cents": offer.shipping_cents,
@@ -42,8 +45,11 @@ class PlanSerializer(serializers.ModelSerializer):
         return public_extras(obj.extras)
 
     def get_composition(self, obj):
+        """Categorias que o box pode trazer, sem quantidades (as quantidades são referência interna)."""
         comp = obj.current_composition()
-        return comp.snapshot() if comp else None
+        if comp is None:
+            return None
+        return {"categories": [line.display_name for line in comp.ordered_lines() if line.quantity > 0]}
 
     def get_available(self, obj) -> bool:
         offer = self._offer(obj)
@@ -51,7 +57,7 @@ class PlanSerializer(serializers.ModelSerializer):
 
 
 class PlanViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Plan.objects.filter(is_active=True)
+    queryset = Plan.objects.filter(is_active=True).prefetch_related("offers__prices")
     serializer_class = PlanSerializer
     permission_classes = [permissions.AllowAny]
     authentication_classes = []

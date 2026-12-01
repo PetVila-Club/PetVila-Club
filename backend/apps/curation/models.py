@@ -4,7 +4,7 @@ from django.db import models
 from apps.catalog.models import SKU, Category
 from apps.core.models import TimeStampedModel
 from apps.pets.models import Dog, DogProfileVersion
-from apps.plans.models import CompositionVersion, KitModel
+from apps.plans.models import CompositionLine, CompositionVersion, KitModel
 from apps.subscriptions.models import Cycle
 
 
@@ -61,6 +61,8 @@ class KitLine(models.Model):
 
     kit = models.ForeignKey(CycleKit, on_delete=models.CASCADE, related_name="lines")
     category = models.ForeignKey(Category, on_delete=models.PROTECT, verbose_name="categoria")
+    slot = models.ForeignKey(CompositionLine, null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+                             verbose_name="vaga do box")
     sku = models.ForeignKey(SKU, on_delete=models.PROTECT, verbose_name="SKU")
     quantity = models.PositiveSmallIntegerField("quantidade")
     unit_cost_cents = models.PositiveIntegerField("custo no fechamento (centavos)", default=0)

@@ -9,6 +9,34 @@ class DogSize(models.TextChoices):
     GRANDE = "grande", "Grande"
 
 
+class BiteIntensity(models.TextChoices):
+    LEVE = "leve", "Leve"
+    MODERADA = "moderada", "Moderada"
+    FORTE = "forte", "Forte (destruidor)"
+
+
+class LifeStage(models.TextChoices):
+    FILHOTE = "filhote", "Filhote (até 1 ano)"
+    ADULTO = "adulto", "Adulto"
+    SENIOR = "senior", "Sênior (8 anos ou mais)"
+
+
+class Temperament(models.TextChoices):
+    CALMO = "calmo", "Calmo"
+    EQUILIBRADO = "equilibrado", "Equilibrado"
+    AGITADO = "agitado", "Agitado"
+
+
+def life_stage_for(age_years: int | None) -> str | None:
+    if age_years is None:
+        return None
+    if age_years < 1:
+        return LifeStage.FILHOTE
+    if age_years >= 8:
+        return LifeStage.SENIOR
+    return LifeStage.ADULTO
+
+
 class Category(TimeStampedModel):
     """Categoria de produto. As categorias de kit formam a composição dos planos."""
 
@@ -16,6 +44,11 @@ class Category(TimeStampedModel):
     name = models.CharField("nome", max_length=80)
     description = models.CharField("descrição", max_length=255, blank=True)
     is_kit_category = models.BooleanField("usada na composição de kits", default=False)
+    shared_between_boxes = models.BooleanField(
+        "pode compor mais de um box", default=False,
+        help_text="Por padrão cada categoria pertence a um único box (Happy, Essential ou Care). Marque só para "
+                  "exceções aprovadas.",
+    )
     show_in_store = models.BooleanField("exibir na loja", default=True)
     sort = models.PositiveIntegerField("ordem", default=0)
 
@@ -57,6 +90,7 @@ class Tag(models.Model):
         INGREDIENT = "ingredient", "Ingrediente"
         MATERIAL = "material", "Material"
         FEATURE = "feature", "Característica"
+        HEALTH = "health", "Condição de saúde"
 
     code = models.SlugField("código", unique=True)
     name = models.CharField("nome", max_length=80)
@@ -122,6 +156,13 @@ class SKU(TimeStampedModel):
     # PET-02: compatibilidade. Lista vazia de portes = informação desconhecida (exige revisão).
     contains = models.ManyToManyField(Tag, blank=True, related_name="skus", verbose_name="contém (ingredientes/materiais)")
     suitable_sizes = models.JSONField("portes adequados", default=list, blank=True)
+    suitable_bite = models.JSONField("intensidades de mordida adequadas", default=list, blank=True,
+                                     help_text='Vazio = qualquer. Valores: "leve", "moderada", "forte".')
+    suitable_life_stages = models.JSONField("fases de vida adequadas", default=list, blank=True,
+                                            help_text='Vazio = qualquer. Valores: "filhote", "adulto", "senior".')
+    suitable_temperaments = models.JSONField("temperamentos indicados", default=list, blank=True,
+                                             help_text='Vazio = qualquer. Valores: "calmo", "equilibrado", "agitado". '
+                                                       "Conta como preferência, não bloqueia.")
     attributes_complete = models.BooleanField(
         "informação de compatibilidade completa", default=False,
         help_text="Marque só depois de conferir ingredientes, materiais e porte. Sem isso o SKU vai para revisão humana.",
