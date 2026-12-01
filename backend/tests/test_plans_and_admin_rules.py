@@ -112,3 +112,30 @@ def test_published_composition_is_immutable_in_admin(admin_client, seeded):
     response = admin_client.get(f"/painel/plans/compositionversion/{comp.pk}/change/")
     assert response.status_code == 200
     assert b'name="_save"' not in response.content
+
+
+def test_originals_are_hidden_unsellable_and_out_of_curation_while_disabled(api, seeded):
+    from apps.catalog.models import SKU
+    from apps.core.models import OperationalSetting
+    from apps.curation.engine import check_compatibility
+
+    sku = SKU.objects.get(product__slug="bandana-originals")
+    sku.sellable_in_store = True
+    sku.save()
+    plan = Plan.objects.get(code="care")
+    plan.extras = [{"title": "PetVila Originals", "copy": "Acesso antecipado."}]
+    plan.save()
+
+    slugs = [p["slug"] for p in api.get("/api/v1/catalog/products/").json()]
+    assert "bandana-originals" not in slugs
+    assert api.get("/api/v1/catalog/products/bandana-originals/").status_code == 404
+    assert "originals" not in [c["slug"] for c in api.get("/api/v1/catalog/categories/").json()]
+    assert api.get("/api/v1/plans/care/").json()["extras"] == []
+    assert not sku.is_sellable()
+    assert check_compatibility(sku, {"size": "pequeno"}).status == "blocked"
+
+    # Reativação futura: a mesma estrutura volta a funcionar só ligando a chave no painel.
+    OperationalSetting.objects.update_or_create(key="originals_enabled", defaults={"value": True})
+    assert sku.is_sellable()
+    assert check_compatibility(sku, {"size": "pequeno"}).status == "ok"
+    assert api.get("/api/v1/plans/care/").json()["extras"][0]["title"] == "PetVila Originals"

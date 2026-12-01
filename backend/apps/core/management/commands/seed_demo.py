@@ -102,7 +102,7 @@ STORE_OF = {
 
 COMPOSITIONS = {
     "essential": {"brinquedo": 1, "biobone": 0, "snack-padrao": 3, "snack-natural": 0, "refeicao-natural": 1, "higiene": 2, "originals": 0},
-    "care": {"brinquedo": 1, "biobone": 1, "snack-padrao": 2, "snack-natural": 2, "refeicao-natural": 1, "higiene": 2, "originals": 1},
+    "care": {"brinquedo": 1, "biobone": 1, "snack-padrao": 3, "snack-natural": 2, "refeicao-natural": 1, "higiene": 2, "originals": 0},
 }
 
 DEMO_PASSWORD = "petvila123"
@@ -199,9 +199,7 @@ class Command(BaseCommand):
             "care": dict(name="Vila Care", tagline="A experiência completa PetVila.", base_item_count=10, sort=2, highlight=True,
                          description="Para quem quer viver a PetVila por inteiro. Mais cuidado, mais descobertas e mais surpresas a "
                                      "cada mês, para o seu cão fazer parte da comunidade PetVila de verdade.",
-                         extras=[{"title": "PetVila Originals",
-                                  "copy": "Acesso antecipado e prioridade em lançamentos de produtos originais PetVila, "
-                                          "incluindo edições e disponibilidades limitadas."}]),
+                         extras=[]),
         }
         plans = {}
         for code, fields in data.items():
@@ -231,7 +229,7 @@ class Command(BaseCommand):
         if offer is None:
             offer = OfferVersion.objects.create(
                 plan=care, version=1, price_cents=20990, commitment_options=[3, 6, 12], shipping_cents=0,
-                benefits="Curadoria mensal com 10 itens, incluindo uma surpresa PetVila Originals.",
+                benefits="Curadoria mensal com 10 itens.",
                 terms="Assinatura mensal com cobrança recorrente. Ciclo mínimo de 3 meses (pendente de aprovação final).",
                 internal_notes="R$ 209,90 é referência de trabalho não oficial (estimativa R$ 200–210).",
             )

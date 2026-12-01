@@ -19,6 +19,8 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
     "store_order_expiration_hours": (48, "Horas até cancelar pedido avulso não pago e liberar reserva"),
     "support_sla_hours": (48, "VIL-03: prazo de primeiro retorno do atendimento"),
     "subscriber_price_enabled": (True, "LOJ-02: aplicar preço de assinante para assinatura ativa e adimplente"),
+    "originals_enabled": (False, "PetVila Originals: exibir, vender e usar na curadoria. Desligado até haver produto "
+                                 "próprio disponível; o cadastro dos Originals é preservado."),
 }
 
 

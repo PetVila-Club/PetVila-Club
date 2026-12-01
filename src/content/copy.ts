@@ -73,6 +73,19 @@ export const comoFunciona = {
   closing: 'Não é uma compra avulsa. É uma experiência que acompanha a rotina de vocês mês após mês.',
 };
 
+/**
+ * Chaves de funcionalidade da página. PetVila Originals suspensos desde 01/12/2026: não há produto próprio
+ * no lançamento, então nada sobre eles aparece (nem como "em breve"). O texto fica guardado para reativar.
+ */
+export const features = {
+  originals: false,
+} as const;
+
+const originalsCopy = {
+  title: 'PetVila Originals',
+  copy: 'Acesso antecipado e prioridade em lançamentos de produtos originais PetVila, incluindo edições e disponibilidades limitadas.',
+};
+
 export const club = {
   headline: 'Existe um jeito PetVila de cuidar.',
   cycle: 'Assinatura mensal em ciclos de 3, 6 ou 12 meses',
@@ -90,10 +103,7 @@ export const club = {
       tagline: 'A experiência completa PetVila.',
       copy: 'Para quem quer viver a PetVila por inteiro. Mais cuidado, mais descobertas e mais surpresas a cada mês, para o seu cão fazer parte da comunidade PetVila de verdade.',
       core: true,
-      originals: {
-        title: 'PetVila Originals',
-        copy: 'Acesso antecipado e prioridade em lançamentos de produtos originais PetVila, incluindo edições e disponibilidades limitadas.',
-      },
+      originals: features.originals ? originalsCopy : undefined,
     },
   ],
 };
@@ -106,7 +116,7 @@ export const store = {
   headline: ['A loja é para todos.', 'O Club é para quem quer viver mais da PetVila.'],
   intro:
     'Em breve, a PetVila Store abre para todo mundo, assinante ou não. Quem faz parte do Club entra nela com vantagens de membro.',
-  items: [
+  items: ([
     {
       id: 'store',
       title: 'PetVila Store',
@@ -122,7 +132,7 @@ export const store = {
       title: 'PetVila Originals',
       copy: 'Os produtos próprios da PetVila, com vantagens para membros. No Vila Care, acesso antecipado e prioridade nos lançamentos.',
     },
-  ],
+  ] as const).filter((item) => features.originals || item.id !== 'originals'),
   note: 'A Store e as assinaturas ainda não estão abertas. Por enquanto, por aqui, dá para entrar nos Primeiros da Vila.',
 };
 

@@ -169,8 +169,11 @@ class SKU(TimeStampedModel):
         return level.available if level else 0
 
     def is_sellable(self) -> bool:
+        from .originals import sku_blocked
+
         return (
-            self.is_active
+            not sku_blocked(self)
+            and self.is_active
             and self.product.is_active
             and self.sellable_in_store
             and not self.missing_sale_data()

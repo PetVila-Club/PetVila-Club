@@ -181,7 +181,9 @@ def _food_price(user, sku_id: int, quantity: int, expected_price_cents: int, *, 
     if quantity < 1 or quantity > 10:
         raise DomainError("Quantidade inválida.")
     sku = SKU.objects.select_related("product").filter(pk=sku_id, is_active=True, product__is_recurring_food=True).first()
-    if sku is None or not sku.price_cents:
+    from apps.catalog.originals import sku_blocked
+
+    if sku is None or not sku.price_cents or sku_blocked(sku):
         raise DomainError("Esta ração não está disponível para recorrência.")
     if sku.missing_sale_data():
         raise DomainError("Esta ração está temporariamente indisponível.")

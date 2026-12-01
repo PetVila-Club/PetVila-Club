@@ -9,7 +9,6 @@ import './club.css';
 const BENEFITS = [
   { title: 'Um kit por mês, para cada cão', copy: 'Montado a partir do perfil e das restrições que você cadastra.' },
   { title: 'Preço de membro na loja', copy: 'Produto a produto, enquanto a assinatura estiver ativa.' },
-  { title: 'PetVila Originals', copy: 'No Vila Care, acesso antecipado e prioridade nos lançamentos.' },
 ];
 
 /** Faixa de benefícios do Club, usada entre as linhas de produtos. */

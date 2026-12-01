@@ -27,8 +27,12 @@ class Compat:
 
 
 def check_compatibility(sku: SKU, profile: dict) -> Compat:
+    from apps.catalog.originals import sku_blocked
+
     if not sku.is_active or not sku.product.is_active:
         return Compat("blocked", "SKU inativo")
+    if sku_blocked(sku):
+        return Compat("blocked", "PetVila Originals suspensos")
     if sku.requires_refrigeration:
         return Compat("blocked", "exige refrigeração (cadeia não homologada)")
     contains = {t.code for t in sku.contains.all()}

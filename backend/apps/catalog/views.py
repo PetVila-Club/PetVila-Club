@@ -5,6 +5,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from apps.orders.pricing import is_member
 
 from .models import SKU, Category, Product, StoreCategory, Tag
+from .originals import hide_categories, hide_products
 from .serializers import (CategorySerializer, ProductDetailSerializer, ProductListSerializer, StoreDepartmentSerializer,
                           TagSerializer)
 
@@ -20,10 +21,12 @@ class OptionalJWTAuthentication(JWTAuthentication):
 
 
 class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Category.objects.filter(show_in_store=True)
     serializer_class = CategorySerializer
     permission_classes = [permissions.AllowAny]
     lookup_field = "slug"
+
+    def get_queryset(self):
+        return hide_categories(Category.objects.filter(show_in_store=True))
 
 
 class StoreDepartmentViewSet(viewsets.ReadOnlyModelViewSet):
@@ -52,6 +55,7 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
             .select_related("category", "store_category__parent")
             .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product").prefetch_related("contains")))
         )
+        qs = hide_products(qs)
         category = self.request.query_params.get("category")
         if category:
             qs = qs.filter(category__slug=category)

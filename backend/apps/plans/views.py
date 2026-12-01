@@ -7,6 +7,7 @@ class PlanSerializer(serializers.ModelSerializer):
     offer = serializers.SerializerMethodField()
     composition = serializers.SerializerMethodField()
     available = serializers.SerializerMethodField()
+    extras = serializers.SerializerMethodField()
 
     class Meta:
         model = Plan
@@ -34,6 +35,11 @@ class PlanSerializer(serializers.ModelSerializer):
             "benefits": offer.benefits,
             "terms": offer.terms,
         }
+
+    def get_extras(self, obj):
+        from apps.catalog.originals import public_extras
+
+        return public_extras(obj.extras)
 
     def get_composition(self, obj):
         comp = obj.current_composition()
