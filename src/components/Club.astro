@@ -1,13 +1,13 @@
 ---
 import CtaButton from './CtaButton.astro';
-import BrandArt from './BrandArt.astro';
+import BoxPhoto from './BoxPhoto.astro';
 import { club, cta, store } from '../content/copy';
 ---
 
 <section class="club" id="club" aria-labelledby="club-title">
   <div class="wrap club__wrap">
     <h2 id="club-title" class="club__title" data-reveal>{club.headline}</h2>
-    <div class="club__box" aria-hidden="true" data-reveal style="--reveal-i:1"><BrandArt art="caixa" /></div>
+    <div class="club__box" aria-hidden="true" data-reveal style="--reveal-i:1"><BoxPhoto sizes="15rem" /></div>
 
     <div class="club__plans">
       {club.plans.map((p, i) => (
@@ -57,7 +57,7 @@ import { club, cta, store } from '../content/copy';
   .club__wrap {
     position: relative;
   }
-  /* Caixa PetVila em 3D, ao lado do título (só a partir do tablet). */
+  /* Foto real das caixas PetVila, ao lado do título (só a partir do tablet). */
   .club__box {
     display: none;
   }
@@ -67,7 +67,7 @@ import { club, cta, store } from '../content/copy';
       position: absolute;
       top: -1rem;
       right: calc(var(--gutter) + 3vw);
-      width: clamp(9rem, 15vw, 13rem);
+      width: clamp(10rem, 17vw, 15rem);
       filter: drop-shadow(0 1rem 1.2rem color-mix(in srgb, var(--fucinho) 20%, transparent));
     }
   }

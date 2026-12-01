@@ -3,8 +3,7 @@
 | Arquivo            | Usado em                                                  |
 | ------------------ | --------------------------------------------------------- |
 | `logo-petvila.svg` | Header, Footer, páginas internas (cor herdada do `tone`)  |
-| `caixas-petvila.svg` | Reserva: as duas caixas empilhadas em 3D, como no print da embalagem |
-| `caixa-petvila.svg` | Hero e O Club: a caixa em 3D com a frase "Todo mês, uma nova surpresa para seu pet!" |
+| `caixas-petvila-foto.png` | Foto oficial das caixas (render de 01/12/2026), recortada. Versões web em `public/img/caixas-petvila-{560,1120}.webp`, usadas no Hero e em O Club via `BoxPhoto.astro` (e na loja, em `frontend/public/img`) |
 | `cao-petvila.svg`  | Primeiros da Vila: o cão em traço da caixa (cor herdada do `color`) |
 | `vila-panorama.svg` | Manifesto: fileira de casinhas (2 telas de largura) percorrida no scroll; gerada por `scripts/vila-panorama.py` |
 

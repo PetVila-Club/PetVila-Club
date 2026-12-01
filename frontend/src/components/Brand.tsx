@@ -1,6 +1,5 @@
 import logoRaw from '../assets/brand/logo-petvila.svg?raw';
 import caoRaw from '../assets/brand/cao-petvila.svg?raw';
-import caixaRaw from '../assets/brand/caixa-petvila.svg?raw';
 
 function clean(svg: string, label?: string) {
   const base = svg.replace(/\s(role|aria-label)="[^"]*"/g, '');
@@ -11,7 +10,6 @@ function clean(svg: string, label?: string) {
 
 const LOGO = clean(logoRaw, 'PetVila Club');
 const CAO = clean(caoRaw);
-const CAIXA = clean(caixaRaw);
 
 /** Logo oficial (petvila + club.), herda a cor do texto. Nunca redesenhar aqui. */
 export function Logo({ height = '2.25rem', tone = 'dark' }: { height?: string; tone?: 'dark' | 'light' | 'brand' }) {
@@ -23,6 +21,19 @@ export function DogArt({ className = '' }: { className?: string }) {
   return <span className={`art ${className}`} dangerouslySetInnerHTML={{ __html: CAO }} />;
 }
 
-export function BoxArt({ className = '' }: { className?: string }) {
-  return <span className={`art ${className}`} dangerouslySetInnerHTML={{ __html: CAIXA }} />;
+/** Foto real das caixas PetVila (render oficial, recortada). Versões web em public/img. */
+export function BoxArt({ className = '', sizes = '10rem' }: { className?: string; sizes?: string }) {
+  return (
+    <img
+      className={`box-photo ${className}`}
+      src="/img/caixas-petvila-560.webp"
+      srcSet="/img/caixas-petvila-560.webp 560w, /img/caixas-petvila-1120.webp 1120w"
+      sizes={sizes}
+      width={1133}
+      height={969}
+      alt=""
+      loading="lazy"
+      decoding="async"
+    />
+  );
 }

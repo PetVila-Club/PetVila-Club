@@ -20,6 +20,7 @@ export function ClubBand() {
   return (
     <section className="club-band dark" aria-labelledby="club-band-title">
       <div className="club-band__text">
+        <div className="club-band__art" aria-hidden="true"><BoxArt sizes="9rem" /></div>
         <h2 id="club-band-title">Faça parte do Club e pague preço de membro.</h2>
         <ul className="club-band__list">
           {BENEFITS.map((b) => (
@@ -36,7 +37,6 @@ export function ClubBand() {
             <span className="club-plan__price">{p.offer ? <>{money(p.offer.price_cents)}<small> por mês</small></> : 'Preço em breve'}</span>
           </Link>
         ))}
-        <div className="club-band__art" aria-hidden="true"><BoxArt /></div>
       </div>
     </section>
   );
@@ -88,7 +88,7 @@ export function ClubCartOffer({ quote, compact = false }: { quote: Quote; compac
 
   return (
     <section className={`club-offer ${compact ? 'club-offer--compact' : ''}`} aria-labelledby="club-offer-title">
-      <div className="club-offer__art" aria-hidden="true"><BoxArt /></div>
+      <div className="club-offer__art" aria-hidden="true"><BoxArt sizes="6.5rem" /></div>
       <h2 id="club-offer-title">{hook}</h2>
       <p>
         Você está levando <strong>{offer.top_item}</strong>. Assinando o <strong>{offer.plan_name}</strong>, seu cão recebe um kit

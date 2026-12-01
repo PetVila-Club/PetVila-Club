@@ -1,0 +1,28 @@
+---
+/**
+ * Foto real das caixas PetVila (render oficial de 01/12/2026), recortada sobre fundo transparente.
+ * Original em src/assets/brand/caixas-petvila-foto.png; versões web em public/img.
+ */
+interface Props { sizes?: string; class?: string; priority?: boolean }
+const { sizes = '20rem', class: cls = '', priority = false } = Astro.props;
+---
+
+<img
+  class={`box-photo ${cls}`}
+  src="/img/caixas-petvila-560.webp"
+  srcset="/img/caixas-petvila-560.webp 560w, /img/caixas-petvila-1120.webp 1120w"
+  sizes={sizes}
+  width="1133"
+  height="969"
+  alt=""
+  loading={priority ? 'eager' : 'lazy'}
+  decoding="async"
+/>
+
+<style>
+  .box-photo {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+</style>
