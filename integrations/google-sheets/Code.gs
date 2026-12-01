@@ -42,7 +42,7 @@ var HEADERS = [
 // Cabeçalho exibido na planilha quando difere do nome do campo.
 var HEADER_LABELS = { preferredPlan: 'Plano de interesse' };
 // Plano de interesse: código usado pelo site/CRM <-> texto exibido na planilha.
-var PLAN_LABELS = { essential: 'Vila Essential', care: 'Vila Care', undecided: 'Ainda não sei' };
+var PLAN_LABELS = { happy: 'Vila Happy', essential: 'Vila Essential', care: 'Vila Care', undecided: 'Ainda não sei' };
 var STATUSES = ['novo', 'contatado', 'qualificado', 'descartado'];
 // Boas-vindas pelo WhatsApp. Ordem dos status: só avançam (failed prevalece).
 var WELCOME_FIELDS = [

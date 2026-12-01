@@ -39,37 +39,42 @@ export const curadoria = {
 };
 
 /**
- * Como funciona o Club. A entrega é sempre mensal; 3, 6 e 12 meses são a
- * duração do ciclo, nunca a frequência. Não prometer benefícios além dos definidos.
+ * Como funciona o Club. A entrega é sempre mensal; a modalidade é a duração do compromisso, nunca a frequência.
+ * Mensal não tem fidelidade; Trimestral, Semestral e Anual têm mensalidade menor e fidelidade pelo período.
  */
 export const comoFunciona = {
   headline: 'Como funciona o Club',
   intro:
-    'A PetVila é um clube de assinatura mensal para cães. Todo mês, uma nova curadoria de produtos chega para deixar a rotina com seu cão mais prática, interessante e cheia de descobertas.',
+    'A PetVila é um clube de assinatura mensal para cães. Todo mês, um box com curadoria chega para deixar a rotina com seu cão mais prática, interessante e cheia de descobertas.',
   steps: {
     vila: {
-      title: 'Escolha sua Vila',
-      copy: 'Dois planos, o mesmo cuidado na escolha de cada produto.',
+      title: 'Escolha seu box',
+      copy: 'Três boxes, cada um com um propósito, e o mesmo cuidado na escolha de cada produto.',
     },
     ciclo: {
-      title: 'Escolha seu ciclo',
-      copy: 'Assine por 3, 6 ou 12 meses. O ciclo mínimo é de 3 meses.',
+      title: 'Escolha a modalidade',
+      copy: 'Mensal, sem fidelidade, ou por 3, 6 ou 12 meses com mensalidade menor. A cada 3 meses dá para trocar de box.',
     },
     mensal: {
       title: 'Receba todos os meses',
-      copy: 'Seja qual for o ciclo, uma nova curadoria PetVila chega para o seu cão todo mês.',
+      copy: 'Seja qual for a modalidade, um box PetVila chega para o seu cão todo mês, com frete grátis.',
     },
     club: {
       title: 'Faça parte do Club',
-      copy: 'Além da curadoria mensal, quem é membro passa a ter condições exclusivas dentro do universo PetVila.',
+      copy: 'Além do box mensal, quem é membro passa a ter condições exclusivas dentro do universo PetVila.',
       link: 'Veja o que muda para membros',
     },
   },
-  cycles: [3, 6, 12] as const,
-  // {n} = meses do ciclo escolhido. Lido por leitores de tela quando o ciclo muda.
-  cycleCaption: '{n} meses de assinatura, {n} curadorias: uma PetVila por mês.',
-  cycleUnit: 'meses',
-  cycleGroupLabel: 'Duração do ciclo',
+  cycles: [1, 3, 6, 12] as const,
+  cycleLabels: { 1: 'Mensal', 3: 'Trimestral', 6: 'Semestral', 12: 'Anual' } as Record<number, string>,
+  // Lido por leitores de tela quando a modalidade muda.
+  cycleCaptions: {
+    1: 'Mensal: um box por mês, sem fidelidade.',
+    3: 'Trimestral: 3 meses de assinatura, 3 boxes, um por mês.',
+    6: 'Semestral: 6 meses de assinatura, 6 boxes, um por mês.',
+    12: 'Anual: 12 meses de assinatura, 12 boxes, um por mês.',
+  } as Record<number, string>,
+  cycleGroupLabel: 'Modalidade da assinatura',
   closing: 'Não é uma compra avulsa. É uma experiência que acompanha a rotina de vocês mês após mês.',
 };
 
@@ -86,22 +91,49 @@ const originalsCopy = {
   copy: 'Acesso antecipado e prioridade em lançamentos de produtos originais PetVila, incluindo edições e disponibilidades limitadas.',
 };
 
+/** Mensalidade de cada box por modalidade (R$, por cão). Espelha a oferta aprovada no painel. */
+const price = (mensal: number, tri: number, sem: number, anual: number) => ({ 1: mensal, 3: tri, 6: sem, 12: anual }) as Record<number, number>;
+
 export const club = {
   headline: 'Existe um jeito PetVila de cuidar.',
-  cycle: 'Assinatura mensal em ciclos de 3, 6 ou 12 meses',
+  modalityLabel: 'Ver preços na modalidade',
+  defaultModality: 12,
+  perMonth: '/mês por cão',
+  from: 'a partir de',
+  shipping: 'Frete grátis em todas as entregas do box',
+  commitmentNote: {
+    1: 'Sem fidelidade.',
+    3: 'Fidelidade de 3 meses.',
+    6: 'Fidelidade de 6 meses.',
+    12: 'Fidelidade de 12 meses.',
+  } as Record<number, string>,
+  badge: 'Mais completo',
   plans: [
+    {
+      id: 'happy' as const,
+      name: 'Vila Happy',
+      tagline: 'Para brincar.',
+      copy: 'Uma seleção para o entretenimento e o estímulo físico, sensorial e cognitivo do seu cão. Brincadeira nova todo mês, escolhida para o jeito dele.',
+      includes: ['Brinquedo interativo', 'Brinquedo recreativo', 'Estímulo sensorial ou cognitivo'],
+      prices: price(169.9, 159.9, 149.9, 139.9),
+      core: false,
+    },
     {
       id: 'essential' as const,
       name: 'Vila Essential',
-      tagline: 'O essencial, bem escolhido.',
-      copy: 'Tudo o que o seu cão precisa no mês, escolhido com cuidado para a rotina de vocês. Sem excesso: só o que faz sentido, chegando todo mês.',
+      tagline: 'Para a rotina.',
+      copy: 'Os essenciais de cuidado do dia a dia, escolhidos para deixar a rotina com o seu cão mais prática e completa.',
+      includes: ['Higiene', 'Snacks', 'Alimento úmido'],
+      prices: price(199.9, 189.9, 179.9, 169.9),
       core: false,
     },
     {
       id: 'care' as const,
       name: 'Vila Care',
-      tagline: 'A experiência completa PetVila.',
-      copy: 'Para quem quer viver a PetVila por inteiro. Mais cuidado, mais descobertas e mais surpresas a cada mês, para o seu cão fazer parte da comunidade PetVila de verdade.',
+      tagline: 'Para cuidar.',
+      copy: 'Uma curadoria especial para o bem-estar do seu cão: mastigação, snacks naturais e complementação alimentar, escolhidos a partir do perfil dele.',
+      includes: ['Mordedor natural', 'Snacks naturais', 'Complemento alimentar', 'Snack funcional'],
+      prices: price(229.9, 219.9, 209.9, 199.9),
       core: true,
       originals: features.originals ? originalsCopy : undefined,
     },
@@ -110,7 +142,7 @@ export const club = {
 
 /**
  * PetVila Store + Club. A Store é outra aplicação, aberta a todos; aqui só o conceito.
- * Nada de percentual, valores, frete grátis, cashback ou benefícios não definidos.
+ * Nada de percentual, cashback ou benefícios não definidos. Preços e frete grátis ficam nos cards do Club.
  */
 export const store = {
   headline: ['A loja é para todos.', 'O Club é para quem quer viver mais da PetVila.'],

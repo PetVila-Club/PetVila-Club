@@ -16,7 +16,7 @@ const fmtDate = (iso: string) => {
 };
 
 // Plano de interesse. Leads anteriores ao campo (vazio, null, undefined) = "Não informado".
-const PLAN_LABELS: Record<string, string> = { essential: 'Vila Essential', care: 'Vila Care', undecided: 'Indeciso' };
+const PLAN_LABELS: Record<string, string> = { happy: 'Vila Happy', essential: 'Vila Essential', care: 'Vila Care', undecided: 'Indeciso' };
 const planOf = (l: { preferredPlan?: unknown }) => (typeof l.preferredPlan === 'string' && PLAN_LABELS[l.preferredPlan] ? l.preferredPlan : '');
 const planLabel = (code: string) => PLAN_LABELS[code] || 'Não informado';
 
