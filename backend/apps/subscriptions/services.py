@@ -12,7 +12,7 @@ from django.utils import timezone
 from apps.catalog.models import SKU
 from apps.core.exceptions import ConflictError, DomainError
 from apps.core.models import OperationalAlert
-from apps.core.services import audit, get_setting, raise_alert
+from apps.core.services import Roles, audit, get_setting, has_role, raise_alert
 from apps.orders.models import ShippingZone
 from apps.payments.asaas import AsaasError, get_client
 from apps.plans.models import Plan
@@ -21,6 +21,7 @@ from .models import Cycle, Subscription, SubscriptionEvent
 
 OPEN_STATUSES = [Subscription.Status.PENDING, Subscription.Status.ACTIVE, Subscription.Status.PAST_DUE, Subscription.Status.PAUSED]
 FOOD_FREQUENCIES = {30: "MONTHLY", 60: "BIMONTHLY"}
+REGRET_DAYS = 7  # direito de arrependimento (CDC, art. 49): contratação online
 SUBSCRIPTION_TERMS_VERSION = "2026-11-01"
 
 
@@ -272,8 +273,10 @@ def on_cycle_paid(payment) -> None:
             sub.status = Subscription.Status.ACTIVE
         if sub.started_at is None:
             sub.started_at = timezone.now()
+            if sub.kind == Subscription.Kind.KIT and (sub.commitment_months or 0) > 1 and sub.commitment_ends_on is None:
+                sub.commitment_ends_on = commitment_end(cycle.billing_date or date.today(), sub.commitment_months)
         sub.next_billing_date = next_billing_after(sub, cycle.billing_date or date.today())
-        sub.save(update_fields=["status", "started_at", "next_billing_date", "updated_at"])
+        sub.save(update_fields=["status", "started_at", "next_billing_date", "commitment_ends_on", "updated_at"])
         log_event(sub, "cycle_paid", cycle=cycle.code)
     if sub.kind == Subscription.Kind.FOOD:
         from apps.logistics.services import create_shipment_for_food_cycle
@@ -298,10 +301,67 @@ def on_cycle_overdue(payment) -> None:
 # ---------------- Alterações (ASS-02, RAC-02) ----------------
 
 
-def cancel_subscription(sub: Subscription, *, actor, reason: str = "") -> dict:
-    """H07: antes do corte, nenhuma cobrança futura; depois do corte, o ciclo já processado é entregue."""
+def commitment_end(start: date, months: int) -> date:
+    """Último dia de um período de `months` cobranças mensais a partir de `start`."""
+    return add_months(start, months) - timedelta(days=1)
+
+
+def in_regret_window(sub: Subscription) -> bool:
+    return sub.created_at is not None and timezone.now() - sub.created_at <= timedelta(days=REGRET_DAYS)
+
+
+def in_commitment(sub: Subscription, today: date | None = None) -> bool:
+    """Fidelidade vigente: 3, 6 ou 12 meses contratados e ainda não terminados (regra do Felipe, 01/12/2026)."""
+    today = today or date.today()
+    return (sub.kind == Subscription.Kind.KIT and sub.commitment_ends_on is not None
+            and today <= sub.commitment_ends_on)
+
+
+def _schedule_end_of_commitment(sub: Subscription, *, actor, reason: str) -> dict:
+    end = sub.commitment_ends_on
+    if sub.cancel_requested_at and sub.cancel_effective_date:
+        return {"effective_date": sub.cancel_effective_date,
+                "message": f"O cancelamento já está registrado para o fim da fidelidade, em {end:%d/%m/%Y}."}
+    if sub.asaas_subscription_id:
+        try:
+            get_client().update_subscription(sub.asaas_subscription_id, endDate=end.isoformat())
+        except AsaasError as exc:
+            raise DomainError(f"O provedor não confirmou o agendamento: {exc}. Tente novamente.", status_code=502) from exc
+    with transaction.atomic():
+        sub = Subscription.objects.select_for_update().get(pk=sub.pk)
+        sub.cancel_requested_at = timezone.now()
+        sub.cancel_effective_date = end + timedelta(days=1)
+        sub.save(update_fields=["cancel_requested_at", "cancel_effective_date", "updated_at"])
+        sub.box_changes.filter(status="scheduled", effective_on__gt=end).update(
+            status="canceled", note="Cancelada: a assinatura termina antes da troca.")
+        log_event(sub, "cancel_scheduled_end_of_commitment", actor=actor, reason=reason, effective=str(sub.cancel_effective_date))
+    audit(actor, "subscription_cancel_scheduled", sub, reason=reason, changes={"commitment_ends_on": str(end)})
+    return {
+        "effective_date": sub.cancel_effective_date,
+        "message": (f"Sua assinatura tem fidelidade até {end:%d/%m/%Y}. O cancelamento foi registrado e vale ao fim "
+                    "desse período: as cobranças mensais e as entregas seguem até lá, e ela não será renovada."),
+    }
+
+
+def cancel_subscription(sub: Subscription, *, actor, reason: str = "", override: bool = False) -> dict:
+    """H07: antes do corte, nenhuma cobrança futura; depois do corte, o ciclo já processado é entregue.
+
+    Fidelidade: com 3, 6 ou 12 meses contratados, o pedido vale no fim do período (as cobranças seguem até lá).
+    Exceções: arrependimento em até 7 dias da contratação e liberação do Gestor, com justificativa (`override`).
+    """
     if sub.status in (Subscription.Status.CANCELED, Subscription.Status.ENDED):
         return {"effective_date": sub.cancel_effective_date, "message": "Esta assinatura já está cancelada."}
+    if override:
+        if not has_role(actor, Roles.GESTOR) or not reason.strip():
+            raise DomainError("Só o Gestor libera o cancelamento antes do fim da fidelidade, com justificativa.",
+                              code="commitment_override_denied", status_code=403)
+    regret = in_regret_window(sub)
+    if not override and not regret and in_commitment(sub):
+        return _schedule_end_of_commitment(sub, actor=actor, reason=reason)
+    if regret and sub.kind == Subscription.Kind.KIT and sub.cycles.filter(paid_at__isnull=False).exists():
+        raise_alert(OperationalAlert.Kind.PAYMENT, f"Arrependimento em até 7 dias: estornar {sub.number}",
+                    detail="Cancelamento no prazo de arrependimento com ciclo pago. Estornar o valor e, se o kit já "
+                           "saiu, combinar a devolução.", obj=sub, dedupe_key=f"regret:{sub.pk}")
     today = date.today()
     client = get_client()
     before_cutoff = sub.next_billing_date is None or today < cutoff_for(sub.next_billing_date) or sub.status == Subscription.Status.PENDING
@@ -340,6 +400,10 @@ def cancel_subscription(sub: Subscription, *, actor, reason: str = "") -> dict:
 def pause_subscription(sub: Subscription, *, actor, reason: str = "") -> dict:
     if sub.status != Subscription.Status.ACTIVE:
         raise DomainError("Só assinaturas ativas podem ser pausadas.")
+    if in_commitment(sub) and not has_role(actor, Roles.GESTOR, Roles.ATENDIMENTO):
+        raise DomainError(
+            f"Durante a fidelidade (até {sub.commitment_ends_on:%d/%m/%Y}) a pausa é feita só pelo atendimento. "
+            "Fale com a gente em Minha Vila > Atendimento.", code="pause_in_commitment")
     assisted = False
     try:
         if sub.asaas_subscription_id:
@@ -361,6 +425,9 @@ def resume_subscription(sub: Subscription, *, actor) -> dict:
     if sub.status != Subscription.Status.PAUSED:
         raise DomainError("Esta assinatura não está pausada.")
     next_date = max(date.today() + timedelta(days=1), sub.next_billing_date or date.today())
+    if sub.commitment_ends_on and sub.paused_at:
+        # A pausa não conta como período cumprido: a fidelidade anda junto com os dias pausados.
+        sub.commitment_ends_on += date.today() - sub.paused_at.date()
     try:
         if sub.asaas_subscription_id:
             get_client().update_subscription(sub.asaas_subscription_id, status="ACTIVE", nextDueDate=next_date.isoformat())
@@ -369,7 +436,7 @@ def resume_subscription(sub: Subscription, *, actor) -> dict:
     sub.status = Subscription.Status.ACTIVE
     sub.paused_at = None
     sub.next_billing_date = next_date
-    sub.save(update_fields=["status", "paused_at", "next_billing_date", "updated_at"])
+    sub.save(update_fields=["status", "paused_at", "next_billing_date", "commitment_ends_on", "updated_at"])
     log_event(sub, "resumed", actor=actor)
     audit(actor, "subscription_resumed", sub)
     return {"message": f"Assinatura retomada. Próxima cobrança em {next_date:%d/%m/%Y}."}
@@ -383,5 +450,23 @@ def apply_scheduled_cancellations() -> int:
         sub.status = Subscription.Status.CANCELED
         sub.save(update_fields=["status", "updated_at"])
         log_event(sub, "cancellation_effective")
+        count += 1
+    return count
+
+
+def renew_commitments(today: date | None = None) -> int:
+    """Fim da fidelidade sem pedido de cancelamento: renova na mesma modalidade (novo período)."""
+    today = today or date.today()
+    count = 0
+    qs = Subscription.objects.filter(kind=Subscription.Kind.KIT, commitment_ends_on__lt=today, cancel_requested_at__isnull=True,
+                                     status__in=[Subscription.Status.ACTIVE, Subscription.Status.PAST_DUE])
+    for sub in qs:
+        with transaction.atomic():
+            sub = Subscription.objects.select_for_update().get(pk=sub.pk)
+            old = sub.commitment_ends_on
+            while sub.commitment_ends_on < today:
+                sub.commitment_ends_on = commitment_end(sub.commitment_ends_on + timedelta(days=1), sub.commitment_months)
+            sub.save(update_fields=["commitment_ends_on", "updated_at"])
+            log_event(sub, "commitment_renewed", previous_end=str(old), new_end=str(sub.commitment_ends_on))
         count += 1
     return count

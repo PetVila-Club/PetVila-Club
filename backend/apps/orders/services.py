@@ -13,16 +13,18 @@ from apps.core.services import audit, get_setting, raise_alert
 from apps.inventory import services as stock
 from apps.payments.asaas import AsaasError
 
-from .models import Order, OrderLine
+from .models import Order, OrderLine, StoreCreditEntry
 from .pricing import build_quote
 
 # Compra avulsa da loja: cartão de crédito ou Pix (regra de 13/11/2026; boleto saiu).
 BILLING_TYPES = {"PIX", "CREDIT_CARD"}
+MIN_PROVIDER_CHARGE_CENTS = 500  # menor cobrança aceita pelo Asaas
 STORE_TERMS_VERSION = "2026-11-01"
 
 
 def checkout_store(user, *, items: list[dict], address_id: int, billing_type: str, expected_total_cents: int,
-                   accept_terms: bool, idempotency_key: str, ip: str = "", subscription_key: str = "") -> Order:
+                   accept_terms: bool, idempotency_key: str, ip: str = "", subscription_key: str = "",
+                   use_credit: bool = False) -> Order:
     if not idempotency_key or len(idempotency_key) > 120:
         raise DomainError("Chave de idempotência ausente ou inválida.")
     existing = Order.objects.filter(user=user, idempotency_key=idempotency_key).first()
@@ -71,13 +73,19 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
                     unit_price_cents=line.unit_price_cents, unit_cost_cents=line.sku.cost_cents,
                 )
                 stock.reserve(line.sku, line.quantity, key=ol.reserve_key, reference=order, reason=f"Pedido {order.number}")
+            if use_credit:
+                _apply_credit(order)
     except IntegrityError:
         existing = Order.objects.filter(user=user, idempotency_key=idempotency_key).first()
         if existing:
             return existing
         raise
 
-    audit(user, "order_created", order, changes={"total_cents": order.total_cents})
+    audit(user, "order_created", order, changes={"total_cents": order.total_cents, "credit_cents": order.credit_cents})
+    if order.credit_cents and order.credit_cents >= order.total_cents:
+        mark_order_paid(order.pk, None)  # pago inteiro com crédito PetVila: sem cobrança no provedor
+        order.refresh_from_db()
+        return order
     from apps.payments.services import create_order_payment
 
     try:
@@ -88,6 +96,27 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
         raise DomainError(f"Não conseguimos gerar a cobrança agora: {message}. Nenhum valor foi cobrado.",
                           code="payment_creation_failed", status_code=502) from exc
     return order
+
+
+def _apply_credit(order: Order) -> None:
+    """Abate o saldo de créditos PetVila (troca de box). Trava o cliente para não usar o mesmo saldo duas vezes."""
+    from apps.accounts.models import User
+
+    User.objects.select_for_update().get(pk=order.user_id)
+    balance = StoreCreditEntry.balance_for(order.user)
+    if balance <= 0:
+        return
+    if balance >= order.total_cents:
+        credit = order.total_cents
+    else:
+        # O que sobra para o cartão ou Pix precisa respeitar a cobrança mínima do provedor.
+        credit = min(balance, max(0, order.total_cents - MIN_PROVIDER_CHARGE_CENTS))
+    if credit <= 0:
+        return
+    order.credit_cents = credit
+    order.save(update_fields=["credit_cents", "updated_at"])
+    StoreCreditEntry.objects.create(user=order.user, kind=StoreCreditEntry.Kind.ORDER_USE, amount_cents=-credit,
+                                    order=order, note=f"Pedido {order.number}")
 
 
 @transaction.atomic
@@ -118,6 +147,9 @@ def cancel_unpaid_order(order_id: int, *, reason: str, actor=None) -> bool:
         order.save(update_fields=["status", "canceled_at", "updated_at"])
         for line in order.lines.all():
             stock.release(line.reserve_key, actor=actor, reason=reason)
+        if order.credit_cents and not order.credit_entries.filter(kind=StoreCreditEntry.Kind.ORDER_RETURN).exists():
+            StoreCreditEntry.objects.create(user=order.user, kind=StoreCreditEntry.Kind.ORDER_RETURN,
+                                            amount_cents=order.credit_cents, order=order, note=f"Pedido {order.number} cancelado")
     audit(actor, "order_canceled", order, reason=reason)
     return True
 

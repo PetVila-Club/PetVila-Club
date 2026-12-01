@@ -36,7 +36,13 @@ class Subscription(TimeStampedModel):
     plan = models.ForeignKey(Plan, null=True, blank=True, on_delete=models.PROTECT, related_name="subscriptions", verbose_name="plano")
     offer = models.ForeignKey(OfferVersion, null=True, blank=True, on_delete=models.PROTECT, related_name="subscriptions",
                               verbose_name="oferta contratada")
-    commitment_months = models.PositiveSmallIntegerField("ciclo de permanência (meses)", null=True, blank=True)
+    commitment_months = models.PositiveSmallIntegerField("modalidade (meses de fidelidade)", null=True, blank=True,
+                                                         help_text="1 = Mensal, sem fidelidade. 3, 6 ou 12 = fidelidade.")
+    commitment_ends_on = models.DateField(
+        "fidelidade até", null=True, blank=True,
+        help_text="Último dia do período contratado. Cancelamento pedido antes vale nesta data; sem pedido, renova "
+                  "na mesma modalidade. Uma troca de box não altera esta data.",
+    )
 
     # Ração
     sku = models.ForeignKey(SKU, null=True, blank=True, on_delete=models.PROTECT, related_name="food_subscriptions", verbose_name="SKU")
@@ -136,3 +142,51 @@ class SubscriptionEvent(models.Model):
 
     def __str__(self):
         return f"{self.subscription.number} · {self.kind}"
+
+
+class BoxChange(TimeStampedModel):
+    """Troca de box agendada. Vale no início do próximo trimestre da assinatura e não reinicia a fidelidade."""
+
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Agendada"
+        PROVIDER_PENDING = "provider_pending", "Aguardando o provedor de pagamento"
+        APPLIED = "applied", "Aplicada"
+        CANCELED = "canceled", "Cancelada"
+
+    class Adjustment(models.TextChoices):
+        NONE = "none", "Sem diferença"
+        CHARGE = "charge", "Cobrança complementar"
+        CREDIT_OFFER = "credit_offer", "Diferença a devolver: aguardando escolha"
+        CREDIT = "credit", "Crédito na loja"
+        REFUND = "refund", "Estorno parcial"
+
+    subscription = models.ForeignKey(Subscription, on_delete=models.PROTECT, related_name="box_changes", verbose_name="assinatura")
+    status = models.CharField("situação", max_length=20, choices=Status.choices, default=Status.SCHEDULED)
+    from_plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="+", verbose_name="box atual")
+    to_plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="+", verbose_name="novo box")
+    to_offer = models.ForeignKey(OfferVersion, on_delete=models.PROTECT, related_name="+", verbose_name="oferta do novo box")
+    commitment_months = models.PositiveSmallIntegerField("modalidade", null=True, blank=True)
+    from_price_cents = models.PositiveIntegerField("valor mensal atual (centavos)")
+    to_price_cents = models.PositiveIntegerField("valor mensal novo (centavos)")
+    effective_cycle_number = models.PositiveIntegerField("vale a partir do ciclo")
+    effective_on = models.DateField("vale a partir da cobrança de")
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    applied_at = models.DateTimeField("aplicada em", null=True, blank=True)
+    adjustment = models.CharField("diferença", max_length=20, choices=Adjustment.choices, default=Adjustment.NONE)
+    adjustment_cents = models.PositiveIntegerField("valor da diferença (centavos)", default=0)
+    adjustment_payment = models.ForeignKey("payments.Payment", null=True, blank=True, on_delete=models.PROTECT,
+                                           related_name="+", verbose_name="cobrança complementar")
+    adjustment_paid_at = models.DateTimeField(null=True, blank=True)
+    note = models.CharField("observação", max_length=255, blank=True)
+
+    class Meta:
+        verbose_name = "troca de box"
+        verbose_name_plural = "trocas de box"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["subscription"], condition=models.Q(status__in=["scheduled", "provider_pending"]),
+                                    name="one_open_box_change_per_subscription"),
+        ]
+
+    def __str__(self):
+        return f"{self.subscription.number}: {self.from_plan.name} → {self.to_plan.name} ({self.get_status_display()})"

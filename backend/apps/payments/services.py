@@ -87,7 +87,7 @@ def create_order_payment(order) -> Payment:
     customer = ensure_customer(order.user)
     due = date.today() + timedelta(days=3 if order.billing_type == "BOLETO" else 1)
     data = get_client().create_payment(
-        customer=customer, billing_type=order.billing_type, value_cents=order.total_cents, due_date=due,
+        customer=customer, billing_type=order.billing_type, value_cents=order.total_cents - order.credit_cents, due_date=due,
         description=f"PetVila Club · pedido {order.number}", external_reference=f"order:{order.pk}",
     )
     return register_provider_payment(data, user=order.user, purpose=Payment.Purpose.ORDER, order=order)
@@ -124,6 +124,14 @@ def _resolve_unknown_payment(payment_data: dict) -> Payment | None:
             sub = Subscription.objects.filter(pk=ref.split(":", 1)[1]).first()
         if sub:
             return register_provider_payment(payment_data, user=sub.user, purpose=Payment.Purpose.SUBSCRIPTION, subscription=sub)
+    if ref.startswith("boxchange:"):
+        from apps.subscriptions.models import BoxChange
+
+        change = BoxChange.objects.filter(pk=ref.split(":", 1)[1]).select_related("subscription").first()
+        if change:
+            payment = register_provider_payment(payment_data, user=change.subscription.user, purpose=Payment.Purpose.ADJUSTMENT)
+            BoxChange.objects.filter(pk=change.pk, adjustment_payment__isnull=True).update(adjustment_payment=payment)
+            return payment
     if ref.startswith("order:"):
         order = Order.objects.filter(pk=ref.split(":", 1)[1]).first()
         if order:
@@ -239,6 +247,10 @@ def _on_paid(payment: Payment) -> None:
         from apps.subscriptions.services import on_cycle_paid
 
         on_cycle_paid(payment)
+    elif payment.purpose == Payment.Purpose.ADJUSTMENT:
+        from apps.subscriptions.box_change import on_adjustment_paid
+
+        on_adjustment_paid(payment)
 
 
 def _on_overdue(payment: Payment) -> None:
