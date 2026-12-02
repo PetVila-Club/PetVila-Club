@@ -21,3 +21,7 @@ backend/media/
 mobile/.expo/
 mobile/ios/
 mobile/android/
+
+# Só existem na VPS
+backups/
+DEPLOYED_FROM

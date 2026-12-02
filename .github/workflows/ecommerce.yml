@@ -2,10 +2,11 @@ name: E-commerce
 
 on:
   pull_request:
-    paths: ["backend/**", "frontend/**", "mobile/**", ".github/workflows/ecommerce.yml"]
+    paths: ["backend/**", "frontend/**", "mobile/**", "deploy/**", "docker-compose*.yml", ".github/workflows/ecommerce.yml", ".github/workflows/deploy.yml"]
   push:
     branches: [main]
-    paths: ["backend/**", "frontend/**", "mobile/**"]
+    # Mudanças na infraestrutura da VPS também passam pelo CI, que dispara o deploy (deploy.yml).
+    paths: ["backend/**", "frontend/**", "mobile/**", "deploy/**", "docker-compose*.yml"]
 
 jobs:
   backend:

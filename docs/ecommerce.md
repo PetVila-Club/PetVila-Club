@@ -20,7 +20,7 @@ curadoria assistida por regras com aprovação humana, Minha Vila e painel admin
 | `backend/` | Django 5.2 LTS, DRF, JWT (simplejwt), Postgres. Domínios em `backend/apps/*` |
 | `frontend/` | React 19 + Vite + TypeScript. Loja, planos, checkout, Minha Vila |
 | `mobile/` | Expo SDK 58 (React Native 0.88). Planos, loja, carrinho, assinatura, pagamento e Minha Vila |
-| `deploy/` | Caddy (HTTPS automático) e script de backup do Postgres |
+| `deploy/` | Caddy (HTTPS automático), backup (banco e fotos) e deploy automático |
 | `docker-compose.yml` | Ambiente local completo |
 | `docker-compose.prod.yml` | Sobreposição para a VPS |
 | raiz (`src/`, Astro) | Landing de pré-lançamento existente, **não alterada** |
@@ -192,10 +192,10 @@ docker compose exec backend python manage.py createsuperuser
 
 - O Caddy emite e renova o certificado HTTPS do `DOMAIN` automaticamente.
 - Em produção o backend recusa subir sem `DJANGO_SECRET_KEY` e sem `ASAAS_API_KEY` (não existe provedor simulado em produção).
-- Backup diário: agende `deploy/backup.sh` no cron (mantém 14 dias em `backups/`). Ensaiar a restauração antes do
-  lançamento (QAL-01): `gunzip -c backups/ARQUIVO.sql.gz | docker compose exec -T db psql -U petvila petvila`.
-- Atualizar: `git pull && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`
-  (migrações rodam na subida do backend).
+- Backup diário: agende `deploy/backup.sh` no cron (banco e fotos, mantém 14 dias em `backups/`). Ensaiar a
+  restauração antes do lançamento (QAL-01): `gunzip -c backups/ARQUIVO.sql.gz | docker compose exec -T db psql -U petvila petvila`.
+- Atualizar: automático a cada merge na `main` (GitHub Actions, ver `docs/deploy-automatico.md`); à mão,
+  `./deploy/deploy.sh <sha>` (backup, rebuild, saúde e rollback). Migrações rodam na subida do backend.
 - A rotina diária (pedidos expirados, cancelamentos agendados, sugestões de curadoria) roda no serviço `scheduler`.
 
 ## O que continua pendente (decisões de negócio do PDR)
