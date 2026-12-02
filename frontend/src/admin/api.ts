@@ -6,7 +6,7 @@ export const adminApi = {
   post: <T>(path: string, body: unknown = {}) => api<T>(`/admin${path}`, { method: 'POST', body }),
   patch: <T>(path: string, body: unknown) => api<T>(`/admin${path}`, { method: 'PATCH', body }),
   put: <T>(path: string, body: unknown) => api<T>(`/admin${path}`, { method: 'PUT', body }),
-  del: (path: string) => api<void>(`/admin${path}`, { method: 'DELETE' }),
+  del: <T = void>(path: string) => api<T>(`/admin${path}`, { method: 'DELETE' }),
 };
 
 /** Upload de foto do produto (multipart). */
@@ -223,3 +223,5 @@ export interface ProjectionInputs {
   notes?: string;
 }
 export interface Scenario { id: number; name: string; inputs: ProjectionInputs; notes: string; created_by_name: string | null; updated_at: string }
+
+export type RemoveResult = { result: 'deleted' | 'archived'; message: string };

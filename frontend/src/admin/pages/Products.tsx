@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useApi } from '../../lib/useApi';
-import { adminApi, uploadProductImage, type AdminProduct, type AdminSKU } from '../api';
+import { adminApi, uploadProductImage, type AdminProduct, type AdminSKU, type RemoveResult } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
 
 type Filter = 'all' | 'active' | 'low' | 'blocked' | 'inactive';
 
 export default function Products() {
   const { me } = useAdmin();
+  const canStock = me.roles.includes('gestor') || me.roles.includes('operacao') || me.is_superuser;
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('active');
   const { data, error, reload } = useApi<AdminProduct[]>('/admin/products/');
@@ -40,7 +41,7 @@ export default function Products() {
   return (
     <div>
       <PageHeader title="Produtos e estoque"
-        subtitle="Cadastro de produtos e variações (SKUs) com preço, preço de membro, custo e margem na hora. Entrada e ajuste de estoque direto daqui."
+        subtitle="Cadastro de produtos e variações (SKUs) com preço, preço de membro, custo e margem na hora. Clique na quantidade disponível para alterar o estoque."
         actions={me.can.catalog_edit && <Btn variant="primary" onClick={() => setEditing({ is_active: true, skus: [] })}>Novo produto</Btn>} />
 
       <div className="adm-grid adm-grid--kpi">
@@ -55,7 +56,7 @@ export default function Products() {
         <input className="adm-search" type="search" placeholder="Buscar por nome ou SKU" value={q} onChange={(e) => setQ(e.target.value)} />
         <Tabs value={filter} onChange={setFilter} items={[
           { value: 'active', label: 'Ativos' }, { value: 'low', label: 'Estoque baixo' }, { value: 'blocked', label: 'Bloqueados' },
-          { value: 'inactive', label: 'Inativos' }, { value: 'all', label: 'Todos' }]} />
+          { value: 'inactive', label: 'Arquivados' }, { value: 'all', label: 'Todos' }]} />
       </div>
 
       <Card className="adm-section" flush>
@@ -67,12 +68,14 @@ export default function Products() {
                 {rows.flatMap((p) => (p.skus.length ? p.skus : [null]).map((s, i) => (
                   <tr key={`${p.id}-${s?.id ?? 'x'}`} className="is-click" onClick={() => setEditing(p)}>
                     <td>{i === 0 && (p.picture ? <img src={p.picture} alt="" className="adm-thumb" /> : <span className="adm-thumb" style={{ display: 'block' }} />)}</td>
-                    <td>{i === 0 && <><div className="adm-cell-title">{p.name}</div><div className="adm-cell-sub">{p.store_category_name || p.category_name}{!p.is_active && ' · inativo'}</div></>}</td>
+                    <td>{i === 0 && <><div className="adm-cell-title">{p.name}</div><div className="adm-cell-sub">{p.store_category_name || p.category_name}{!p.is_active && ' · arquivado'}</div></>}</td>
                     {s ? <>
                       <td><div>{s.code}</div><div className="adm-cell-sub">{s.variant_name}</div></td>
                       <td className="r">{fmt.money(s.price_cents)}</td><td className="r">{fmt.money(s.member_price_cents)}</td>
                       <td className="r">{fmt.money(s.cost_cents)}</td><td><MarginBar value={s.margin} /></td>
-                      <td className="r"><Badge tone={s.available <= 0 ? 'danger' : s.available <= 5 ? 'warn' : ''}>{s.available}</Badge></td>
+                      <td className="r" onClick={(e) => canStock && s.is_active && e.stopPropagation()}>
+                        {canStock && s.is_active ? <StockCell sku={s} onSaved={reload} /> : <Badge tone={s.available <= 0 ? 'danger' : s.available <= 5 ? 'warn' : ''}>{s.available}</Badge>}
+                      </td>
                       <td>{!s.is_active ? <Badge>Inativo</Badge> : s.missing_sale_data.length ? <Badge tone="warn">Falta {s.missing_sale_data.join(', ')}</Badge> : s.sellable ? <Badge tone="ok">Vendável</Badge> : <Badge>Sem estoque</Badge>}</td>
                     </> : <td colSpan={7} className="adm-muted">Sem SKU cadastrado</td>}
                   </tr>
@@ -88,8 +91,50 @@ export default function Products() {
   );
 }
 
+/** Quantidade disponível editável direto na tabela: clica, digita, Enter (Esc cancela). */
+function StockCell({ sku, onSaved }: { sku: AdminSKU; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(String(sku.available));
+  const { busy, run } = useAction();
+  const saving = useRef(false);
+  const tone = sku.available <= 0 ? 'danger' : sku.available <= 5 ? 'warn' : '';
+  const save = async () => {
+    const n = Number(val);
+    if (saving.current) return;
+    if (val === '' || !Number.isInteger(n) || n === sku.available) { setEditing(false); setVal(String(sku.available)); return; }
+    saving.current = true;
+    const ok = await run(() => adminApi.post(`/skus/${sku.id}/stock/`, { kind: 'set', quantity: n }), `${sku.code}: ${n} disponíveis`);
+    saving.current = false;
+    if (ok) { setEditing(false); onSaved(); }
+  };
+  if (!editing) {
+    return (
+      <button type="button" className="adm-stock-btn" title="Alterar quantidade disponível" onClick={() => { setVal(String(sku.available)); setEditing(true); }}>
+        <Badge tone={tone}>{sku.available}</Badge><span className="adm-stock-btn__edit" aria-hidden>✎</span>
+      </button>
+    );
+  }
+  return (
+    <input className="adm-stock-input" style={{ width: 84 }} type="number" min={0} autoFocus value={val} disabled={busy} aria-label={`Quantidade disponível de ${sku.code}`}
+      onChange={(e) => setVal(e.target.value)} onBlur={save}
+      onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { setEditing(false); setVal(String(sku.available)); } }} />
+  );
+}
+
+/** Botão que pede um segundo clique antes de excluir. */
+function ConfirmDelete({ label, onConfirm, busy }: { label: string; onConfirm: () => void; busy?: boolean }) {
+  const [armed, setArmed] = useState(false);
+  if (!armed) return <Btn size="sm" variant="danger" onClick={() => setArmed(true)}>{label}</Btn>;
+  return (
+    <span className="adm-row">
+      <Btn size="sm" variant="danger" busy={busy} onClick={onConfirm}>Confirmar exclusão</Btn>
+      <Btn size="sm" variant="ghost" onClick={() => setArmed(false)}>Cancelar</Btn>
+    </span>
+  );
+}
+
 function ProductDrawer({ product, onClose, onChanged }: { product: Partial<AdminProduct> | null; onClose: () => void; onChanged: () => void }) {
-  const { lookups, me } = useAdmin();
+  const { lookups, me, toast } = useAdmin();
   const [d, setD] = useState<Partial<AdminProduct> | null>(null);
   const [skus, setSkus] = useState<AdminSKU[] | null>(null);
   const { busy, run } = useAction();
@@ -118,9 +163,25 @@ function ProductDrawer({ product, onClose, onChanged }: { product: Partial<Admin
 
   const updateSku = (s: AdminSKU) => { setSkus(list.map((x) => (x.id === s.id ? s : x))); onChanged(); };
 
+  const remove = () => cur?.id && run(async () => {
+    const r = await adminApi.del<RemoveResult>(`/products/${cur.id}/`);
+    toast(r.message);
+    onChanged();
+    close();
+  });
+
+  const skuRemoved = (s: AdminSKU, r: RemoveResult) => {
+    toast(r.message);
+    setSkus(r.result === 'deleted' ? list.filter((x) => x.id !== s.id) : list.map((x) => (x.id === s.id ? { ...x, is_active: false, sellable_in_store: false } : x)));
+    onChanged();
+  };
+
   return (
     <Drawer open={!!product} wide title={cur?.id ? cur.name || 'Produto' : 'Novo produto'} onClose={close}
-      footer={canEdit ? <><Btn onClick={close}>Fechar</Btn><Btn variant="primary" busy={busy} onClick={save}>{cur?.id ? 'Salvar produto' : 'Criar produto'}</Btn></> : undefined}>
+      footer={canEdit ? <>
+        {cur?.id ? <ConfirmDelete label="Excluir produto" busy={busy} onConfirm={remove} /> : null}
+        <span className="adm-spacer" />
+        <Btn onClick={close}>Fechar</Btn><Btn variant="primary" busy={busy} onClick={save}>{cur?.id ? 'Salvar produto' : 'Criar produto'}</Btn></> : undefined}>
       {cur && (
         <>
           <div className="adm-form">
@@ -149,8 +210,9 @@ function ProductDrawer({ product, onClose, onChanged }: { product: Partial<Admin
                 {canEdit && <Btn size="sm" onClick={() => setSkus([...list, { id: 0, product: cur.id!, code: '', variant_name: '', unit_description: '1 unidade', price_cents: null, member_price_cents: null, cost_cents: 0 } as AdminSKU])}>Adicionar SKU</Btn>}
               </div>
               <div className="adm-grid">
-                {list.map((s, i) => <SkuEditor key={s.id || `new-${i}`} sku={s} canEdit={canEdit} canStock={me.roles.includes('gestor') || me.roles.includes('operacao') || me.is_superuser}
-                  onSaved={(saved) => { if (!s.id) setSkus(list.map((x) => (x === s ? saved : x))); else updateSku(saved); onChanged(); }} />)}
+                {list.map((s, i) => <SkuEditor key={s.id ? `${s.id}-${s.is_active}` : `new-${i}`} sku={s} canEdit={canEdit} canStock={me.roles.includes('gestor') || me.roles.includes('operacao') || me.is_superuser}
+                  onSaved={(saved) => { if (!s.id) setSkus(list.map((x) => (x === s ? saved : x))); else updateSku(saved); onChanged(); }}
+                  onRemoved={(r) => skuRemoved(s, r)} onDiscard={() => setSkus(list.filter((x) => x !== s))} />)}
                 {list.length === 0 && <p className="adm-note">Nenhum SKU. Sem SKU o produto não pode ser vendido.</p>}
               </div>
             </div>
@@ -161,10 +223,11 @@ function ProductDrawer({ product, onClose, onChanged }: { product: Partial<Admin
   );
 }
 
-function SkuEditor({ sku, canEdit, canStock, onSaved }: { sku: AdminSKU; canEdit: boolean; canStock: boolean; onSaved: (s: AdminSKU) => void }) {
+function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
+  sku: AdminSKU; canEdit: boolean; canStock: boolean; onSaved: (s: AdminSKU) => void; onRemoved: (r: RemoveResult) => void; onDiscard: () => void;
+}) {
   const [s, setS] = useState<AdminSKU>(sku);
-  const [stockQty, setStockQty] = useState('');
-  const [stockReason, setStockReason] = useState('');
+  const [stockQty, setStockQty] = useState(sku.id ? String(sku.available ?? 0) : '');
   const { busy, run } = useAction();
   const set = (patch: Partial<AdminSKU>) => setS((cur) => ({ ...cur, ...patch }));
   const margin = s.price_cents ? (s.price_cents - s.cost_cents) / s.price_cents : null;
@@ -179,13 +242,14 @@ function SkuEditor({ sku, canEdit, canStock, onSaved }: { sku: AdminSKU; canEdit
     onSaved(saved);
   }, 'SKU salvo');
 
-  const moveStock = (kind: 'entry' | 'adjust') => run(async () => {
-    const saved = await adminApi.post<AdminSKU>(`/skus/${s.id}/stock/`, { kind, quantity: Number(stockQty), reason: stockReason });
+  const setStock = () => run(async () => {
+    const saved = await adminApi.post<AdminSKU>(`/skus/${s.id}/stock/`, { kind: 'set', quantity: Number(stockQty) });
     setS(saved);
-    setStockQty('');
-    setStockReason('');
+    setStockQty(String(saved.available));
     onSaved(saved);
-  }, kind === 'entry' ? 'Entrada registrada' : 'Ajuste registrado');
+  }, 'Estoque atualizado');
+
+  const remove = () => run(async () => onRemoved(await adminApi.del<RemoveResult>(`/skus/${s.id}/`)));
 
   const dim = (v: string | null | undefined) => v ?? '';
   return (
@@ -214,17 +278,20 @@ function SkuEditor({ sku, canEdit, canStock, onSaved }: { sku: AdminSKU; canEdit
         <label className="adm-check"><input type="checkbox" checked={s.sellable_in_store ?? true} onChange={(e) => set({ sellable_in_store: e.target.checked })} disabled={!canEdit} /> Vende na loja avulsa</label>
       </div>
       {s.id > 0 && s.missing_sale_data?.length > 0 && <div className="adm-callout adm-callout--warn">Bloqueado para venda: falta {s.missing_sale_data.join(', ')}.</div>}
+      {s.id > 0 && canStock && s.is_active && (
+        <div className="adm-stock-set">
+          <label htmlFor={`stock-${s.id}`}>Quantidade disponível</label>
+          <input id={`stock-${s.id}`} style={{ width: 110 }} type="number" min={0} value={stockQty} onChange={(e) => setStockQty(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && stockQty !== '' && setStock()} />
+          <Btn size="sm" busy={busy} disabled={stockQty === '' || Number(stockQty) === s.available} onClick={setStock}>Atualizar estoque</Btn>
+          {s.reserved > 0 && <span className="adm-note">{s.reserved} reservados para pedidos e boxes, fora desta conta.</span>}
+        </div>
+      )}
       <div className="adm-row">
         {canEdit && <Btn size="sm" variant="primary" busy={busy} onClick={save}>{s.id ? 'Salvar SKU' : 'Criar SKU'}</Btn>}
-        {s.id > 0 && canStock && (
-          <>
-            <span className="adm-spacer" />
-            <input type="number" placeholder="Qtd." value={stockQty} onChange={(e) => setStockQty(e.target.value)} style={{ width: 80 }} aria-label="Quantidade" />
-            <input placeholder="Motivo (ajuste)" value={stockReason} onChange={(e) => setStockReason(e.target.value)} style={{ width: 160 }} aria-label="Motivo" />
-            <Btn size="sm" disabled={!stockQty} onClick={() => moveStock('entry')}>Entrada</Btn>
-            <Btn size="sm" disabled={!stockQty} onClick={() => moveStock('adjust')}>Ajuste ±</Btn>
-          </>
-        )}
+        <span className="adm-spacer" />
+        {canEdit && (s.id > 0 ? <ConfirmDelete label="Excluir SKU" busy={busy} onConfirm={remove} />
+          : <Btn size="sm" variant="ghost" onClick={onDiscard}>Descartar</Btn>)}
       </div>
     </div>
   );

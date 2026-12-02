@@ -15,7 +15,7 @@ from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, has_role, require_role
 from apps.inventory.models import StockLevel
 
-from . import finance
+from . import catalog, finance
 from .models import Campaign, CostItem, Coupon, ProjectionScenario
 from .serializers import (AdminProductSerializer, AdminSKUSerializer, CampaignSerializer, CostItemSerializer,
                           CouponSerializer, ScenarioSerializer)
@@ -202,15 +202,13 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
     def perform_update(self, serializer):
         audit(self.request.user, "product_changed", serializer.save())
 
-    def perform_destroy(self, instance):
-        # Produto com histórico nunca é apagado (LOJ-01): só desativa.
-        instance.is_active = False
-        instance.save(update_fields=["is_active", "updated_at"])
-        audit(self.request.user, "product_deactivated", instance)
+    def destroy(self, request, *args, **kwargs):
+        # Sem histórico: apaga. Com histórico (LOJ-01): arquiva, para não quebrar pedidos e kits antigos.
+        return Response(catalog.remove_product(self.get_object(), request.user))
 
 
 class SKUAdminViewSet(RoleViewSetMixin, mixins.CreateModelMixin, mixins.UpdateModelMixin, mixins.RetrieveModelMixin,
-                      viewsets.GenericViewSet):
+                      mixins.DestroyModelMixin, viewsets.GenericViewSet):
     serializer_class = AdminSKUSerializer
     read_roles = ALL_STAFF
     write_roles = CATALOG_EDIT
@@ -230,9 +228,12 @@ class SKUAdminViewSet(RoleViewSetMixin, mixins.CreateModelMixin, mixins.UpdateMo
         if diff:
             audit(self.request.user, "sku_price_changed", sku, changes=diff)
 
+    def destroy(self, request, *args, **kwargs):
+        return Response(catalog.remove_sku(self.get_object(), request.user))
+
     @action(detail=True, methods=["post"])
     def stock(self, request, pk=None):
-        """Entrada (quantity > 0, kind=entry) ou ajuste (+/−, kind=adjust) com motivo."""
+        """Definir disponível (kind=set, vira ajuste com motivo), entrada (kind=entry) ou ajuste ± (kind=adjust)."""
         require_role(request.user, Roles.GESTOR, Roles.OPERACAO)
         from apps.inventory import services as stock
 
@@ -243,7 +244,16 @@ class SKUAdminViewSet(RoleViewSetMixin, mixins.CreateModelMixin, mixins.UpdateMo
         except (TypeError, ValueError):
             raise DomainError("Quantidade inválida.")
         reason = (request.data.get("reason") or "").strip()
-        if request.data.get("kind") == "entry":
+        kind = request.data.get("kind")
+        if kind == "set":
+            level = StockLevel.objects.get(sku=sku)
+            if qty < 0:
+                raise DomainError("A quantidade disponível não pode ser negativa.")
+            delta = qty - level.available
+            if delta:
+                stock.adjust(sku, delta, actor=request.user,
+                             reason=reason or f"Quantidade disponível definida no painel ({level.available} → {qty})")
+        elif kind == "entry":
             stock.receive(sku, qty, actor=request.user, lot_code=request.data.get("lot_code") or "",
                           reason=reason or "Entrada de mercadoria (painel)")
         else:
