@@ -9,6 +9,10 @@ def _settings(settings):
     settings.ASAAS_WEBHOOK_TOKEN = "test-webhook-token"
     settings.PAYMENTS_FAKE_MODE = True
     settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_CLASSES": []}
+    # login e renovação têm limite próprio por minuto (escopo "auth"); zera o contador entre testes
+    from django.core.cache import cache
+
+    cache.clear()
 
 
 @pytest.fixture
