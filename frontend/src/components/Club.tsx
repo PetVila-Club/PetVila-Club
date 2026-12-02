@@ -79,8 +79,9 @@ const HOOK: Record<string, string> = {
  * no carrinho e mostra quanto este mesmo pedido custa com preço de membro.
  */
 export function ClubCartOffer({ quote, compact = false }: { quote: Quote; compact?: boolean }) {
+  const { user } = useAuth();
   const offer = quote.club_offer;
-  if (quote.member_pricing || !offer) return null;
+  if (quote.member_pricing || quote.subscriber || user?.is_member || !offer) return null;
   const now = quote.subtotal_cents - quote.discount_cents;
   const savings = quote.club_savings_cents;
   const cheaper = quote.lines.filter((l) => l.member_unit_price_cents < l.unit_price_cents);

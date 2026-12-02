@@ -86,6 +86,16 @@ async function refreshAccess(): Promise<boolean> {
   return refreshing;
 }
 
+/** Segundos até o access token expirar (negativo = já expirou). Null se não der para ler. */
+function secondsLeft(token: string): number | null {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload.exp === 'number' ? payload.exp - Date.now() / 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface RequestOptions {
   method?: string;
   body?: unknown;
@@ -96,6 +106,13 @@ export interface RequestOptions {
 export async function api<T>(path: string, opts: RequestOptions = {}, retry = true): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', ...(opts.headers || {}) };
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  // Catálogo e cotação aceitam token vencido sem 401 (tratam como visitante), então o 401 abaixo nunca
+  // dispararia a renovação e um assinante logado veria preço de não membro e a oferta do Club.
+  // Renova antes de enviar quando o access token está vencido ou quase.
+  if (opts.auth !== false && retry && tokens.access && tokens.refresh) {
+    const left = secondsLeft(tokens.access);
+    if (left !== null && left < 30) await refreshAccess();
+  }
   if (opts.auth !== false && tokens.access) headers.Authorization = `Bearer ${tokens.access}`;
   let res: Response;
   try {
