@@ -151,6 +151,34 @@ A página inicial do painel mostra a rotina do dia (curadorias pendentes, kits a
 assinaturas ativas e receita recorrente). Exportação aberta com versão do esquema:
 `GET /api/v1/ops/export/` (gestor/financeiro, auditada) ou `python manage.py export_operations --out arquivo.json`.
 
+## Painel de gestão (`/admin`)
+
+Interface do dia a dia da equipe, no próprio site (mesmo login, mesmos papéis do `/painel/`). O `/painel/` continua para
+as tarefas raras (editar vagas da composição, trocar itens do kit, estornos, LGPD, parâmetros).
+
+| Tela | O que faz | Quem |
+| --- | --- | --- |
+| Visão geral | MRR, faturamento do mês, assinantes por box e modalidade, churn, inadimplência, filas do dia, gráficos de 6/12/24 meses | toda a equipe (margem e resultado só gestor e financeiro) |
+| Pedidos, Curadoria, Expedição | Boards por etapa com as ações dos serviços (aprovar/rejeitar/fechar kit, separar, conferir, etiqueta, expedir, entregar) | gestor, operação, curadoria, atendimento |
+| Assinantes | Lista com box, modalidade, fidelidade e próxima cobrança | toda a equipe |
+| Produtos e estoque | Cadastro de produto e SKU com preço, preço de membro, custo e margem; foto; entrada e ajuste de estoque | gestor, operação, curadoria (estoque: gestor e operação) |
+| Boxes e preços | Tabela por modalidade, teto de custo, margem teórica, nova versão de oferta (rascunho → aprovar → publicar), ações da composição | gestor |
+| Campanhas e cupons | Campanhas com orçamento, investido e retorno; cupons da loja | gestor (financeiro e atendimento leem) |
+| Resultado e margem | DRE gerencial do mês (regime de caixa), margem real por box, margem teórica por modalidade, séries | gestor, financeiro |
+| Custos | Custos fixos, pontuais, por box, por pedido e % da receita | gestor, financeiro |
+| Projeção | Calculadora (assinantes, churn por modalidade, preços, custos, CAC) com ponto de equilíbrio, caixa e LTV/CAC; cenários salvos | gestor, financeiro |
+
+API em `/api/v1/admin/` (app `apps.backoffice`). Regras de cálculo:
+
+- Receita = cobranças confirmadas no mês (valor bruto). Taxa de pagamento = bruto − líquido informado pelo Asaas; sem líquido,
+  usa o parâmetro `payment_fee_rate`.
+- Custo dos produtos = custo congelado no fechamento (pedidos e kits). Kit ainda não fechado usa o custo atual dos SKUs
+  sugeridos; ciclo sem kit usa o custo médio real do box ou, sem histórico, o teto de custo. A DRE mostra quanto é estimado.
+- Campanhas entram no resultado rateadas pelos meses entre início e fim.
+- Cupons valem só na loja avulsa: percentual (com teto opcional), valor fixo ou frete grátis; validade, limite total e por
+  cliente, pedido mínimo, só primeira compra. Membros do Club não usam cupom, salvo se o cupom permitir. O total nunca
+  fica abaixo da cobrança mínima do Asaas (R$ 5,00). Cupom de assinatura do Club não existe ainda.
+
 ## Deploy na VPS
 
 Requisitos: Docker + Docker Compose, portas 80/443 liberadas e DNS do domínio apontando para a VPS.

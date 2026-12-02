@@ -1,0 +1,225 @@
+/** Chamadas da API do painel de gestão (/api/v1/admin). */
+import { api, ApiError, tokens } from '../api/client';
+
+export const adminApi = {
+  get: <T>(path: string) => api<T>(`/admin${path}`),
+  post: <T>(path: string, body: unknown = {}) => api<T>(`/admin${path}`, { method: 'POST', body }),
+  patch: <T>(path: string, body: unknown) => api<T>(`/admin${path}`, { method: 'PATCH', body }),
+  put: <T>(path: string, body: unknown) => api<T>(`/admin${path}`, { method: 'PUT', body }),
+  del: (path: string) => api<void>(`/admin${path}`, { method: 'DELETE' }),
+};
+
+/** Upload de foto do produto (multipart). */
+export async function uploadProductImage(id: number, file: File): Promise<void> {
+  const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '';
+  const form = new FormData();
+  form.append('image', file);
+  const res = await fetch(`${BASE}/api/v1/admin/products/${id}/`, {
+    method: 'PATCH',
+    headers: tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {},
+    body: form,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, (data as { detail?: string }).detail || 'Não foi possível enviar a foto.', data);
+  }
+}
+
+export interface AdminMe {
+  id: number;
+  name: string;
+  email: string;
+  roles: string[];
+  is_superuser: boolean;
+  can: { finance: boolean; catalog_edit: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean };
+}
+
+export interface Option { value: string; label: string }
+export interface Lookups {
+  kit_categories: { id: number; name: string }[];
+  store_categories: { id: number; name: string; parent: number | null }[];
+  plans: { id: number; code: string; name: string }[];
+  cost_categories: Option[];
+  cost_kinds: Option[];
+  campaign_channels: Option[];
+  campaign_statuses: Option[];
+  coupon_kinds: Option[];
+}
+
+export interface Revenue { club: number; food: number; store: number }
+export interface SeriesPoint {
+  month: string;
+  active_kit: number;
+  active_by_plan: Record<string, number>;
+  mrr_cents: number;
+  new_subscriptions: number;
+  ended_subscriptions: number;
+  churn_rate: number | null;
+  revenue: Revenue;
+}
+export interface Dashboard {
+  today: string;
+  kpis: {
+    mrr_cents: number;
+    active_subscriptions: number;
+    revenue_month_cents: number;
+    revenue_prev_month_cents: number;
+    revenue_prev_same_period_cents: number;
+    new_subscriptions_month: number;
+    ended_subscriptions_month: number;
+    churn_rate_30d: number | null;
+    delinquency_rate: number | null;
+    paused_subscriptions: number;
+    average_ticket_cents: number | null;
+    paid_orders_30d: number;
+    average_rating: number | null;
+    contribution_month_cents: number | null;
+    contribution_margin_month: number | null;
+    result_month_cents: number | null;
+  };
+  queues: {
+    cycles_awaiting_curation: number;
+    kits_to_review: number;
+    kits_to_close: number;
+    shipments_open: number;
+    open_alerts: number;
+  };
+  series: SeriesPoint[];
+  daily_revenue: { date: string; value_cents: number }[];
+  mix: { plan_id: number; code: string; name: string; active: number; mrr_cents: number;
+    by_commitment: { commitment_months: number; label: string; count: number }[] }[];
+  top_products: { sku_id: number; sku_code: string; name: string; quantity: number }[];
+  low_stock: { sku_id: number; sku_code: string; name: string; available: number }[];
+  recent_orders: { id: number; number: string; customer: string; status: string; status_label: string; total_cents: number;
+    created_at: string; coupon_code: string }[];
+}
+
+export interface ResultLine {
+  key: string;
+  label: string;
+  value_cents: number;
+  pct: number | null;
+  level: number;
+  items?: { name: string; category: string; value_cents: number }[];
+  detail?: Record<string, number>;
+}
+export interface BoxResult {
+  plan_id: number | null; plan: string; boxes: number; revenue_cents: number; cogs_cents: number; estimated_cogs_cents: number;
+  fees_cents: number; taxes_cents: number; per_box_costs_cents: number; contribution_cents: number; margin: number | null;
+  avg_ticket_cents: number | null; avg_cost_cents: number | null;
+}
+export interface MonthResult {
+  month: string;
+  revenue: Revenue & { adjustment: number; total: number };
+  counts: { boxes: number; orders: number; payments: number };
+  lines: ResultLine[];
+  boxes: BoxResult[];
+  estimated_cogs_cents: number;
+}
+export interface ResultPoint {
+  month: string; revenue: Revenue & { adjustment: number; total: number }; gross_profit: number; contribution: number;
+  result: number; cogs: number; fixed: number; campaigns: number;
+}
+export interface PlanEconomics {
+  plan_id: number; code: string; name: string; tagline: string; max_cost_cents: number | null;
+  avg_real_cost_cents: number | null; reference_cost_cents: number; per_box_costs_cents: number; fee_rate: number;
+  tax_rate: number; offer_version: number | null;
+  prices: { commitment_months: number; label: string; price_cents: number; contribution_cents: number; margin: number | null }[];
+}
+
+export interface CostItem {
+  id: number; name: string; category: string; category_label: string; kind: string; kind_label: string;
+  amount_cents: number; rate_bp: number; plan: number | null; plan_name: string | null; starts_on: string;
+  ends_on: string | null; notes: string; is_active: boolean;
+}
+
+export interface OrderStats { orders: number; revenue_cents: number; discount_cents: number; pending: number }
+export interface Coupon {
+  id: number; code: string; campaign: number | null; campaign_name: string | null; description: string; kind: string;
+  kind_label: string; percent_bp: number; amount_cents: number; min_order_cents: number; max_discount_cents: number | null;
+  valid_from: string | null; valid_until: string | null; max_uses: number | null; max_uses_per_customer: number;
+  first_order_only: boolean; combine_with_member_price: boolean; is_active: boolean; summary: string;
+  stats: OrderStats & { uses: number };
+}
+export interface Campaign {
+  id: number; name: string; channel: string; channel_label: string; status: string; status_label: string;
+  objective: string; starts_on: string; ends_on: string | null; budget_cents: number; spent_cents: number;
+  target_subscriptions: number; utm_campaign: string; notes: string;
+  coupons: { id: number; code: string; is_active: boolean; summary: string }[];
+  stats: OrderStats & { roas: number | null; cost_per_order_cents: number | null; budget_used: number | null };
+}
+
+export interface AdminSKU {
+  id: number; product: number; code: string; variant_name: string; unit_description: string; price_cents: number | null;
+  member_price_cents: number | null; cost_cents: number; weight_g: number | null; net_weight_g: number | null;
+  length_cm: string | null; width_cm: string | null; height_cm: string | null; suitable_sizes: string[];
+  attributes_complete: boolean; requires_refrigeration: boolean; tracks_lots: boolean; ncm: string; is_active: boolean;
+  sellable_in_store: boolean; available: number; physical: number; reserved: number; margin: number | null;
+  member_margin: number | null; missing_sale_data: string[]; sellable: boolean;
+}
+export interface AdminProduct {
+  id: number; name: string; slug: string; category: number; category_name: string; store_category: number | null;
+  store_category_name: string | null; short_description: string; description: string; conservation: string;
+  image_url: string; picture: string; is_active: boolean; is_recurring_food: boolean; skus: AdminSKU[]; updated_at: string;
+}
+
+export interface OfferRow {
+  id: number; version: number; status: string; status_label: string; price_cents: number | null; shipping_cents: number;
+  prices: { commitment_months: number; label: string; price_cents: number | null }[]; benefits: string;
+  valid_from: string | null; valid_until: string | null; approval_note: string; internal_notes: string;
+}
+export interface AdminPlan {
+  id: number; code: string; name: string; tagline: string; purpose: string; description: string;
+  max_cost_cents: number | null; highlight: boolean; is_active: boolean; base_item_count: number | null;
+  current_offer_id: number | null; active_subscriptions: number; economics?: PlanEconomics; offers: OfferRow[];
+  compositions: { id: number; version: number; status: string; status_label: string; valid_from: string | null; notes: string;
+    lines: { label: string; quantity: number }[] }[];
+}
+
+export interface OrderCard {
+  id: number; number: string; status: string; status_label: string; customer: string; total_cents: number; items: number;
+  coupon_code: string; member_pricing: boolean; created_at: string; paid_at: string | null; billing_type: string;
+  shipment: { id: number; number: string; status: string; tracking_code: string } | null;
+}
+export interface KitCard {
+  id: number; code: string; status: string; status_label: string; dog: string; customer: string; plan: string;
+  plan_code: string; cost_cents: number; max_cost_cents: number | null; review_reasons: string[];
+  lines: { sku_code: string; name: string; quantity: number }[]; created_at: string;
+}
+export interface ShipmentCard {
+  id: number; number: string; kind: string; kind_label: string; status: string; status_label: string; customer: string;
+  reference: string; items: number; carrier: string; tracking_code: string; city: string;
+  divergences: { sku: string; expected: number; counted: number; kind: string }[]; created_at: string;
+  shipped_at: string | null;
+}
+export interface SubscriptionRow {
+  id: number; number: string; kind: string; status: string; status_label: string; customer: string; email: string;
+  dog: string | null; plan: string; plan_code: string | null; commitment_months: number | null;
+  commitment_ends_on: string | null; price_cents: number; started_at: string | null; next_billing_date: string | null;
+  cancel_effective_date: string | null;
+}
+export interface AlertRow { id: number; kind: string; kind_label: string; title: string; detail: string; status: string; created_at: string }
+
+export interface ProjectionPlanInput {
+  code: string; name: string; current_subscribers: number; new_per_month: number;
+  prices: Record<string, number | null>; product_cost_cents: number; max_cost_cents: number | null;
+}
+export interface ProjectionInputs {
+  horizon_months: number;
+  plans: ProjectionPlanInput[];
+  commitment_mix: Record<string, number>;
+  monthly_churn: number;
+  churn_by_commitment?: Record<string, number>;
+  growth_rate: number;
+  fee_rate: number;
+  tax_rate: number;
+  per_box_cost_cents: number;
+  fixed_costs_cents: number;
+  marketing_cents: number;
+  cac_cents: number;
+  store_revenue_cents: number;
+  store_margin: number;
+  initial_cash_cents: number;
+  notes?: string;
+}
+export interface Scenario { id: number; name: string; inputs: ProjectionInputs; notes: string; created_by_name: string | null; updated_at: string }

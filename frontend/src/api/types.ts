@@ -70,6 +70,10 @@ export interface Quote {
   total_cents: number; eta_days: number | null; zone: string | null; problems: string[]; can_checkout: boolean;
   member_merchandise_cents: number; club_savings_cents: number; club_offer: ClubOffer | null;
   credit_available_cents?: number;
+  member_discount_cents?: number;
+  coupon_discount_cents?: number;
+  coupon?: { code: string; valid: boolean; error: string | null; description: string;
+    merchandise_discount_cents: number; shipping_discount_cents: number } | null;
 }
 
 export interface OrderLine {

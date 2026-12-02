@@ -24,16 +24,18 @@ export default function Checkout() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [coupon, setCoupon] = useState('');
 
   const items = cart.items.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
 
   useEffect(() => {
     if (!address || !items.length) return;
-    api<Quote>('/checkout/quote/', { body: { items, cep: address.cep } })
+    api<Quote>('/checkout/quote/', { body: { items, cep: address.cep, coupon_code: coupon || undefined } })
       .then((q) => { setQuote(q); setError(''); })
       .catch((err) => setError(errorMessage(err)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, cart.items]);
+  }, [address, cart.items, coupon]);
 
   if (!cart.items.length) return <div className="wrap page"><Empty title="Carrinho vazio"><Link className="btn" to="/loja">Ir para a loja</Link></Empty></div>;
 
@@ -54,7 +56,7 @@ export default function Checkout() {
     try {
       const order = await api<Order>('/checkout/store/', {
         body: { items, address_id: addressId, billing_type: billing, expected_total_cents: quote.total_cents, accept_terms: accept,
-          use_credit: useCredit && creditCents > 0 },
+          use_credit: useCredit && creditCents > 0, coupon_code: quote.coupon?.valid ? quote.coupon.code : '' },
         headers: { 'Idempotency-Key': key.current },
       });
       cart.clear();
@@ -101,8 +103,18 @@ export default function Checkout() {
               </ul>
               <div className="summary">
                 <div className="summary__row"><span>Produtos</span><span>{money(quote.subtotal_cents)}</span></div>
-                {quote.discount_cents > 0 && <div className="summary__row"><span>Preço de membro</span><span>− {money(quote.discount_cents)}</span></div>}
-                <div className="summary__row"><span>Frete{quote.zone ? ` (${quote.zone})` : ''}</span><span>{money(quote.shipping_cents)}</span></div>
+                {(quote.member_discount_cents ?? quote.discount_cents) > 0 && <div className="summary__row"><span>Preço de membro</span><span>− {money(quote.member_discount_cents ?? quote.discount_cents)}</span></div>}
+                {quote.coupon?.valid && (quote.coupon_discount_cents ?? 0) > 0 && <div className="summary__row"><span>Cupom {quote.coupon.code}</span><span>− {money(quote.coupon_discount_cents ?? 0)}</span></div>}
+                <div className="summary__row"><span>Frete{quote.zone ? ` (${quote.zone})` : ''}</span><span>{quote.coupon?.valid && quote.coupon.shipping_discount_cents > 0 ? 'Grátis (cupom)' : money(quote.shipping_cents)}</span></div>
+                <form className="coupon-row" onSubmit={(e) => { e.preventDefault(); setCoupon(couponInput.trim().toUpperCase()); }}>
+                  <input aria-label="Cupom de desconto" placeholder="Cupom de desconto" value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value.toUpperCase())} />
+                  {coupon && quote.coupon?.valid
+                    ? <button type="button" className="btn btn--sm btn--ghost" onClick={() => { setCoupon(''); setCouponInput(''); }}>Remover</button>
+                    : <button type="submit" className="btn btn--sm btn--ghost" disabled={!couponInput.trim()}>Aplicar</button>}
+                </form>
+                {quote.coupon && !quote.coupon.valid && <p className="small" style={{ color: 'var(--danger)' }}>{quote.coupon.error}</p>}
+                {quote.coupon?.valid && <p className="small muted">{quote.coupon.description}</p>}
                 {quote.eta_days && <div className="summary__row small muted"><span>Prazo estimado</span><span>{quote.eta_days} dias úteis após a confirmação</span></div>}
                 <div className="summary__row summary__row--total"><span>Total</span><span>{money(quote.total_cents)}</span></div>
                 {creditCents > 0 && (

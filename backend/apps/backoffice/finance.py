@@ -481,8 +481,14 @@ def projection_defaults() -> dict:
     mix_c: dict[int, int] = defaultdict(int)
     for s in current:
         mix_c[s.commitment_months or 1] += 1
-    commitment_mix = {str(m): (mix_c.get(m, 0) / total if total else d) for m, d in
+    commitment_mix = {str(m): round(mix_c.get(m, 0) / total if total else d, 2) for m, d in
                       ((1, 0.4), (3, 0.3), (6, 0.2), (12, 0.1))}
+    # novos por mês por box: média dos últimos 3 meses (ou 10 sem histórico)
+    since = add_months(month, -3)
+    recent = [s for s in Subscription.objects.filter(kind="kit", started_at__isnull=False) if since <= timezone.localdate(s.started_at) < month]
+    new_by_plan: dict[int, float] = defaultdict(float)
+    for s in recent:
+        new_by_plan[s.plan_id] += 1 / 3
 
     # churn mensal médio dos últimos 3 meses (só kits)
     all_subs = list(Subscription.objects.filter(started_at__isnull=False, kind="kit"))
@@ -503,7 +509,7 @@ def projection_defaults() -> dict:
         "plans": [
             {"code": e["code"], "name": e["name"],
              "current_subscribers": len([s for s in current if s.plan_id == e["plan_id"]]),
-             "new_per_month": 10,
+             "new_per_month": round(new_by_plan[e["plan_id"]]) if recent else 10,
              "prices": {str(p["commitment_months"]): p["price_cents"] for p in e["prices"]},
              "product_cost_cents": e["reference_cost_cents"],
              "max_cost_cents": e["max_cost_cents"]}
