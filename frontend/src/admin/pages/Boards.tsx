@@ -1,6 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { useApi } from '../../lib/useApi';
-import { adminApi, type KitCard, type OrderCard, type ShipmentCard } from '../api';
+import { adminApi, type KitCard, type OrderCard, type ShipmentCard, useAdminApi } from '../api';
 import { Badge, Btn, ErrorBox, fmt, Loading, PageHeader, useAction, useAdmin } from '../ui';
 
 type Kind = 'orders' | 'curation' | 'shipping';
@@ -41,7 +40,7 @@ const META: Record<Kind, { title: string; subtitle: string; path: string }> = {
 type Card = OrderCard | KitCard | ShipmentCard;
 
 export default function Boards({ kind }: { kind: Kind }) {
-  const { data, error, loading, reload } = useApi<Card[]>(META[kind].path);
+  const { data, error, loading, reload } = useAdminApi<Card[]>(META[kind].path);
   const [q, setQ] = useState('');
   const { busy, run } = useAction();
   const { me } = useAdmin();

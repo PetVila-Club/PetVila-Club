@@ -13,6 +13,7 @@ import Plans from './pages/Plans';
 import Products from './pages/Products';
 import Projection from './pages/Projection';
 import Subscriptions from './pages/Subscriptions';
+import Team from './pages/Team';
 import { AdminContext, Loading, useToasts } from './ui';
 
 interface NavItem { to: string; label: string; icon: string; show?: (me: AdminMe) => boolean }
@@ -45,6 +46,10 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/admin/custos', label: 'Custos', icon: '−', show: (me) => me.can.finance },
       { to: '/admin/projecao', label: 'Projeção', icon: '↗', show: (me) => me.can.finance },
     ],
+  },
+  {
+    group: 'Configurações',
+    items: [{ to: '/admin/equipe', label: 'Equipe e acessos', icon: '☺', show: (me) => !!me.can.team_manage }],
   },
 ];
 
@@ -148,6 +153,7 @@ export default function AdminApp() {
               <Route path="resultado" element={<Finance />} />
               <Route path="custos" element={<Costs />} />
               <Route path="projecao" element={<Projection />} />
+              <Route path="equipe" element={<Team />} />
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>
           </main>

@@ -339,3 +339,13 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-login .adm-btn--primary { width: 100%; justify-content: center; padding-block: 0.7rem; }
 .adm-login__store { justify-self: center; font-size: 0.85rem; }
 .adm-callout--danger { background: var(--a-danger-bg); color: var(--a-danger); }
+
+/* equipe e acessos */
+.adm-team-roles { gap: 0.3rem; flex-wrap: wrap; }
+.adm-team-rolebox { border: 0; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+.adm-team-role { align-items: flex-start; padding: 0.6rem 0.75rem; border: 1px solid var(--a-line); border-radius: 10px; background: var(--a-surface); }
+.adm-team-role span { display: grid; gap: 0.1rem; }
+.adm-team-role small { color: var(--a-ink-2); font-size: 0.8rem; }
+.adm-team-created { display: grid; gap: 0.5rem; }
+.adm-team-pass code { font-size: 1rem; padding: 0.3rem 0.6rem; background: var(--a-surface); border-radius: 6px; border: 1px solid var(--a-line); }
+.adm-team-created p { margin: 0; line-height: 1.6; }

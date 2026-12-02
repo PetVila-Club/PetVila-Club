@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
+import { useAdminApi } from '../api';
 import { Link } from 'react-router-dom';
-import { useApi } from '../../lib/useApi';
 import type { MonthResult, PlanEconomics, ResultPoint } from '../api';
 import { BarChart, boxColor, LineChart, SOURCE_COLOR } from '../charts';
 import { Card, ErrorBox, fmt, Kpi, Loading, MarginBar, PageHeader } from '../ui';
@@ -15,9 +15,9 @@ const DETAIL_LABEL: Record<string, string> = { club: 'Boxes do Club', food: 'Ra√
 export default function Finance() {
   const [month, setMonth] = useState(currentMonth());
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const result = useApi<MonthResult>(`/admin/finance/result/?month=${month}`);
-  const series = useApi<ResultPoint[]>('/admin/finance/series/?months=12');
-  const econ = useApi<PlanEconomics[]>('/admin/finance/plans/');
+  const result = useAdminApi<MonthResult>(`/admin/finance/result/?month=${month}`);
+  const series = useAdminApi<ResultPoint[]>('/admin/finance/series/?months=12');
+  const econ = useAdminApi<PlanEconomics[]>('/admin/finance/plans/');
 
   const monthOptions = useMemo(() => {
     const out: string[] = [];

@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { useApi } from '../../lib/useApi';
-import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type RemoveResult } from '../api';
+import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type RemoveResult, useAdminApi } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
 
 type Filter = 'all' | 'active' | 'low' | 'blocked' | 'inactive';
@@ -10,7 +9,7 @@ export default function Products() {
   const canStock = me.roles.includes('gestor') || me.roles.includes('operacao') || me.is_superuser;
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('active');
-  const { data, error, reload } = useApi<AdminProduct[]>('/admin/products/');
+  const { data, error, reload } = useAdminApi<AdminProduct[]>('/admin/products/');
   const [editing, setEditing] = useState<Partial<AdminProduct> | null>(null);
 
   const rows = useMemo(() => {

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useApi } from '../../lib/useApi';
-import { adminApi, type ProjectionInputs, type Scenario } from '../api';
+import { adminApi, type ProjectionInputs, type Scenario, useAdminApi } from '../api';
 import { BarChart, boxColor, LineChart } from '../charts';
 import { COMMITMENTS, defaultChurnByCommitment, runProjection } from '../projection';
 import { Btn, Card, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, PercentInput, useAction } from '../ui';
@@ -8,8 +7,8 @@ import { Btn, Card, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, 
 const C_LABEL: Record<number, string> = { 1: 'Mensal', 3: 'Trimestral', 6: 'Semestral', 12: 'Anual' };
 
 export default function Projection() {
-  const defaults = useApi<ProjectionInputs>('/admin/projection/defaults/');
-  const scenarios = useApi<Scenario[]>('/admin/scenarios/');
+  const defaults = useAdminApi<ProjectionInputs>('/admin/projection/defaults/');
+  const scenarios = useAdminApi<Scenario[]>('/admin/scenarios/');
   const [inputs, setInputs] = useState<ProjectionInputs | null>(null);
   const [scenarioId, setScenarioId] = useState<number | null>(null);
   const [showTable, setShowTable] = useState(false);
