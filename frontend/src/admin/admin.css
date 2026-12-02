@@ -295,3 +295,15 @@ line.adm-axis-zero { stroke: #cfc3b5; stroke-width: 1; }
   .adm-kpi__value { font-size: 1.2rem; }
   .adm h1 { font-size: 1.35rem; }
 }
+
+/* estoque editável na tabela e no SKU */
+.adm-stock-btn { display: inline-flex; align-items: center; gap: 0.3rem; background: none; border: 1px dashed transparent; border-radius: 8px;
+  padding: 0.15rem 0.3rem; cursor: pointer; font: inherit; }
+.adm-stock-btn:hover, .adm-stock-btn:focus-visible { border-color: var(--a-line-2); background: var(--a-surface-2); }
+.adm-stock-btn__edit { font-size: 0.8rem; opacity: 0.45; }
+.adm-stock-btn:hover .adm-stock-btn__edit { opacity: 1; }
+.adm-table .adm-stock-input, .adm-stock-input { width: 76px; min-width: 0; text-align: right; padding: 0.25rem 0.4rem; }
+.adm-stock-set { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.6rem 0.75rem; margin: 0.25rem 0 0.75rem;
+  border-radius: 10px; background: var(--a-surface-2); border: 1px solid var(--a-line); }
+.adm-stock-set label { font-weight: 600; font-size: 0.9rem; margin-right: 0.25rem; }
+.adm-stock-set input { width: 90px; }

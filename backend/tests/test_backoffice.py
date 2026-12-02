@@ -199,3 +199,46 @@ def test_scenario_saved(auth, staff):
     resp = client.post("/api/v1/admin/scenarios/", {"name": "Base", "inputs": {"monthly_churn": 0.05}}, format="json")
     assert resp.status_code == 201
     assert client.get("/api/v1/admin/scenarios/").json()[0]["created_by_name"]
+
+
+def test_set_available_stock(auth, staff):
+    client = auth(staff["operacao"])
+    s = sku("bolinha-vila")
+    before = s.stock.available
+    r = client.post(f"/api/v1/admin/skus/{s.pk}/stock/", {"kind": "set", "quantity": before + 7}, format="json")
+    assert r.status_code == 200, r.json()
+    assert r.json()["available"] == before + 7
+    r = client.post(f"/api/v1/admin/skus/{s.pk}/stock/", {"kind": "set", "quantity": 3}, format="json")
+    assert r.json()["available"] == 3
+    assert s.movements.filter(kind="adjust").count() == 2
+    assert client.post(f"/api/v1/admin/skus/{s.pk}/stock/", {"kind": "set", "quantity": -1},
+                       format="json").status_code == 400
+    assert auth(staff["financeiro"]).post(f"/api/v1/admin/skus/{s.pk}/stock/", {"kind": "set", "quantity": 1},
+                                          format="json").status_code == 403
+
+
+def test_delete_product_without_history_and_archive_with_history(auth, api, tutor, staff):
+    from apps.catalog.models import Category, Product
+
+    client = auth(staff["operacao"])
+    pid = client.post("/api/v1/admin/products/", {"name": "Item Errado", "category": Category.objects.first().pk},
+                      format="json").json()["id"]
+    sid = client.post("/api/v1/admin/skus/", {"product": pid, "code": "ERR-01", "price_cents": 1000,
+                                              "member_price_cents": 900, "cost_cents": 500}, format="json").json()["id"]
+    client.post(f"/api/v1/admin/skus/{sid}/stock/", {"kind": "entry", "quantity": 5}, format="json")
+    r = client.delete(f"/api/v1/admin/products/{pid}/")
+    assert r.status_code == 200 and r.json()["result"] == "deleted"
+    assert not Product.objects.filter(pk=pid).exists() and not SKU.objects.filter(pk=sid).exists()
+
+    # SKU já vendido: arquiva, não apaga
+    sold = sku("bolinha-vila")
+    r = checkout(auth(tutor), tutor, [{"sku_id": sold.pk, "quantity": 1}], 3990 + 1490)
+    assert r.status_code == 201, r.json()
+    order = Order.objects.get(pk=r.json()["id"])
+    r = client.delete(f"/api/v1/admin/skus/{sold.pk}/")
+    assert r.json()["result"] == "archived"
+    sold.refresh_from_db()
+    assert sold.is_active is False and order.lines.filter(sku=sold).exists()
+    r = client.delete(f"/api/v1/admin/products/{sold.product_id}/")
+    assert r.json()["result"] == "archived"
+    assert Product.objects.get(pk=sold.product_id).is_active is False
