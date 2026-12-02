@@ -2,6 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from . import views
+from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
 router.register("costs", views.CostItemViewSet, basename="admin-cost")
@@ -13,6 +14,8 @@ router.register("skus", views.SKUAdminViewSet, basename="admin-sku")
 router.register("plans", views.PlanAdminViewSet, basename="admin-plan")
 
 urlpatterns = [
+    path("auth/login/", AdminLoginView.as_view(), name="admin-login"),
+    path("auth/refresh/", AdminRefreshView.as_view(), name="admin-refresh"),
     path("me/", views.me, name="admin-me"),
     path("dashboard/", views.dashboard, name="admin-dashboard"),
     path("finance/result/", views.finance_result, name="admin-finance-result"),

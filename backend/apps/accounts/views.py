@@ -1,6 +1,9 @@
 from django.db import transaction
 from rest_framework import generics, permissions, viewsets
 from rest_framework.throttling import ScopedRateThrottle
+from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from apps.core.services import audit
@@ -18,8 +21,17 @@ class LoginView(AuthThrottleMixin, TokenObtainPairView):
     pass
 
 
+class StoreRefreshSerializer(TokenRefreshSerializer):
+    """A renovação da loja não aceita a sessão do painel (ela tem a própria, em /admin/auth/refresh/)."""
+
+    def validate(self, attrs):
+        if RefreshToken(attrs["refresh"]).get("scope"):
+            raise InvalidToken("Sessão inválida para a loja. Entre de novo.")
+        return super().validate(attrs)
+
+
 class RefreshView(AuthThrottleMixin, TokenRefreshView):
-    pass
+    serializer_class = StoreRefreshSerializer
 
 
 class RegisterView(AuthThrottleMixin, generics.CreateAPIView):

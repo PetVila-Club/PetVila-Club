@@ -4,6 +4,7 @@ import uuid
 from datetime import date
 
 import pytest
+from rest_framework.test import APIClient
 
 from apps.backoffice.models import CostItem, Coupon
 from apps.catalog.models import SKU
@@ -297,3 +298,44 @@ def test_store_detail_lists_gallery(seeded, api, settings, tmp_path):
     ProductImage.objects.create(product=p, image=_png("1.png"), position=0)
     d = api.get("/api/v1/catalog/products/bolinha-vila/").json()
     assert len(d["images"]) == 2 and d["images"][0].endswith("1.png") and d["picture"] == d["images"][0]
+
+
+def test_admin_session_is_separate_from_store(api, tutor, staff):
+    """Login da loja não abre o painel; login do painel não vale na loja; cliente não entra no painel."""
+    from apps.accounts.models import User
+
+    gestor = staff["gestor"]
+    gestor.set_password("senha-forte-123")
+    gestor.save()
+    store = api.post("/api/v1/auth/login/", {"email": gestor.email, "password": "senha-forte-123"}, format="json").json()
+    admin = api.post("/api/v1/admin/auth/login/", {"email": gestor.email, "password": "senha-forte-123"},
+                     format="json")
+    assert admin.status_code == 200, admin.json()
+    admin = admin.json()
+
+    def get(path, token):
+        return APIClient().get(path, HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    # token da loja não abre o painel
+    r = get("/api/v1/admin/me/", store["access"])
+    assert r.status_code == 401
+    # token do painel abre o painel...
+    assert get("/api/v1/admin/me/", admin["access"]).json()["roles"] == ["gestor"]
+    # ...mas não vale na loja
+    assert get("/api/v1/me/", admin["access"]).status_code == 401
+    assert get("/api/v1/me/", store["access"]).status_code == 200
+    # catálogo público com token do painel: trata como visitante, não quebra
+    assert get("/api/v1/catalog/products/", admin["access"]).status_code == 200
+    # renovações não se misturam
+    assert api.post("/api/v1/auth/refresh/", {"refresh": admin["refresh"]}, format="json").status_code == 401
+    assert api.post("/api/v1/admin/auth/refresh/", {"refresh": store["refresh"]}, format="json").status_code == 401
+    fresh = api.post("/api/v1/admin/auth/refresh/", {"refresh": admin["refresh"]}, format="json").json()
+    assert get("/api/v1/admin/me/", fresh["access"]).status_code == 200
+
+    # cliente não entra no painel
+    customer = User.objects.get(pk=tutor.pk)
+    customer.set_password("senha-forte-123")
+    customer.save()
+    r = api.post("/api/v1/admin/auth/login/", {"email": customer.email, "password": "senha-forte-123"}, format="json")
+    assert r.status_code == 403
+    assert "access" not in r.json()

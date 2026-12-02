@@ -1,7 +1,7 @@
 from django.db.models import Prefetch, Q
 from rest_framework import permissions, viewsets
-from rest_framework_simplejwt.authentication import JWTAuthentication
 
+from apps.core.jwt import ScopedJWTAuthentication
 from apps.orders.pricing import is_member
 
 from .models import SKU, Category, Product, StoreCategory, Tag
@@ -10,7 +10,7 @@ from .serializers import (CategorySerializer, ProductDetailSerializer, ProductLi
                           TagSerializer)
 
 
-class OptionalJWTAuthentication(JWTAuthentication):
+class OptionalJWTAuthentication(ScopedJWTAuthentication):
     """Catálogo público: token inválido não bloqueia, só deixa de aplicar preço de assinante."""
 
     def authenticate(self, request):

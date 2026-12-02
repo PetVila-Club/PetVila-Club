@@ -1,5 +1,10 @@
 /** Chamadas da API do painel de gestão (/api/v1/admin). */
-import { api, ApiError, tokens } from '../api/client';
+import { ApiError, createSession } from '../api/client';
+
+/** Sessão do painel: tokens e renovação próprios, sem relação com o login de cliente da loja. */
+export const adminSession = createSession('pv.admin.access', 'pv.admin.refresh', '/admin/auth/refresh/');
+const api = adminSession.api;
+const tokens = adminSession.tokens;
 
 export const adminApi = {
   get: <T>(path: string) => api<T>(`/admin${path}`),

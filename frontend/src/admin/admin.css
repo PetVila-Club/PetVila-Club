@@ -328,3 +328,14 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-photo--add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .adm-photo--add span { font-size: 1.6rem; line-height: 1; }
 .adm-photo--add.is-busy { opacity: 0.5; }
+
+/* login próprio do painel */
+.adm-login-page { min-height: 100vh; background: var(--a-bg); padding: 1rem; }
+.adm-login { width: min(400px, 100%); display: grid; gap: 0.9rem; padding: 1.6rem; }
+.adm-login h1 { font-size: 1.35rem; margin: 0; }
+.adm-login .adm-note { margin: -0.4rem 0 0.2rem; }
+.adm-login__brand { display: flex; align-items: center; gap: 0.5rem; }
+.adm-login__brand span { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--a-accent); }
+.adm-login .adm-btn--primary { width: 100%; justify-content: center; padding-block: 0.7rem; }
+.adm-login__store { justify-self: center; font-size: 0.85rem; }
+.adm-callout--danger { background: var(--a-danger-bg); color: var(--a-danger); }

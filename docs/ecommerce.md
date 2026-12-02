@@ -153,7 +153,7 @@ assinaturas ativas e receita recorrente). Exportação aberta com versão do esq
 
 ## Painel de gestão (`/admin`)
 
-Interface do dia a dia da equipe, no próprio site (mesmo login, mesmos papéis do `/painel/`). O `/painel/` continua para
+Interface do dia a dia da equipe, no próprio site, com login próprio em `/admin` (mesmos papéis do `/painel/`). A sessão do painel é separada da sessão de cliente da loja: o token do painel leva `scope=admin` (`POST /api/v1/admin/auth/login/` e `/admin/auth/refresh/`), só vale em `/api/v1/admin/` e não vale na loja; o token da loja não abre o painel; conta sem papel na equipe não entra. O `/painel/` continua para
 as tarefas raras (editar vagas da composição, trocar itens do kit, estornos, LGPD, parâmetros).
 
 | Tela | O que faz | Quem |
