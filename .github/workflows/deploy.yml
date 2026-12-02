@@ -1,0 +1,68 @@
+name: Deploy loja
+
+# Atualiza store.petvilaclub.com.br depois que o CI do e-commerce passa num push na main.
+# Também dá para rodar à mão: Actions > Deploy loja > Run workflow.
+# Configuração única (chave e secrets): docs/deploy-automatico.md
+on:
+  workflow_run:
+    workflows: ["E-commerce"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-loja
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEPLOY_HOST: 179.66.132.64
+      SITE: https://store.petvilaclub.com.br
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Preparar a chave de deploy
+        id: key
+        env:
+          KEY: ${{ secrets.VPS_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::warning::Deploy automático ainda não configurado (faltam os secrets VPS_DEPLOY_KEY e VPS_KNOWN_HOSTS). Veja docs/deploy-automatico.md."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Atualizar a VPS (backup, rebuild, saúde, rollback)
+        if: steps.key.outputs.ready == 'true'
+        run: |
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 -o ConnectTimeout=20 \
+            "root@$DEPLOY_HOST" "deploy $SHA"
+
+      - name: Conferir a loja de fora
+        if: steps.key.outputs.ready == 'true'
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS --max-time 10 "$SITE/api/health/" && curl -fsS --max-time 10 -o /dev/null "$SITE/"; then
+              echo
+              echo "Loja no ar em ${SHA:0:7}." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::A loja não respondeu em $SITE depois do deploy."
+          exit 1
