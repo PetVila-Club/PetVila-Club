@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     "apps.fiscal",
     "apps.reviews",
     "apps.support",
+    "apps.backoffice",
 ]
 
 MIDDLEWARE = [

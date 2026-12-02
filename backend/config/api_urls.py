@@ -41,5 +41,6 @@ urlpatterns = [
     path("payments/simulate/", simulate_payment, name="simulate-payment"),
     path("ops/metrics/", metrics_view, name="ops-metrics"),
     path("ops/export/", export_view, name="ops-export"),
+    path("admin/", include("apps.backoffice.urls")),
     path("", include(router.urls)),
 ]

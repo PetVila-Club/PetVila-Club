@@ -13,6 +13,11 @@ from apps.core.services import get_setting
 
 from .models import ShippingZone
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from apps.backoffice.coupons import CouponResult
+
 
 def is_member(user) -> bool:
     """Assinante = possui assinatura de kit ativa e adimplente."""
@@ -94,14 +99,23 @@ class Quote:
     eta_days: int | None
     zone: ShippingZone | None
     problems: list[str] = field(default_factory=list)
+    coupon: "CouponResult | None" = None
 
     @property
     def subtotal_cents(self) -> int:
         return sum(line.list_price_cents * line.quantity for line in self.lines)
 
     @property
-    def discount_cents(self) -> int:
+    def member_discount_cents(self) -> int:
         return sum(line.discount_cents for line in self.lines)
+
+    @property
+    def coupon_discount_cents(self) -> int:
+        return self.coupon.merchandise_discount_cents if self.coupon else 0
+
+    @property
+    def discount_cents(self) -> int:
+        return self.member_discount_cents + self.coupon_discount_cents
 
     @property
     def total_cents(self) -> int:
@@ -132,6 +146,9 @@ class Quote:
             "member_pricing": self.member_pricing,
             "subtotal_cents": self.subtotal_cents,
             "discount_cents": self.discount_cents,
+            "member_discount_cents": self.member_discount_cents,
+            "coupon_discount_cents": self.coupon_discount_cents,
+            "coupon": self.coupon.as_dict() if self.coupon else None,
             "shipping_cents": self.shipping_cents,
             "total_cents": self.total_cents,
             "eta_days": self.eta_days,
@@ -141,7 +158,8 @@ class Quote:
         }
 
 
-def build_quote(user, items: list[dict], cep: str | None, subscription_key: str | None = None) -> Quote:
+def build_quote(user, items: list[dict], cep: str | None, subscription_key: str | None = None,
+                coupon_code: str | None = None) -> Quote:
     member = is_member(user) or joined_subscription(user, subscription_key)
     problems: list[str] = []
     merged: dict[int, int] = {}
@@ -182,4 +200,12 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
             merchandise = sum(line.total_cents for line in lines)
             shipping = 0 if (zone.free_above_cents and merchandise >= zone.free_above_cents) else zone.price_cents
             eta = zone.eta_days
-    return Quote(lines=lines, member_pricing=member, shipping_cents=shipping, eta_days=eta, zone=zone, problems=problems)
+    coupon = None
+    if coupon_code:
+        from apps.backoffice.coupons import evaluate
+
+        coupon = evaluate(coupon_code, user, merchandise_cents=sum(line.total_cents for line in lines),
+                          shipping_cents=shipping, member_pricing=member)
+        shipping -= coupon.shipping_discount_cents
+    return Quote(lines=lines, member_pricing=member, shipping_cents=shipping, eta_days=eta, zone=zone, problems=problems,
+                 coupon=coupon)

@@ -24,7 +24,7 @@ STORE_TERMS_VERSION = "2026-11-01"
 
 def checkout_store(user, *, items: list[dict], address_id: int, billing_type: str, expected_total_cents: int,
                    accept_terms: bool, idempotency_key: str, ip: str = "", subscription_key: str = "",
-                   use_credit: bool = False) -> Order:
+                   use_credit: bool = False, coupon_code: str = "") -> Order:
     if not idempotency_key or len(idempotency_key) > 120:
         raise DomainError("Chave de idempotência ausente ou inválida.")
     existing = Order.objects.filter(user=user, idempotency_key=idempotency_key).first()
@@ -40,7 +40,9 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
     if address is None:
         raise DomainError("Endereço não encontrado.")
 
-    quote = build_quote(user, items, address.cep_digits, subscription_key=subscription_key)
+    quote = build_quote(user, items, address.cep_digits, subscription_key=subscription_key, coupon_code=coupon_code)
+    if quote.coupon and quote.coupon.error:
+        raise ConflictError(quote.coupon.error, code="coupon_invalid", data={"quote": quote.as_dict()})
     if quote.problems:
         raise ConflictError(" ".join(quote.problems), code="quote_problems", data={"quote": quote.as_dict()})
     if quote.total_cents != expected_total_cents:
@@ -57,6 +59,9 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
                 shipping_cents=quote.shipping_cents,
                 total_cents=quote.total_cents,
                 member_pricing=quote.member_pricing,
+                coupon=quote.coupon.coupon if quote.coupon else None,
+                coupon_code=quote.coupon.code if quote.coupon else "",
+                coupon_discount_cents=quote.coupon.total_discount_cents if quote.coupon else 0,
                 shipping_address=address.snapshot(),
                 shipping_zone=quote.zone.name if quote.zone else "",
                 eta_days=quote.eta_days,

@@ -51,6 +51,11 @@ class Order(TimeStampedModel):
     shipping_cents = models.PositiveIntegerField("frete (centavos)", default=0)
     total_cents = models.PositiveIntegerField("total (centavos)")
     credit_cents = models.PositiveIntegerField("crédito PetVila usado (centavos)", default=0)
+    coupon = models.ForeignKey("backoffice.Coupon", null=True, blank=True, on_delete=models.PROTECT, related_name="orders",
+                               verbose_name="cupom")
+    coupon_code = models.CharField("código do cupom", max_length=40, blank=True)
+    coupon_discount_cents = models.PositiveIntegerField("desconto do cupom (centavos)", default=0,
+                                                        help_text="Já incluído em descontos (ou no frete, se frete grátis).")
     currency = models.CharField(max_length=3, default="BRL")
     member_pricing = models.BooleanField("preço de assinante aplicado", default=False)
     shipping_address = models.JSONField("endereço de entrega")

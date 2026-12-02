@@ -1,0 +1,525 @@
+"""Números de gestão: faturamento, custos, margem, resultado do mês (DRE) e séries para os gráficos.
+
+Regime de caixa: receita = cobranças confirmadas no mês. Custo dos produtos = custo gravado no fechamento
+(pedidos e kits); kit ainda não montado usa o custo médio real do box ou, sem histórico, o teto de custo.
+Todos os valores em centavos.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, timedelta
+
+from django.db.models import Q, Sum
+from django.utils import timezone
+
+from apps.core.services import get_setting
+
+from .models import Campaign, CostItem, month_start
+
+DEFAULT_FEE_RATE = 0.035  # usado só sem histórico de valor líquido do Asaas
+
+
+# ---------------------------------------------------------------- datas
+
+
+def add_months(d: date, n: int) -> date:
+    y, m = divmod(d.month - 1 + n, 12)
+    return date(d.year + y, m + 1, 1)
+
+
+def month_end(d: date) -> date:
+    return add_months(month_start(d), 1) - timedelta(days=1)
+
+
+def last_months(n: int, until: date | None = None) -> list[date]:
+    last = month_start(until or timezone.localdate())
+    return [add_months(last, -i) for i in range(n - 1, -1, -1)]
+
+
+def parse_month(value: str | None) -> date:
+    if value:
+        try:
+            y, m = value.split("-")[:2]
+            return date(int(y), int(m), 1)
+        except (ValueError, TypeError):
+            pass
+    return month_start(timezone.localdate())
+
+
+# ---------------------------------------------------------------- assinaturas
+
+
+def _subscription_end(sub) -> date | None:
+    if sub.status not in ("canceled", "ended"):
+        return None
+    if sub.cancel_effective_date:
+        return sub.cancel_effective_date
+    return timezone.localdate(sub.updated_at)
+
+
+def _monthly_value(sub) -> int:
+    if sub.kind == "kit":
+        return sub.price_cents
+    return int(sub.price_cents * 30 / (sub.frequency_days or 30))
+
+
+def subscriptions_at(day: date, subs=None) -> list:
+    """Assinaturas vigentes num dia (iniciadas e não encerradas)."""
+    from apps.subscriptions.models import Subscription
+
+    if subs is None:
+        subs = list(Subscription.objects.filter(started_at__isnull=False).select_related("plan"))
+    out = []
+    for sub in subs:
+        if sub.started_at is None or timezone.localdate(sub.started_at) > day:
+            continue
+        end = _subscription_end(sub)
+        if end is not None and end <= day:
+            continue
+        if sub.status == "pending":
+            continue
+        out.append(sub)
+    return out
+
+
+# ---------------------------------------------------------------- custos e taxas
+
+
+def fee_rate() -> float:
+    """Taxa média real do provedor (1 - líquido/bruto) nos pagamentos com valor líquido conhecido."""
+    from apps.payments.models import PAID_STATUSES, Payment
+
+    agg = Payment.objects.filter(status__in=PAID_STATUSES, net_value_cents__isnull=False).aggregate(
+        g=Sum("value_cents"), n=Sum("net_value_cents"))
+    if agg["g"]:
+        return max(0.0, 1 - (agg["n"] or 0) / agg["g"])
+    return float(get_setting("payment_fee_rate", DEFAULT_FEE_RATE) or DEFAULT_FEE_RATE)
+
+
+def cost_items_for(month: date) -> list[CostItem]:
+    return [c for c in CostItem.objects.select_related("plan") if c.active_in(month)]
+
+
+def campaign_spend_for(month: date) -> int:
+    total = 0
+    for camp in Campaign.objects.filter(spent_cents__gt=0):
+        months = camp.months()
+        if month_start(month) in months:
+            total += camp.spent_cents // len(months)
+    return total
+
+
+def average_kit_cost(plan_id: int) -> int | None:
+    from apps.curation.models import KitLine
+
+    rows = (KitLine.objects.filter(kit__status="closed", status="active", kit__cycle__plan_id=plan_id)
+            .values("kit_id", "unit_cost_cents", "quantity"))
+    per_kit: dict[int, int] = defaultdict(int)
+    for r in rows:
+        per_kit[r["kit_id"]] += r["unit_cost_cents"] * r["quantity"]
+    if not per_kit:
+        return None
+    return sum(per_kit.values()) // len(per_kit)
+
+
+def _kit_cost(cycle) -> tuple[int, bool]:
+    """(custo, estimado?) do box de um ciclo pago."""
+    kit = getattr(cycle, "kit", None)
+    if kit is not None:
+        lines = [line for line in kit.lines.all() if line.status == "active"]
+        if lines:
+            closed = kit.status == "closed"
+            return sum((line.unit_cost_cents if closed and line.unit_cost_cents else line.sku.cost_cents) * line.quantity
+                       for line in lines), not closed
+    plan = cycle.plan or cycle.subscription.plan
+    if plan is None:
+        return 0, True
+    avg = average_kit_cost(plan.pk)
+    return (avg if avg is not None else (plan.max_cost_cents or 0)), True
+
+
+# ---------------------------------------------------------------- resultado do mês
+
+
+def month_result(month: date) -> dict:
+    """Resultado do mês (DRE gerencial simplificado) com quebra por box."""
+    from apps.orders.models import Order, OrderLine
+    from apps.payments.models import PAID_STATUSES, Payment, Refund
+    from apps.subscriptions.models import Cycle
+
+    first, last = month_start(month), month_end(month)
+    paid_statuses = set(PAID_STATUSES) | {"REFUNDED", "REFUND_REQUESTED", "REFUND_IN_PROGRESS", "CHARGEBACK_REQUESTED",
+                                          "CHARGEBACK_DISPUTE"}
+    payments = list(Payment.objects.filter(confirmed_at__date__gte=first, confirmed_at__date__lte=last,
+                                           status__in=paid_statuses).select_related("subscription"))
+    revenue = {"club": 0, "food": 0, "store": 0, "adjustment": 0}
+    fees = 0
+    for p in payments:
+        if p.purpose == "order":
+            revenue["store"] += p.value_cents
+        elif p.purpose == "adjustment":
+            revenue["adjustment"] += p.value_cents
+        elif p.subscription and p.subscription.kind == "food":
+            revenue["food"] += p.value_cents
+        else:
+            revenue["club"] += p.value_cents
+        if p.net_value_cents is not None:
+            fees += max(0, p.value_cents - p.net_value_cents)
+        else:
+            fees += int(p.value_cents * fee_rate())
+    # Pedido pago todo com crédito PetVila não passa pelo provedor, mas é venda do mês.
+    credit_only = Order.objects.filter(paid_at__date__gte=first, paid_at__date__lte=last, payments__isnull=True)
+    revenue["store"] += sum(o.total_cents for o in credit_only)
+    gross = sum(revenue.values())
+    refunds = Refund.objects.filter(status="done", updated_at__date__gte=first, updated_at__date__lte=last).aggregate(
+        s=Sum("value_cents"))["s"] or 0
+
+    # Custo dos produtos
+    store_orders = Order.objects.filter(paid_at__date__gte=first, paid_at__date__lte=last)
+    store_cogs = sum(line.unit_cost_cents * line.quantity for line in OrderLine.objects.filter(order__in=store_orders))
+    orders_count = store_orders.count()
+
+    cycles = list(Cycle.objects.filter(paid_at__date__gte=first, paid_at__date__lte=last)
+                  .select_related("subscription", "subscription__sku", "subscription__plan", "plan", "kit")
+                  .prefetch_related("kit__lines__sku"))
+    by_box: dict[int, dict] = {}
+    food_cogs = 0
+    club_cogs = 0
+    estimated_cogs = 0
+    for cycle in cycles:
+        sub = cycle.subscription
+        if sub.kind == "food":
+            food_cogs += (sub.sku.cost_cents if sub.sku else 0) * sub.quantity
+            continue
+        plan = cycle.plan or sub.plan
+        cost, estimated = _kit_cost(cycle)
+        club_cogs += cost
+        if estimated:
+            estimated_cogs += cost
+        row = by_box.setdefault(plan.pk if plan else 0, {
+            "plan_id": plan.pk if plan else None, "plan": plan.name if plan else "Sem box", "boxes": 0,
+            "revenue_cents": 0, "cogs_cents": 0, "estimated_cogs_cents": 0})
+        row["boxes"] += 1
+        row["revenue_cents"] += cycle.price_cents + cycle.shipping_cents
+        row["cogs_cents"] += cost
+        if estimated:
+            row["estimated_cogs_cents"] += cost
+    boxes_count = sum(r["boxes"] for r in by_box.values())
+
+    # Custos cadastrados
+    items = cost_items_for(first)
+    taxes = 0
+    variable: list[dict] = []
+    fixed: list[dict] = []
+    per_box_by_plan: dict[int | None, int] = defaultdict(int)
+    for item in items:
+        if item.kind == CostItem.Kind.PERCENT_REVENUE:
+            value = gross * item.rate_bp // 10000
+            if item.category == CostItem.Category.TAXES:
+                taxes += value
+            else:
+                variable.append({"name": item.name, "category": item.category, "value_cents": value})
+        elif item.kind == CostItem.Kind.PER_BOX:
+            if item.plan_id:
+                count = by_box.get(item.plan_id, {}).get("boxes", 0)
+            else:
+                count = boxes_count
+            value = item.amount_cents * count
+            per_box_by_plan[item.plan_id] += item.amount_cents
+            variable.append({"name": item.name, "category": item.category, "value_cents": value})
+        elif item.kind == CostItem.Kind.PER_ORDER:
+            variable.append({"name": item.name, "category": item.category, "value_cents": item.amount_cents * orders_count})
+        else:
+            fixed.append({"name": item.name, "category": item.category, "value_cents": item.amount_cents,
+                          "kind": item.kind})
+    campaigns = campaign_spend_for(first)
+    variable_total = sum(v["value_cents"] for v in variable)
+    fixed_total = sum(f["value_cents"] for f in fixed)
+    cogs = store_cogs + club_cogs + food_cogs
+    net_revenue = gross - refunds - taxes
+    gross_profit = net_revenue - cogs
+    contribution = gross_profit - fees - variable_total
+    result = contribution - fixed_total - campaigns
+
+    # Margem por box: rateia taxa e imposto proporcionalmente à receita do box
+    rate_fee = (fees / gross) if gross else fee_rate()
+    rate_tax = (taxes / gross) if gross else 0
+    boxes = []
+    for row in by_box.values():
+        rev = row["revenue_cents"]
+        per_box = per_box_by_plan.get(None, 0) + per_box_by_plan.get(row["plan_id"], 0)
+        contrib = rev - row["cogs_cents"] - int(rev * rate_fee) - int(rev * rate_tax) - per_box * row["boxes"]
+        boxes.append({**row, "fees_cents": int(rev * rate_fee), "taxes_cents": int(rev * rate_tax),
+                      "per_box_costs_cents": per_box * row["boxes"], "contribution_cents": contrib,
+                      "margin": round(contrib / rev, 4) if rev else None,
+                      "avg_ticket_cents": rev // row["boxes"] if row["boxes"] else None,
+                      "avg_cost_cents": row["cogs_cents"] // row["boxes"] if row["boxes"] else None})
+
+    def pct(v):
+        return round(v / gross, 4) if gross else None
+
+    return {
+        "month": first.isoformat()[:7],
+        "revenue": {**revenue, "total": gross},
+        "counts": {"boxes": boxes_count, "orders": orders_count, "payments": len(payments)},
+        "lines": [
+            {"key": "gross", "label": "Receita bruta", "value_cents": gross, "pct": pct(gross), "level": 0},
+            {"key": "refunds", "label": "(−) Estornos", "value_cents": -refunds, "pct": pct(-refunds), "level": 1},
+            {"key": "taxes", "label": "(−) Impostos sobre a receita", "value_cents": -taxes, "pct": pct(-taxes), "level": 1},
+            {"key": "net_revenue", "label": "Receita líquida", "value_cents": net_revenue, "pct": pct(net_revenue), "level": 0},
+            {"key": "cogs", "label": "(−) Custo dos produtos", "value_cents": -cogs, "pct": pct(-cogs), "level": 1,
+             "detail": {"club": club_cogs, "food": food_cogs, "store": store_cogs, "estimated": estimated_cogs}},
+            {"key": "gross_profit", "label": "Lucro bruto", "value_cents": gross_profit, "pct": pct(gross_profit), "level": 0},
+            {"key": "fees", "label": "(−) Taxas de pagamento", "value_cents": -fees, "pct": pct(-fees), "level": 1},
+            {"key": "variable", "label": "(−) Custos variáveis (embalagem, frete…)", "value_cents": -variable_total,
+             "pct": pct(-variable_total), "level": 1, "items": variable},
+            {"key": "contribution", "label": "Margem de contribuição", "value_cents": contribution, "pct": pct(contribution),
+             "level": 0},
+            {"key": "fixed", "label": "(−) Custos fixos", "value_cents": -fixed_total, "pct": pct(-fixed_total), "level": 1,
+             "items": fixed},
+            {"key": "campaigns", "label": "(−) Campanhas", "value_cents": -campaigns, "pct": pct(-campaigns), "level": 1},
+            {"key": "result", "label": "Resultado do mês", "value_cents": result, "pct": pct(result), "level": 0},
+        ],
+        "boxes": sorted(boxes, key=lambda b: b["plan"]),
+        "estimated_cogs_cents": estimated_cogs,
+    }
+
+
+def results_series(months: list[date]) -> list[dict]:
+    out = []
+    for m in months:
+        r = month_result(m)
+        lines = {line["key"]: line["value_cents"] for line in r["lines"]}
+        out.append({"month": r["month"], "revenue": r["revenue"], "gross_profit": lines["gross_profit"],
+                    "contribution": lines["contribution"], "result": lines["result"], "cogs": -lines["cogs"],
+                    "fixed": -lines["fixed"], "campaigns": -lines["campaigns"]})
+    return out
+
+
+# ---------------------------------------------------------------- preços e margem teórica
+
+
+def plan_economics() -> list[dict]:
+    """Por box e modalidade: preço vigente, custo de referência e margem de contribuição teórica por box."""
+    from apps.plans.models import COMMITMENT_LABELS, Plan
+
+    rate_fee = fee_rate()
+    month = month_start(timezone.localdate())
+    items = cost_items_for(month)
+    tax_bp = sum(i.rate_bp for i in items if i.kind == CostItem.Kind.PERCENT_REVENUE)
+    out = []
+    for plan in Plan.objects.filter(is_active=True).order_by("sort"):
+        offer = plan.current_offer()
+        avg = average_kit_cost(plan.pk)
+        ref_cost = avg if avg is not None else (plan.max_cost_cents or 0)
+        per_box = sum(i.amount_cents for i in items if i.kind == CostItem.Kind.PER_BOX and i.plan_id in (None, plan.pk))
+        rows = []
+        if offer:
+            for row in offer.price_table():
+                price = row["price_cents"] or 0
+                contrib = price - ref_cost - per_box - int(price * rate_fee) - price * tax_bp // 10000
+                rows.append({"commitment_months": row["commitment_months"],
+                             "label": COMMITMENT_LABELS.get(row["commitment_months"], f"{row['commitment_months']} meses"),
+                             "price_cents": price, "contribution_cents": contrib,
+                             "margin": round(contrib / price, 4) if price else None})
+        out.append({"plan_id": plan.pk, "code": plan.code, "name": plan.name, "tagline": plan.tagline,
+                    "max_cost_cents": plan.max_cost_cents, "avg_real_cost_cents": avg, "reference_cost_cents": ref_cost,
+                    "per_box_costs_cents": per_box, "fee_rate": round(rate_fee, 4), "tax_rate": tax_bp / 10000,
+                    "offer_version": offer.version if offer else None, "prices": rows})
+    return out
+
+
+# ---------------------------------------------------------------- dashboard
+
+
+def dashboard(months: int = 12) -> dict:
+    from apps.core.ops import compute_metrics
+    from apps.orders.models import Order, OrderLine
+    from apps.payments.models import PAID_STATUSES, Payment
+    from apps.plans.models import COMMITMENT_LABELS, Plan
+    from apps.subscriptions.models import Subscription
+
+    today = timezone.localdate()
+    metrics = compute_metrics()
+    all_subs = list(Subscription.objects.filter(started_at__isnull=False).select_related("plan"))
+    month_list = last_months(months, today)
+
+    series = []
+    prev_active: list = []
+    for i, m in enumerate(month_list):
+        end = min(month_end(m), today)
+        active = subscriptions_at(end, all_subs)
+        kit_active = [s for s in active if s.kind == "kit"]
+        start_active = subscriptions_at(m - timedelta(days=1), all_subs) if i == 0 else prev_active
+        start_kit = [s for s in start_active if s.kind == "kit"]
+        new = [s for s in all_subs if s.kind == "kit" and m <= timezone.localdate(s.started_at) <= end]
+        ended = [s for s in start_kit if s not in kit_active]
+        by_plan: dict[str, int] = defaultdict(int)
+        for s in kit_active:
+            by_plan[s.plan.code if s.plan else "?"] += 1
+        series.append({
+            "month": m.isoformat()[:7],
+            "active_kit": len(kit_active),
+            "active_by_plan": dict(by_plan),
+            "mrr_cents": sum(_monthly_value(s) for s in active),
+            "new_subscriptions": len(new),
+            "ended_subscriptions": len(ended),
+            "churn_rate": round(len(ended) / len(start_kit), 4) if start_kit else None,
+        })
+        prev_active = active
+
+    # Receita por mês (caixa) por origem
+    paid = Payment.objects.filter(status__in=set(PAID_STATUSES) | {"REFUNDED"}, confirmed_at__date__gte=month_list[0])
+    revenue_by_month: dict[str, dict[str, int]] = {m.isoformat()[:7]: {"club": 0, "food": 0, "store": 0} for m in month_list}
+    daily: dict[str, int] = defaultdict(int)
+    since_daily = today - timedelta(days=29)
+    for p in paid.select_related("subscription"):
+        key = timezone.localdate(p.confirmed_at).isoformat()[:7]
+        source = "store" if p.purpose == "order" else ("food" if p.subscription and p.subscription.kind == "food" else "club")
+        if key in revenue_by_month:
+            revenue_by_month[key][source] += p.value_cents
+        d = timezone.localdate(p.confirmed_at)
+        if d >= since_daily:
+            daily[d.isoformat()] += p.value_cents
+    for row in series:
+        row["revenue"] = revenue_by_month.get(row["month"], {"club": 0, "food": 0, "store": 0})
+
+    # Mix atual por box e modalidade
+    current_active = [s for s in subscriptions_at(today, all_subs) if s.kind == "kit"]
+    plans = list(Plan.objects.filter(is_active=True).order_by("sort"))
+    mix = []
+    for plan in plans:
+        subs = [s for s in current_active if s.plan_id == plan.pk]
+        by_c: dict[int, int] = defaultdict(int)
+        for s in subs:
+            by_c[s.commitment_months or 1] += 1
+        mix.append({"plan_id": plan.pk, "code": plan.code, "name": plan.name, "active": len(subs),
+                    "mrr_cents": sum(s.price_cents for s in subs),
+                    "by_commitment": [{"commitment_months": k, "label": COMMITMENT_LABELS.get(k, str(k)), "count": v}
+                                      for k, v in sorted(by_c.items())]})
+
+    # Mês atual x anterior
+    cur, prev = series[-1], (series[-2] if len(series) > 1 else None)
+    cur_rev = sum(cur["revenue"].values())
+    prev_rev = sum(prev["revenue"].values()) if prev else 0
+    # mesmo período do mês anterior (até o mesmo dia), para comparar de forma justa
+    prev_same = 0
+    if prev:
+        p_first = month_start(add_months(today, -1))
+        p_last = min(month_end(p_first), p_first + timedelta(days=today.day - 1))
+        prev_same = sum(p.value_cents for p in paid.filter(confirmed_at__date__gte=p_first, confirmed_at__date__lte=p_last))
+
+    since30 = today - timedelta(days=29)
+    top = (OrderLine.objects.filter(order__paid_at__date__gte=since30).values("sku_id", "sku_code", "product_name")
+           .annotate(qty=Sum("quantity")).order_by("-qty")[:8])
+    top_products = [{"sku_id": t["sku_id"], "sku_code": t["sku_code"], "name": t["product_name"], "quantity": t["qty"]}
+                    for t in top]
+
+    from apps.inventory.models import StockLevel
+
+    low_stock = [
+        {"sku_id": lv.sku_id, "sku_code": lv.sku.code, "name": lv.sku.display_name, "available": lv.available}
+        for lv in StockLevel.objects.select_related("sku__product").filter(sku__is_active=True).order_by("physical")[:200]
+        if lv.available <= int(get_setting("low_stock_threshold", 5) or 5)
+    ][:8]
+
+    recent_orders = [
+        {"id": o.pk, "number": o.number, "customer": o.user.full_name or o.user.email, "status": o.status,
+         "status_label": o.get_status_display(), "total_cents": o.total_cents, "created_at": o.created_at.isoformat(),
+         "coupon_code": o.coupon_code}
+        for o in Order.objects.select_related("user").order_by("-created_at")[:8]
+    ]
+
+    month_res = month_result(today)
+    lines = {line["key"]: line for line in month_res["lines"]}
+
+    return {
+        "today": today.isoformat(),
+        "kpis": {
+            "mrr_cents": metrics["mrr_cents"],
+            "active_subscriptions": len(current_active),
+            "revenue_month_cents": cur_rev,
+            "revenue_prev_month_cents": prev_rev,
+            "revenue_prev_same_period_cents": prev_same,
+            "new_subscriptions_month": cur["new_subscriptions"],
+            "ended_subscriptions_month": cur["ended_subscriptions"],
+            "churn_rate_30d": metrics["churn_rate"],
+            "delinquency_rate": metrics["delinquency_rate"],
+            "paused_subscriptions": metrics["paused_subscriptions"],
+            "average_ticket_cents": metrics["average_ticket_cents"],
+            "paid_orders_30d": metrics["paid_orders"],
+            "average_rating": metrics["average_rating"],
+            "contribution_month_cents": lines["contribution"]["value_cents"],
+            "contribution_margin_month": lines["contribution"]["pct"],
+            "result_month_cents": lines["result"]["value_cents"],
+        },
+        "queues": metrics["queues"],
+        "series": series,
+        "daily_revenue": [{"date": (since_daily + timedelta(days=i)).isoformat(),
+                           "value_cents": daily.get((since_daily + timedelta(days=i)).isoformat(), 0)} for i in range(30)],
+        "mix": mix,
+        "top_products": top_products,
+        "low_stock": low_stock,
+        "recent_orders": recent_orders,
+    }
+
+
+# ---------------------------------------------------------------- projeção
+
+
+def projection_defaults() -> dict:
+    """Premissas iniciais da calculadora, tiradas dos dados reais quando existem."""
+    from apps.subscriptions.models import Subscription
+
+    today = timezone.localdate()
+    month = month_start(today)
+    items = cost_items_for(month)
+    econ = plan_economics()
+    current = [s for s in subscriptions_at(today) if s.kind == "kit"]
+    total = len(current) or 0
+    mix_c: dict[int, int] = defaultdict(int)
+    for s in current:
+        mix_c[s.commitment_months or 1] += 1
+    commitment_mix = {str(m): (mix_c.get(m, 0) / total if total else d) for m, d in
+                      ((1, 0.4), (3, 0.3), (6, 0.2), (12, 0.1))}
+
+    # churn mensal médio dos últimos 3 meses (só kits)
+    all_subs = list(Subscription.objects.filter(started_at__isnull=False, kind="kit"))
+    rates = []
+    for m in last_months(3, today):
+        start = subscriptions_at(m - timedelta(days=1), all_subs)
+        end = subscriptions_at(min(month_end(m), today), all_subs)
+        if start:
+            rates.append(len([s for s in start if s not in end]) / len(start))
+    churn = sum(rates) / len(rates) if rates else 0.06
+
+    last3 = [month_result(m) for m in last_months(3, today)]
+    store_rev = sum(r["revenue"]["store"] for r in last3) / 3
+    store_cogs = sum(next(line for line in r["lines"] if line["key"] == "cogs")["detail"]["store"] for r in last3) / 3
+
+    return {
+        "horizon_months": 24,
+        "plans": [
+            {"code": e["code"], "name": e["name"],
+             "current_subscribers": len([s for s in current if s.plan_id == e["plan_id"]]),
+             "new_per_month": 10,
+             "prices": {str(p["commitment_months"]): p["price_cents"] for p in e["prices"]},
+             "product_cost_cents": e["reference_cost_cents"],
+             "max_cost_cents": e["max_cost_cents"]}
+            for e in econ
+        ],
+        "commitment_mix": commitment_mix,
+        "monthly_churn": round(churn, 4),
+        "growth_rate": 0.05,
+        "fee_rate": round(fee_rate(), 4),
+        "tax_rate": sum(i.rate_bp for i in items if i.kind == CostItem.Kind.PERCENT_REVENUE) / 10000,
+        "per_box_cost_cents": sum(i.amount_cents for i in items if i.kind == CostItem.Kind.PER_BOX and not i.plan_id),
+        "fixed_costs_cents": sum(i.amount_cents for i in items if i.kind == CostItem.Kind.FIXED),
+        "marketing_cents": campaign_spend_for(month),
+        "cac_cents": 0,
+        "store_revenue_cents": int(store_rev),
+        "store_margin": round(1 - store_cogs / store_rev, 4) if store_rev else 0.45,
+        "initial_cash_cents": 0,
+        "notes": "Premissas tiradas dos dados atuais quando existem; o resto é ponto de partida para editar.",
+    }
