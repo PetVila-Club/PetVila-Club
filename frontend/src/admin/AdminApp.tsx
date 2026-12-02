@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { Logo } from '../components/Brand';
-import { useAuth } from '../lib/auth';
-import { adminApi, type AdminMe, type Lookups } from './api';
+import { adminApi, adminSession, type AdminMe, type Lookups } from './api';
 import './admin.css';
 import Boards from './pages/Boards';
 import Campaigns from './pages/Campaigns';
@@ -54,10 +53,9 @@ const ROLE_LABEL: Record<string, string> = {
 };
 
 export default function AdminApp() {
-  const { user, loading, logout } = useAuth();
   const location = useLocation();
   const [me, setMe] = useState<AdminMe | null>(null);
-  const [denied, setDenied] = useState(false);
+  const [checking, setChecking] = useState(() => !!(adminSession.tokens.access || adminSession.tokens.refresh));
   const [lookups, setLookups] = useState<Lookups | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const { toast, view: toasts } = useToasts();
@@ -72,33 +70,31 @@ export default function AdminApp() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!user) return;
-    adminApi.get<AdminMe>('/me/')
-      .then((data) => {
-        setMe(data);
-        adminApi.get<Lookups>('/lookups/').then(setLookups).catch(() => undefined);
-      })
-      .catch((err) => { if (err instanceof ApiError && err.status === 403) setDenied(true); });
-  }, [user]);
+  const loadMe = useCallback(async () => {
+    try {
+      const data = await adminApi.get<AdminMe>('/me/');
+      setMe(data);
+      adminApi.get<Lookups>('/lookups/').then(setLookups).catch(() => undefined);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) adminSession.tokens.clear();
+      setMe(null);
+    } finally {
+      setChecking(false);
+    }
+  }, []);
+
+  useEffect(() => { if (checking) loadMe(); }, [checking, loadMe]);
+
+  const logout = useCallback(() => {
+    adminSession.tokens.clear();
+    setMe(null);
+    setLookups(null);
+  }, []);
 
   useEffect(() => { setMenuOpen(false); }, [location.pathname]);
 
-  if (loading) return <div className="adm adm-center"><Loading /></div>;
-  if (!user) return <Navigate to={`/entrar?next=${encodeURIComponent(location.pathname)}`} replace />;
-  if (denied) {
-    return (
-      <div className="adm adm-center">
-        <div className="adm-card adm-denied">
-          <h1>Área da equipe</h1>
-          <p>Sua conta ({user.email}) não tem papel na equipe PetVila. Peça ao gestor para liberar o acesso.</p>
-          <div className="adm-row"><Link className="adm-btn adm-btn--default" to="/">Ir para a loja</Link>
-            <button type="button" className="adm-btn adm-btn--ghost" onClick={logout}>Sair</button></div>
-        </div>
-      </div>
-    );
-  }
-  if (!me) return <div className="adm adm-center"><Loading /></div>;
+  if (checking) return <div className="adm adm-center"><Loading /></div>;
+  if (!me) return <AdminLogin onSignedIn={loadMe} />;
 
   return (
     <AdminContext.Provider value={{ me, lookups, toast }}>
@@ -160,5 +156,45 @@ export default function AdminApp() {
         {toasts}
       </div>
     </AdminContext.Provider>
+  );
+}
+
+/** Login próprio do painel: independente da conta de cliente logada na loja. */
+function AdminLogin({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const data = await adminSession.api<{ access: string; refresh: string }>('/admin/auth/login/', { body: { email, password }, auth: false });
+      adminSession.tokens.set(data.access, data.refresh);
+      await onSignedIn();
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 401 ? 'E-mail ou senha incorretos.' : err instanceof Error ? err.message : 'Não foi possível entrar.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="adm adm-center adm-login-page">
+      <form className="adm-card adm-login" onSubmit={submit}>
+        <div className="adm-login__brand"><Logo height="2rem" /><span>Gestão</span></div>
+        <h1>Entrar no painel</h1>
+        <p className="adm-note">Acesso da equipe PetVila. É separado da conta de cliente da loja.</p>
+        <label className="adm-field"><span className="adm-field__label">E-mail</span>
+          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus /></label>
+        <label className="adm-field"><span className="adm-field__label">Senha</span>
+          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+        {error && <div className="adm-callout adm-callout--danger" role="alert">{error}</div>}
+        <button type="submit" className="adm-btn adm-btn--primary" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
+        <a href="/" className="adm-link adm-login__store">Ir para a loja</a>
+      </form>
+    </div>
   );
 }
