@@ -198,6 +198,39 @@ def test_member_quote_has_no_club_offer(auth, tutor):
     assert q["club_savings_cents"] == 0
 
 
+def test_subscriber_without_member_price_yet_gets_no_club_offer(auth, tutor):
+    """Quem já assinou (aguardando 1º pagamento, inadimplente ou pausado) não vê "assine o Club"."""
+    client = auth(tutor)
+    items = [{"sku_id": sku("bolinha-vila").pk, "quantity": 1}]
+    assert quote(client, items)["club_offer"] is not None
+    sub = Subscription.objects.create(user=tutor, kind="kit", status="pending", price_cents=20990, billing_type="PIX",
+                                      shipping_address={}, dog=tutor.dogs.first())
+    for status in ("pending", "past_due", "paused"):
+        Subscription.objects.filter(pk=sub.pk).update(status=status)
+        q = quote(client, items)
+        assert q["club_offer"] is None, status
+        assert q["subscriber"] is True
+        assert q["member_pricing"] is False  # preço de membro continua exigindo assinatura ativa
+    Subscription.objects.filter(pk=sub.pk).update(status="canceled")
+    assert quote(client, items)["club_offer"] is not None
+
+
+def test_active_subscriber_order_is_charged_member_price(auth, tutor):
+    client = auth(tutor)
+    Subscription.objects.create(user=tutor, kind="kit", status="active", price_cents=20990, billing_type="PIX",
+                                shipping_address={}, dog=tutor.dogs.first())
+    s = sku("bolinha-vila")
+    items = [{"sku_id": s.pk, "quantity": 2}]
+    q = quote(client, items)
+    assert q["subscriber"] is True and q["club_offer"] is None
+    response = checkout(client, tutor, items, q["total_cents"])
+    assert response.status_code == 201, response.json()
+    order = response.json()
+    assert order["member_pricing"] is True
+    assert order["lines"][0]["unit_price_cents"] == 3590
+    assert order["discount_cents"] == 2 * (3990 - 3590)
+
+
 def test_store_order_in_same_flow_as_new_subscription_gets_member_price(auth, tutor):
     client = auth(tutor)
     s = sku("bolinha-vila")

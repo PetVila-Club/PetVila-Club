@@ -69,6 +69,8 @@ export interface Quote {
   lines: QuoteLine[]; member_pricing: boolean; subtotal_cents: number; discount_cents: number; shipping_cents: number;
   total_cents: number; eta_days: number | null; zone: string | null; problems: string[]; can_checkout: boolean;
   member_merchandise_cents: number; club_savings_cents: number; club_offer: ClubOffer | null;
+  /** Já assinou o Club (mesmo aguardando pagamento ou pausado): nunca mostrar a oferta de assinatura. */
+  subscriber?: boolean;
   credit_available_cents?: number;
   member_discount_cents?: number;
   coupon_discount_cents?: number;

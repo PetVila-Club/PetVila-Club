@@ -28,6 +28,22 @@ def is_member(user) -> bool:
     return Subscription.objects.filter(user=user, kind=Subscription.Kind.KIT, status=Subscription.Status.ACTIVE).exists()
 
 
+def has_kit_subscription(user) -> bool:
+    """Já é assinante do Club (kit em andamento), mesmo que o preço de membro ainda não valha.
+
+    Inclui assinatura aguardando o 1º pagamento, inadimplente ou pausada: essas pessoas não devem
+    receber a oferta "assine o Club", porque já assinaram. O preço de membro continua exigindo
+    assinatura ativa (ver ``is_member``).
+    """
+    if not user or not user.is_authenticated:
+        return False
+    from apps.subscriptions.models import Subscription
+
+    live = [Subscription.Status.PENDING, Subscription.Status.ACTIVE, Subscription.Status.PAST_DUE,
+            Subscription.Status.PAUSED]
+    return Subscription.objects.filter(user=user, kind=Subscription.Kind.KIT, status__in=live).exists()
+
+
 def joined_subscription(user, subscription_key: str | None) -> bool:
     """Pedido da loja feito junto com uma assinatura de kit recém-contratada (mesma contratação).
 
@@ -100,6 +116,7 @@ class Quote:
     zone: ShippingZone | None
     problems: list[str] = field(default_factory=list)
     coupon: "CouponResult | None" = None
+    subscriber: bool = False
 
     @property
     def subtotal_cents(self) -> int:
@@ -134,7 +151,8 @@ class Quote:
 
     def as_dict(self) -> dict:
         club_offer = None
-        if not self.member_pricing and self.lines:
+        # A oferta do Club é só para quem ainda não assinou.
+        if not self.member_pricing and not self.subscriber and self.lines:
             from apps.plans.services import recommend_plan_for_cart
 
             club_offer = recommend_plan_for_cart(self.lines)
@@ -144,6 +162,7 @@ class Quote:
             "club_savings_cents": self.club_savings_cents,
             "club_offer": club_offer,
             "member_pricing": self.member_pricing,
+            "subscriber": self.member_pricing or self.subscriber,
             "subtotal_cents": self.subtotal_cents,
             "discount_cents": self.discount_cents,
             "member_discount_cents": self.member_discount_cents,
@@ -208,4 +227,4 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
                           shipping_cents=shipping, member_pricing=member)
         shipping -= coupon.shipping_discount_cents
     return Quote(lines=lines, member_pricing=member, shipping_cents=shipping, eta_days=eta, zone=zone, problems=problems,
-                 coupon=coupon)
+                 coupon=coupon, subscriber=member or has_kit_subscription(user))
