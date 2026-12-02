@@ -307,3 +307,24 @@ line.adm-axis-zero { stroke: #cfc3b5; stroke-width: 1; }
   border-radius: 10px; background: var(--a-surface-2); border: 1px solid var(--a-line); }
 .adm-stock-set label { font-weight: 600; font-size: 0.9rem; margin-right: 0.25rem; }
 .adm-stock-set input { width: 90px; }
+
+/* galeria de fotos do produto */
+.adm-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 0.6rem; }
+.adm-photo { position: relative; margin: 0; aspect-ratio: 1; border-radius: 10px; overflow: hidden; border: 1px solid var(--a-line);
+  background: var(--a-surface-2); }
+.adm-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+img.adm-photo { width: 112px; object-fit: cover; }
+.adm-photo__main { position: absolute; top: 6px; left: 6px; font-size: 0.7rem; font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 999px;
+  background: var(--a-ink); color: #fff; }
+.adm-photo__actions { position: absolute; inset: auto 0 0 0; display: flex; justify-content: center; gap: 0.25rem; padding: 0.3rem;
+  background: linear-gradient(transparent, rgb(30 20 5 / 0.65)); }
+.adm-photo__actions button { width: 26px; height: 26px; border-radius: 6px; border: 0; background: rgb(255 255 255 / 0.92); color: var(--a-ink);
+  font-size: 0.8rem; cursor: pointer; line-height: 1; }
+.adm-photo__actions button:disabled { opacity: 0.35; cursor: default; }
+.adm-photo__actions button.is-danger { color: var(--a-danger); }
+.adm-photo--add { display: grid; place-content: center; justify-items: center; gap: 0.15rem; cursor: pointer; border-style: dashed;
+  border-color: var(--a-line-2); color: var(--a-ink-2); text-align: center; }
+.adm-photo--add:hover { border-color: var(--a-accent); color: var(--a-ink); }
+.adm-photo--add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.adm-photo--add span { font-size: 1.6rem; line-height: 1; }
+.adm-photo--add.is-busy { opacity: 0.5; }

@@ -44,7 +44,7 @@ export default function ProductPage() {
         {sc && <> / <Link to={`/loja?section=${sc.slug}`}>{sc.name}</Link></>}
       </nav>
       <div className="pdp__grid">
-        <div className="pdp__media"><ProductPicture product={product} large /></div>
+        <div className="pdp__media"><Gallery product={product} /></div>
         <div className="pdp__info">
           <p className="pdp__cat">{sc?.name ?? product.category.name}</p>
           <h1 className="pdp__name">{product.name}</h1>
@@ -114,6 +114,29 @@ export default function ProductPage() {
         <ProductRow title="Você também pode gostar" link={sc ? `/loja?section=${sc.parent?.slug ?? sc.slug}` : '/loja'}
           products={(related.data || []).filter((p) => p.slug !== product.slug).slice(0, 4)} />
       </div>
+    </div>
+  );
+}
+
+/** Foto principal + miniaturas (até 5). Sem fotos, a arte padrão. */
+function Gallery({ product }: { product: Product }) {
+  const images = product.images?.length ? product.images : product.picture ? [product.picture] : [];
+  const [active, setActive] = useState(0);
+  if (images.length === 0) return <ProductPicture product={product} large />;
+  const current = images[Math.min(active, images.length - 1)];
+  return (
+    <div className="pdp-gallery">
+      <img className="pic pic--lg" src={current} alt={product.name} />
+      {images.length > 1 && (
+        <div className="pdp-gallery__thumbs" role="list" aria-label="Fotos do produto">
+          {images.map((src, i) => (
+            <button key={src} type="button" role="listitem" className={`pdp-gallery__thumb ${i === active ? 'is-active' : ''}`}
+              onClick={() => setActive(i)} aria-label={`Foto ${i + 1} de ${images.length}`} aria-current={i === active}>
+              <img src={src} alt="" loading="lazy" />
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

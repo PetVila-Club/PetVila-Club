@@ -10,7 +10,8 @@ from __future__ import annotations
 from django.db import transaction
 from django.db.models.deletion import ProtectedError, RestrictedError
 
-from apps.catalog.models import SKU, Product
+from apps.catalog.models import MAX_PRODUCT_IMAGES, SKU, Product, ProductImage
+from apps.core.exceptions import DomainError
 from apps.core.services import audit
 from apps.inventory.models import Lot, StockLevel, StockMovement
 
@@ -94,3 +95,63 @@ def remove_product(product: Product, actor) -> dict:
     return {"result": "archived",
             "message": f"{product.name} tem histórico ({', '.join(history)}), então foi arquivado: saiu da loja "
                        "e do box e fica na aba Arquivados. Os pedidos antigos continuam intactos."}
+
+
+# ---------------------------------------------------------------- fotos
+
+
+def _renumber(product: Product) -> None:
+    for i, img in enumerate(product.images.order_by("position", "id")):
+        if img.position != i:
+            img.position = i
+            img.save(update_fields=["position"])
+
+
+@transaction.atomic
+def add_product_images(product: Product, files, actor) -> None:
+    from django.core.exceptions import ValidationError
+    from django.forms import ImageField as ImageFormField
+
+    current = product.images.count()
+    if current + len(files) > MAX_PRODUCT_IMAGES:
+        free = MAX_PRODUCT_IMAGES - current
+        raise DomainError(f"Cada produto aceita até {MAX_PRODUCT_IMAGES} fotos. "
+                          + (f"Dá para adicionar mais {free}." if free > 0 else "Remova uma antes de enviar outra."))
+    checker = ImageFormField()
+    for f in files:
+        try:
+            checker.clean(f)  # garante que é imagem de verdade (Pillow)
+        except ValidationError:
+            raise DomainError(f"{getattr(f, 'name', 'Arquivo')} não é uma imagem válida (use JPG, PNG ou WebP).")
+        f.seek(0)
+    for i, f in enumerate(files):
+        ProductImage.objects.create(product=product, image=f, position=current + i)
+    _renumber(product)
+    audit(actor, "product_images_added", product, changes={"count": len(files)})
+
+
+@transaction.atomic
+def remove_product_image(product: Product, image_id: int, actor) -> None:
+    img = product.images.filter(pk=image_id).first()
+    if img is None:
+        raise DomainError("Foto não encontrada.")
+    name = img.image.name
+    img.delete()
+    _renumber(product)
+    transaction.on_commit(lambda: img.image.storage.delete(name))
+    audit(actor, "product_image_removed", product, changes={"file": name})
+
+
+@transaction.atomic
+def reorder_product_images(product: Product, ids, actor) -> None:
+    imgs = {i.pk: i for i in product.images.all()}
+    try:
+        ids = [int(x) for x in ids]
+    except (TypeError, ValueError):
+        raise DomainError("Ordem inválida.")
+    if sorted(ids) != sorted(imgs):
+        raise DomainError("A nova ordem precisa conter todas as fotos do produto.")
+    for pos, pk in enumerate(ids):
+        imgs[pk].position = pos
+        imgs[pk].save(update_fields=["position"])
+    audit(actor, "product_images_reordered", product)

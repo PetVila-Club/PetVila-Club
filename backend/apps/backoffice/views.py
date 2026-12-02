@@ -189,7 +189,7 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = (Product.objects.select_related("category", "store_category__parent")
-              .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product")))
+              .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product")), "images")
               .order_by("name"))
         q = self.request.query_params.get("q")
         if q:
@@ -201,6 +201,35 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         audit(self.request.user, "product_changed", serializer.save())
+
+    def _fresh(self, pk):
+        return Response(AdminProductSerializer(self.get_queryset().get(pk=pk), context={"request": self.request}).data)
+
+    @action(detail=True, methods=["post"], url_path="images", parser_classes=[parsers.MultiPartParser, parsers.FormParser])
+    def add_images(self, request, pk=None):
+        """Envia uma ou mais fotos (campo `images` ou `image`). Até MAX_PRODUCT_IMAGES por produto."""
+        require_role(request.user, *CATALOG_EDIT)
+        product = self.get_object()
+        files = request.FILES.getlist("images") or request.FILES.getlist("image")
+        if not files:
+            raise DomainError("Escolha pelo menos uma foto.")
+        catalog.add_product_images(product, files, request.user)
+        return self._fresh(product.pk)
+
+    @action(detail=True, methods=["delete"], url_path=r"images/(?P<image_id>\d+)")
+    def remove_image(self, request, pk=None, image_id=None):
+        require_role(request.user, *CATALOG_EDIT)
+        product = self.get_object()
+        catalog.remove_product_image(product, int(image_id), request.user)
+        return self._fresh(product.pk)
+
+    @action(detail=True, methods=["post"], url_path="images/order")
+    def order_images(self, request, pk=None):
+        """Nova ordem das fotos: {"ids": [...]}; a primeira vira a principal."""
+        require_role(request.user, *CATALOG_EDIT)
+        product = self.get_object()
+        catalog.reorder_product_images(product, request.data.get("ids") or [], request.user)
+        return self._fresh(product.pk)
 
     def destroy(self, request, *args, **kwargs):
         # Sem histórico: apaga. Com histórico (LOJ-01): arquiva, para não quebrar pedidos e kits antigos.

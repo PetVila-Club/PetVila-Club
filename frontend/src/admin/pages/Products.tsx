@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useApi } from '../../lib/useApi';
-import { adminApi, uploadProductImage, type AdminProduct, type AdminSKU, type RemoveResult } from '../api';
+import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type RemoveResult } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
 
 type Filter = 'all' | 'active' | 'low' | 'blocked' | 'inactive';
@@ -154,12 +154,21 @@ function ProductDrawer({ product, onClose, onChanged }: { product: Partial<Admin
     onChanged();
   }, 'Produto salvo');
 
-  const upload = (file: File) => cur?.id && run(async () => {
-    await uploadProductImage(cur.id!, file);
-    const fresh = await adminApi.get<AdminProduct>(`/products/${cur.id}/`);
-    setD(fresh);
+  const photos = cur?.images ?? [];
+  const photoAction = (fn: () => Promise<AdminProduct>, msg: string) => run(async () => {
+    const fresh = await fn();
+    setD({ ...cur, images: fresh.images, picture: fresh.picture });
     onChanged();
-  }, 'Foto enviada');
+  }, msg);
+  const upload = (files: File[]) => cur?.id && files.length > 0 && photoAction(() => uploadProductImages(cur.id!, files),
+    files.length > 1 ? `${files.length} fotos enviadas` : 'Foto enviada');
+  const removePhoto = (imgId: number) => photoAction(() => adminApi.del<AdminProduct>(`/products/${cur!.id}/images/${imgId}/`), 'Foto removida');
+  const movePhoto = (from: number, to: number) => {
+    const ids = photos.map((p) => p.id as number);
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved);
+    return photoAction(() => adminApi.post<AdminProduct>(`/products/${cur!.id}/images/order/`, { ids }), to === 0 ? 'Foto principal definida' : 'Ordem atualizada');
+  };
 
   const updateSku = (s: AdminSKU) => { setSkus(list.map((x) => (x.id === s.id ? s : x))); onChanged(); };
 
@@ -193,10 +202,37 @@ function ProductDrawer({ product, onClose, onChanged }: { product: Partial<Admin
             <Field label="Resumo" wide><input value={cur.short_description || ''} onChange={(e) => set({ short_description: e.target.value })} disabled={!canEdit} /></Field>
             <Field label="Descrição" wide><textarea value={cur.description || ''} onChange={(e) => set({ description: e.target.value })} disabled={!canEdit} /></Field>
             <Field label="Conservação" wide><input value={cur.conservation || ''} onChange={(e) => set({ conservation: e.target.value })} disabled={!canEdit} /></Field>
-            <Field label="Foto" wide hint={cur.id ? 'JPG ou PNG. Substitui a foto atual.' : 'Salve o produto para enviar a foto.'}>
-              <div className="adm-row">
-                {cur.picture && <img src={cur.picture} alt="" className="adm-thumb" style={{ width: 64, height: 64 }} />}
-                <input type="file" accept="image/*" disabled={!cur.id || !canEdit} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+            <Field label={`Fotos (até ${MAX_PRODUCT_IMAGES})`} wide
+              hint={!cur.id ? 'Salve o produto para enviar as fotos.' : 'JPG, PNG ou WebP. A primeira é a foto principal da vitrine. Use as setas para mudar a ordem.'}>
+              <div className="adm-photos">
+                {photos.map((ph, i) => (
+                  <figure key={ph.id ?? ph.url} className="adm-photo">
+                    <img src={ph.url} alt={`Foto ${i + 1}`} />
+                    {i === 0 && <span className="adm-photo__main">Principal</span>}
+                    {canEdit && ph.id !== null && (
+                      <figcaption className="adm-photo__actions">
+                        <button type="button" disabled={busy || i === 0} onClick={() => movePhoto(i, i - 1)} aria-label="Mover para a esquerda" title="Mover para a esquerda">←</button>
+                        {i > 0 && <button type="button" disabled={busy} onClick={() => movePhoto(i, 0)} title="Tornar principal" aria-label="Tornar principal">★</button>}
+                        <button type="button" disabled={busy || i === photos.length - 1} onClick={() => movePhoto(i, i + 1)} aria-label="Mover para a direita" title="Mover para a direita">→</button>
+                        <button type="button" className="is-danger" disabled={busy} onClick={() => removePhoto(ph.id as number)} aria-label="Remover foto" title="Remover foto">✕</button>
+                      </figcaption>
+                    )}
+                  </figure>
+                ))}
+                {canEdit && cur.id && photos.length < MAX_PRODUCT_IMAGES && (
+                  <label className={`adm-photo adm-photo--add ${busy ? 'is-busy' : ''}`}>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy}
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files || []).slice(0, MAX_PRODUCT_IMAGES - photos.length);
+                        e.target.value = '';
+                        upload(files);
+                      }} />
+                    <span aria-hidden>+</span>
+                    <small>{photos.length === 0 ? 'Adicionar fotos' : `Mais ${MAX_PRODUCT_IMAGES - photos.length}`}</small>
+                  </label>
+                )}
+                {photos.length === 0 && !cur.id && <span className="adm-note">Nenhuma foto ainda.</span>}
+                {photos.length === 0 && cur.id && cur.picture && <img src={cur.picture} alt="" className="adm-photo" />}
               </div>
             </Field>
             <label className="adm-check"><input type="checkbox" checked={cur.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} disabled={!canEdit} /> Produto ativo</label>

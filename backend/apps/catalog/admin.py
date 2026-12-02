@@ -3,7 +3,7 @@ from django.contrib import admin
 from apps.core.services import audit, format_brl
 from apps.inventory.models import StockLevel
 
-from .models import SKU, Category, Product, StoreCategory, Tag
+from .models import SKU, Category, Product, ProductImage, StoreCategory, Tag
 
 
 @admin.register(Category)
@@ -49,6 +49,13 @@ class TagAdmin(admin.ModelAdmin):
     search_fields = ["name", "code"]
 
 
+class ProductImageInline(admin.TabularInline):
+    model = ProductImage
+    extra = 0
+    max_num = 5
+    fields = ["image", "position"]
+
+
 class SKUInline(admin.StackedInline):
     model = SKU
     extra = 0
@@ -66,7 +73,7 @@ class ProductAdmin(admin.ModelAdmin):
     list_editable = ["store_category"]
     search_fields = ["name", "slug", "skus__code"]
     prepopulated_fields = {"slug": ["name"]}
-    inlines = [SKUInline]
+    inlines = [ProductImageInline, SKUInline]
 
 
 @admin.register(SKU)
