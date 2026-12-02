@@ -5,6 +5,9 @@ from django.core.management.base import BaseCommand
 
 from apps.core.services import Roles, ensure_default_settings
 
+# E-mails da PetVila (Microsoft 365 no .com). A conta desses domínios é o administrador principal do painel.
+PRINCIPAL_DOMAINS = ("petvilaclub.com", "petvilaclub.com.br")
+
 # app_label -> ações permitidas por papel. "view" = só leitura.
 ROLE_MATRIX = {
     Roles.GESTOR: {"*": ["add", "change", "delete", "view"]},
@@ -50,7 +53,28 @@ class Command(BaseCommand):
                 perms = [p for p in perms if f"{p.content_type.app_label}.{p.codename}" not in EXCLUDED_FOR_NON_MANAGERS]
             group.permissions.set(perms)
             self.stdout.write(f"Papel {role}: {len(perms)} permissões")
+        self._ensure_principal()
         self.stdout.write(self.style.SUCCESS("Bootstrap concluído."))
+
+    def _ensure_principal(self):
+        """Administrador principal = conta do domínio PetVila. Se nenhuma conta do domínio é superusuário ainda,
+        promove a mais antiga do domínio que já está na equipe (gestor ou staff). Nunca rebaixa ninguém."""
+        from django.db.models import Q
+
+        from apps.accounts.models import User
+
+        domain = Q()
+        for d in PRINCIPAL_DOMAINS:
+            domain |= Q(email__iendswith=f"@{d}")
+        if User.objects.filter(domain, is_superuser=True, is_active=True).exists():
+            return
+        candidate = (User.objects.filter(domain, is_active=True).filter(Q(groups__name=Roles.GESTOR) | Q(is_staff=True))
+                     .order_by("date_joined", "pk").first())
+        if candidate:
+            candidate.is_superuser = True
+            candidate.is_staff = True
+            candidate.save(update_fields=["is_superuser", "is_staff"])
+            self.stdout.write(f"Administrador principal: {candidate.email}")
 
     @staticmethod
     def _project_apps():

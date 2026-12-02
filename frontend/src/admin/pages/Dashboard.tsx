@@ -1,6 +1,6 @@
 import { useState } from 'react';
+import { useAdminApi } from '../api';
 import { Link } from 'react-router-dom';
-import { useApi } from '../../lib/useApi';
 import type { Dashboard as DashboardData } from '../api';
 import { BarChart, boxColor, LineChart, ShareBar, SOURCE_COLOR } from '../charts';
 import { Badge, Card, ErrorBox, fmt, Kpi, Loading, PageHeader, statusTone, useAdmin } from '../ui';
@@ -10,7 +10,7 @@ const C_SHORT: Record<number, string> = { 1: 'Mensal', 3: 'Trim.', 6: 'Sem.', 12
 export default function Dashboard() {
   const { me } = useAdmin();
   const [months, setMonths] = useState(12);
-  const { data, error, loading, reload } = useApi<DashboardData>(`/admin/dashboard/?months=${months}`);
+  const { data, error, loading, reload } = useAdminApi<DashboardData>(`/admin/dashboard/?months=${months}`);
 
   if (error) return <ErrorBox error={error} retry={reload} />;
   if (!data) return <Loading />;

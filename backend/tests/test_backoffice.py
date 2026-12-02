@@ -339,3 +339,64 @@ def test_admin_session_is_separate_from_store(api, tutor, staff):
     r = api.post("/api/v1/admin/auth/login/", {"email": customer.email, "password": "senha-forte-123"}, format="json")
     assert r.status_code == 403
     assert "access" not in r.json()
+
+
+def test_team_managed_only_by_principal(auth, api, staff, admin_user):
+    from apps.accounts.models import User
+
+    # gestor comum não gerencia a equipe
+    assert auth(staff["gestor"]).get("/api/v1/admin/team/").status_code == 403
+    principal = auth(admin_user)
+    listing = principal.get("/api/v1/admin/team/").json()
+    assert any(m["email"] == staff["gestor"].email for m in listing["members"])
+    assert {r["code"] for r in listing["roles"]} == {"gestor", "financeiro", "operacao", "curador", "atendimento"}
+
+    r = principal.post("/api/v1/admin/team/", {"full_name": "Bia Operação", "email": "Bia@PetVilaClub.com",
+                                               "roles": ["operacao"]}, format="json")
+    assert r.status_code == 201, r.json()
+    body = r.json()
+    assert body["member"]["roles"] == ["operacao"] and body["temp_password"]
+    bia = User.objects.get(email="bia@petvilaclub.com")
+    assert bia.is_staff and bia.check_password(body["temp_password"])
+    # entra no painel com a senha provisória
+    login = api.post("/api/v1/admin/auth/login/", {"email": "bia@petvilaclub.com", "password": body["temp_password"]},
+                     format="json")
+    assert login.status_code == 200
+    # duplicado
+    assert principal.post("/api/v1/admin/team/", {"full_name": "x", "email": "bia@petvilaclub.com", "roles": ["gestor"]},
+                          format="json").status_code == 400
+    # muda papéis e desativa
+    r = principal.patch(f"/api/v1/admin/team/{bia.pk}/", {"roles": ["operacao", "curador"]}, format="json")
+    assert r.json()["member"]["roles"] == ["curador", "operacao"]
+    r = principal.patch(f"/api/v1/admin/team/{bia.pk}/", {"is_active": False}, format="json")
+    assert r.json()["member"]["is_active"] is False
+    assert api.post("/api/v1/admin/auth/login/", {"email": "bia@petvilaclub.com", "password": body["temp_password"]},
+                    format="json").status_code == 401
+    # nova senha provisória
+    principal.patch(f"/api/v1/admin/team/{bia.pk}/", {"is_active": True}, format="json")
+    reset = principal.post(f"/api/v1/admin/team/{bia.pk}/reset-password/").json()
+    assert User.objects.get(pk=bia.pk).check_password(reset["temp_password"])
+    # não desativa a si mesmo
+    assert principal.patch(f"/api/v1/admin/team/{admin_user.pk}/", {"is_active": False},
+                           format="json").status_code == 400
+
+
+def test_bootstrap_promotes_petvila_domain_account(db):
+    from django.contrib.auth.models import Group
+    from django.core.management import call_command
+
+    from apps.accounts.models import User
+
+    call_command("bootstrap", stdout=__import__("io").StringIO())
+    felipe = User.objects.create_user(email="felipe@petvilaclub.com", password="x" * 10, full_name="Felipe")
+    felipe.groups.add(Group.objects.get(name="gestor"))
+    User.objects.create_user(email="cliente@petvilaclub.com", password="x" * 10, full_name="Cliente")  # fora da equipe
+    call_command("bootstrap", stdout=__import__("io").StringIO())
+    felipe.refresh_from_db()
+    assert felipe.is_superuser and felipe.is_staff
+    assert not User.objects.get(email="cliente@petvilaclub.com").is_superuser
+    # idempotente: com um principal do domínio, ninguém mais é promovido
+    other = User.objects.create_user(email="outra@petvilaclub.com", password="x" * 10, full_name="Outra", is_staff=True)
+    call_command("bootstrap", stdout=__import__("io").StringIO())
+    other.refresh_from_db()
+    assert not other.is_superuser

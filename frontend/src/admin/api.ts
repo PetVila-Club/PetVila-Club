@@ -1,9 +1,15 @@
 /** Chamadas da API do painel de gestão (/api/v1/admin). */
 import { ApiError, createSession } from '../api/client';
+import { useApi } from '../lib/useApi';
 
 /** Sessão do painel: tokens e renovação próprios, sem relação com o login de cliente da loja. */
 export const adminSession = createSession('pv.admin.access', 'pv.admin.refresh', '/admin/auth/refresh/');
 const api = adminSession.api;
+
+/** useApi com a sessão do painel (nunca a da loja). */
+export function useAdminApi<T>(path: string | null) {
+  return useApi<T>(path, api);
+}
 const tokens = adminSession.tokens;
 
 export const adminApi = {
@@ -38,7 +44,7 @@ export interface AdminMe {
   email: string;
   roles: string[];
   is_superuser: boolean;
-  can: { finance: boolean; catalog_edit: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean };
+  can: { finance: boolean; catalog_edit: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean };
 }
 
 export interface Option { value: string; label: string }
@@ -232,3 +238,9 @@ export interface ProjectionInputs {
 export interface Scenario { id: number; name: string; inputs: ProjectionInputs; notes: string; created_by_name: string | null; updated_at: string }
 
 export type RemoveResult = { result: 'deleted' | 'archived'; message: string };
+
+export interface TeamMember {
+  id: number; full_name: string; email: string; is_active: boolean; is_principal: boolean;
+  last_login: string | null; date_joined: string; roles: string[];
+}
+export interface RoleInfo { code: string; label: string; description: string }

@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useApi } from '../../lib/useApi';
-import { adminApi, type CostItem } from '../api';
+import { adminApi, type CostItem, useAdminApi } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, useAction, useAdmin } from '../ui';
 
 type Draft = Partial<CostItem>;
@@ -16,7 +15,7 @@ const KIND_HELP: Record<string, string> = {
 
 export default function Costs() {
   const { lookups } = useAdmin();
-  const { data, error, reload } = useApi<CostItem[]>('/admin/costs/');
+  const { data, error, reload } = useAdminApi<CostItem[]>('/admin/costs/');
   const [draft, setDraft] = useState<Draft | null>(null);
   const { busy, run } = useAction();
 

@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { useApi } from '../../lib/useApi';
-import { adminApi, type Campaign, type Coupon } from '../api';
+import { adminApi, type Campaign, type Coupon, useAdminApi } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, statusTone, Tabs, useAction, useAdmin } from '../ui';
 
 type Tab = 'campaigns' | 'coupons';
@@ -8,8 +7,8 @@ type Tab = 'campaigns' | 'coupons';
 export default function Campaigns() {
   const { me } = useAdmin();
   const [tab, setTab] = useState<Tab>('campaigns');
-  const campaigns = useApi<Campaign[]>('/admin/campaigns/');
-  const coupons = useApi<Coupon[]>('/admin/coupons/');
+  const campaigns = useAdminApi<Campaign[]>('/admin/campaigns/');
+  const coupons = useAdminApi<Coupon[]>('/admin/coupons/');
   const [camp, setCamp] = useState<Partial<Campaign> | null>(null);
   const [coupon, setCoupon] = useState<Partial<Coupon> | null>(null);
   const canEdit = me.can.marketing_edit;

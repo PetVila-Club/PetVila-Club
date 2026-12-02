@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useApi } from '../../lib/useApi';
+import { useAdminApi } from '../api';
 import type { SubscriptionRow } from '../api';
 import { Badge, Card, EmptyState, ErrorBox, fmt, Kpi, Loading, PageHeader, statusTone, useAdmin } from '../ui';
 
@@ -15,7 +15,7 @@ export default function Subscriptions() {
   if (status) params.set('status', status);
   if (plan) params.set('plan', plan);
   if (kind) params.set('kind', kind);
-  const { data, error, loading, reload } = useApi<SubscriptionRow[]>(`/admin/subscriptions/?${params}`);
+  const { data, error, loading, reload } = useAdminApi<SubscriptionRow[]>(`/admin/subscriptions/?${params}`);
 
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase();

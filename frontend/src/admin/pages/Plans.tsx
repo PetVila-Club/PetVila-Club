@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { useApi } from '../../lib/useApi';
-import { adminApi, type AdminPlan, type OfferRow } from '../api';
+import { adminApi, type AdminPlan, type OfferRow, useAdminApi } from '../api';
 import { boxColor } from '../charts';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Loading, MarginBar, MoneyInput, PageHeader, statusTone, useAction, useAdmin } from '../ui';
 
@@ -9,7 +8,7 @@ const LABEL: Record<number, string> = { 1: 'Mensal', 3: 'Trimestral', 6: 'Semest
 
 export default function Plans() {
   const { me } = useAdmin();
-  const { data, error, reload } = useApi<AdminPlan[]>('/admin/plans/');
+  const { data, error, reload } = useAdminApi<AdminPlan[]>('/admin/plans/');
   const [editPlan, setEditPlan] = useState<AdminPlan | null>(null);
   const [priceFor, setPriceFor] = useState<AdminPlan | null>(null);
   const { busy, run } = useAction();
