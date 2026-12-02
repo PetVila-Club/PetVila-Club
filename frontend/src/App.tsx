@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { RequireAuth } from './components/common';
@@ -22,6 +23,8 @@ import Overview from './pages/vila/Overview';
 import Subscriptions from './pages/vila/Subscriptions';
 import VilaLayout from './pages/vila/VilaLayout';
 
+const AdminApp = lazy(() => import('./admin/AdminApp'));
+
 const guard = (el: React.ReactNode) => <RequireAuth>{el}</RequireAuth>;
 
 export default function App() {
@@ -30,6 +33,7 @@ export default function App() {
       <CartProvider>
         <BrowserRouter>
           <Routes>
+            <Route path="admin/*" element={<Suspense fallback={null}><AdminApp /></Suspense>} />
             <Route element={<Layout />}>
               <Route index element={<Home />} />
               <Route path="planos" element={<Plans />} />

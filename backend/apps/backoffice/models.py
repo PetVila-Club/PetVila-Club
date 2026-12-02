@@ -1,0 +1,204 @@
+"""Cadastros do painel de gestão: custos da operação, campanhas, cupons e cenários de projeção."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+
+from apps.core.models import TimeStampedModel
+
+
+def month_start(d: date) -> date:
+    return d.replace(day=1)
+
+
+class CostItem(TimeStampedModel):
+    """Custo da operação que não nasce de um pedido: aluguel, equipe, embalagem por box, frete médio, imposto etc.
+
+    O tipo define como entra no resultado do mês:
+    - fixed: valor mensal enquanto estiver vigente;
+    - one_off: valor único no mês de início;
+    - per_box: valor por box (ciclo de kit) pago no mês;
+    - per_order: valor por pedido da loja pago no mês;
+    - percent_revenue: percentual da receita bruta do mês (ex.: imposto do Simples).
+    """
+
+    class Category(models.TextChoices):
+        TEAM = "team", "Equipe e pró-labore"
+        RENT = "rent", "Aluguel e estrutura"
+        TECH = "tech", "Tecnologia e sistemas"
+        MARKETING = "marketing", "Marketing"
+        PACKAGING = "packaging", "Embalagem"
+        LOGISTICS = "logistics", "Frete e logística"
+        TAXES = "taxes", "Impostos"
+        FEES = "fees", "Taxas e tarifas"
+        SERVICES = "services", "Serviços (contador, jurídico)"
+        OTHER = "other", "Outros"
+
+    class Kind(models.TextChoices):
+        FIXED = "fixed", "Fixo mensal"
+        ONE_OFF = "one_off", "Pontual (uma vez)"
+        PER_BOX = "per_box", "Por box enviado"
+        PER_ORDER = "per_order", "Por pedido da loja"
+        PERCENT_REVENUE = "percent_revenue", "% da receita bruta"
+
+    name = models.CharField("nome", max_length=120)
+    category = models.CharField("categoria", max_length=20, choices=Category.choices, default=Category.OTHER)
+    kind = models.CharField("tipo", max_length=20, choices=Kind.choices, default=Kind.FIXED)
+    amount_cents = models.PositiveIntegerField("valor (centavos)", default=0, help_text="Para % da receita, deixe 0.")
+    rate_bp = models.PositiveIntegerField("percentual (centésimos de %)", default=0,
+                                          help_text="Só para % da receita. 600 = 6,00%.")
+    plan = models.ForeignKey("plans.Plan", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                             verbose_name="só para o box", help_text="Só para custo por box. Vazio = todos os boxes.")
+    starts_on = models.DateField("vigente a partir de")
+    ends_on = models.DateField("vigente até", null=True, blank=True)
+    notes = models.TextField("observações", blank=True)
+    is_active = models.BooleanField("ativo", default=True)
+
+    class Meta:
+        verbose_name = "custo da operação"
+        verbose_name_plural = "custos da operação"
+        ordering = ["category", "name"]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        if self.ends_on and self.ends_on < self.starts_on:
+            raise ValidationError("A data final não pode ser antes do início.")
+        if self.kind == self.Kind.PERCENT_REVENUE and not self.rate_bp:
+            raise ValidationError("Informe o percentual da receita.")
+
+    def active_in(self, month: date) -> bool:
+        """Vigente em algum dia do mês."""
+        if not self.is_active:
+            return False
+        first = month_start(month)
+        if self.kind == self.Kind.ONE_OFF:
+            return month_start(self.starts_on) == first
+        if month_start(self.starts_on) > first:
+            return False
+        return not (self.ends_on and self.ends_on < first)
+
+
+class Campaign(TimeStampedModel):
+    class Channel(models.TextChoices):
+        INSTAGRAM = "instagram", "Instagram"
+        TIKTOK = "tiktok", "TikTok"
+        META_ADS = "meta_ads", "Meta Ads"
+        GOOGLE = "google", "Google"
+        INFLUENCER = "influencer", "Influenciador"
+        WHATSAPP = "whatsapp", "WhatsApp"
+        EMAIL = "email", "E-mail"
+        EVENT = "event", "Evento / ação local"
+        OTHER = "other", "Outro"
+
+    class Status(models.TextChoices):
+        PLANNED = "planned", "Planejada"
+        ACTIVE = "active", "No ar"
+        PAUSED = "paused", "Pausada"
+        FINISHED = "finished", "Encerrada"
+
+    name = models.CharField("nome", max_length=120)
+    channel = models.CharField("canal", max_length=20, choices=Channel.choices, default=Channel.INSTAGRAM)
+    status = models.CharField("situação", max_length=20, choices=Status.choices, default=Status.PLANNED)
+    objective = models.CharField("objetivo", max_length=200, blank=True)
+    starts_on = models.DateField("início")
+    ends_on = models.DateField("fim", null=True, blank=True)
+    budget_cents = models.PositiveIntegerField("orçamento (centavos)", default=0)
+    spent_cents = models.PositiveIntegerField("investido até agora (centavos)", default=0)
+    target_subscriptions = models.PositiveIntegerField("meta de novas assinaturas", default=0)
+    utm_campaign = models.SlugField("utm_campaign", max_length=80, blank=True)
+    notes = models.TextField("observações", blank=True)
+
+    class Meta:
+        verbose_name = "campanha"
+        verbose_name_plural = "campanhas"
+        ordering = ["-starts_on", "name"]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        if self.ends_on and self.ends_on < self.starts_on:
+            raise ValidationError("O fim da campanha não pode ser antes do início.")
+
+    def months(self) -> list[date]:
+        """Meses cobertos pela campanha (para ratear o investimento no resultado)."""
+        start = month_start(self.starts_on)
+        end = month_start(self.ends_on or self.starts_on)
+        out, cur = [], start
+        while cur <= end and len(out) < 36:
+            out.append(cur)
+            cur = date(cur.year + (cur.month == 12), cur.month % 12 + 1, 1)
+        return out
+
+
+class Coupon(TimeStampedModel):
+    """Cupom de desconto da loja avulsa. O desconto é calculado no servidor (nunca confiamos no navegador)."""
+
+    class Kind(models.TextChoices):
+        PERCENT = "percent", "% sobre os produtos"
+        FIXED = "fixed", "Valor fixo"
+        FREE_SHIPPING = "free_shipping", "Frete grátis"
+
+    code = models.CharField("código", max_length=40, unique=True, help_text="Ex.: VILA10. Guardado em maiúsculas.")
+    campaign = models.ForeignKey(Campaign, null=True, blank=True, on_delete=models.SET_NULL, related_name="coupons",
+                                 verbose_name="campanha")
+    description = models.CharField("descrição interna", max_length=200, blank=True)
+    kind = models.CharField("tipo", max_length=20, choices=Kind.choices, default=Kind.PERCENT)
+    percent_bp = models.PositiveIntegerField("percentual (centésimos de %)", default=0, help_text="1000 = 10%.")
+    amount_cents = models.PositiveIntegerField("valor fixo (centavos)", default=0)
+    min_order_cents = models.PositiveIntegerField("pedido mínimo em produtos (centavos)", default=0)
+    max_discount_cents = models.PositiveIntegerField("desconto máximo (centavos)", null=True, blank=True)
+    valid_from = models.DateTimeField("válido a partir de", null=True, blank=True)
+    valid_until = models.DateTimeField("válido até", null=True, blank=True)
+    max_uses = models.PositiveIntegerField("limite total de usos", null=True, blank=True)
+    max_uses_per_customer = models.PositiveIntegerField("limite por cliente", default=1)
+    first_order_only = models.BooleanField("só na primeira compra", default=False)
+    combine_with_member_price = models.BooleanField(
+        "vale junto com o preço de membro", default=False,
+        help_text="Desligado: membros do Club já pagam preço de membro e o cupom não se aplica a eles. "
+                  "Ligado: o cupom desconta em cima do preço de membro.",
+    )
+    is_active = models.BooleanField("ativo", default=True)
+
+    class Meta:
+        verbose_name = "cupom"
+        verbose_name_plural = "cupons"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.code
+
+    def save(self, *args, **kwargs):
+        self.code = (self.code or "").strip().upper()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        if self.kind == self.Kind.PERCENT and not (0 < self.percent_bp <= 10000):
+            raise ValidationError("Informe um percentual entre 0,01% e 100%.")
+        if self.kind == self.Kind.FIXED and not self.amount_cents:
+            raise ValidationError("Informe o valor do desconto.")
+        if self.valid_from and self.valid_until and self.valid_until <= self.valid_from:
+            raise ValidationError("A validade final precisa ser depois do início.")
+
+
+class ProjectionScenario(TimeStampedModel):
+    """Cenário salvo da calculadora de projeção (as contas são feitas na tela; aqui só guardamos as premissas)."""
+
+    name = models.CharField("nome", max_length=120)
+    inputs = models.JSONField("premissas", default=dict)
+    notes = models.TextField("observações", blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        verbose_name = "cenário de projeção"
+        verbose_name_plural = "cenários de projeção"
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return self.name

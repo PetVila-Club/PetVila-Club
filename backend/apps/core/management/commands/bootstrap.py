@@ -26,6 +26,7 @@ ROLE_MATRIX = {
     Roles.FINANCEIRO: {
         "payments": ["change", "view"], "fiscal": ["change", "view"], "orders": ["view", "change"],
         "subscriptions": ["view"], "plans": ["view"], "core": ["view", "change"], "logistics": ["view"],
+        "backoffice": ["add", "change", "view"],
     },
 }
 EXCLUDED_FOR_NON_MANAGERS = {"accounts.change_user", "accounts.delete_user", "accounts.add_user", "auth.change_group",
@@ -54,4 +55,4 @@ class Command(BaseCommand):
     @staticmethod
     def _project_apps():
         return ["core", "accounts", "catalog", "pets", "inventory", "plans", "subscriptions", "curation", "orders",
-                "payments", "logistics", "fiscal", "reviews", "support"]
+                "payments", "logistics", "fiscal", "reviews", "support", "backoffice"]

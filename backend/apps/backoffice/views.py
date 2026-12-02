@@ -1,0 +1,531 @@
+"""API do painel de gestão (/admin no site). Tudo exige papel da equipe; as regras de negócio ficam nos serviços."""
+
+from __future__ import annotations
+
+from django.db import transaction
+from django.db.models import Prefetch, Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import mixins, parsers, viewsets
+from rest_framework.decorators import action, api_view
+from rest_framework.response import Response
+
+from apps.catalog.models import SKU, Category, Product, StoreCategory
+from apps.core.exceptions import DomainError
+from apps.core.services import Roles, audit, has_role, require_role
+from apps.inventory.models import StockLevel
+
+from . import finance
+from .models import Campaign, CostItem, Coupon, ProjectionScenario
+from .serializers import (AdminProductSerializer, AdminSKUSerializer, CampaignSerializer, CostItemSerializer,
+                          CouponSerializer, ScenarioSerializer)
+
+ALL_STAFF = Roles.ALL
+FINANCE = (Roles.GESTOR, Roles.FINANCEIRO)
+CATALOG_EDIT = (Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR)
+OPS = (Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR, Roles.ATENDIMENTO)
+MARKETING_VIEW = (Roles.GESTOR, Roles.FINANCEIRO, Roles.ATENDIMENTO)
+
+
+def staff_roles(user) -> list[str]:
+    if user.is_superuser:
+        return list(Roles.ALL)
+    return sorted(set(user.groups.filter(name__in=Roles.ALL).values_list("name", flat=True)))
+
+
+class RoleViewSetMixin:
+    """read_roles para GET; write_roles para o resto."""
+
+    read_roles: tuple = ALL_STAFF
+    write_roles: tuple = (Roles.GESTOR,)
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        roles = self.read_roles if request.method in ("GET", "HEAD", "OPTIONS") else self.write_roles
+        require_role(request.user, *roles)
+
+
+# ---------------------------------------------------------------- sessão e números
+
+
+@api_view(["GET"])
+def me(request):
+    roles = staff_roles(request.user)
+    if not roles:
+        require_role(request.user, *Roles.ALL)
+    return Response({"id": request.user.pk, "name": request.user.full_name or request.user.email,
+                     "email": request.user.email, "roles": roles, "is_superuser": request.user.is_superuser,
+                     "can": {
+                         "finance": has_role(request.user, *FINANCE),
+                         "catalog_edit": has_role(request.user, *CATALOG_EDIT),
+                         "plans_edit": has_role(request.user, Roles.GESTOR),
+                         "marketing_edit": has_role(request.user, Roles.GESTOR),
+                         "marketing_view": has_role(request.user, *MARKETING_VIEW),
+                         "operations": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR),
+                     }})
+
+
+@api_view(["GET"])
+def dashboard(request):
+    require_role(request.user, *ALL_STAFF)
+    months = max(3, min(24, int(request.query_params.get("months") or 12)))
+    data = finance.dashboard(months)
+    if not has_role(request.user, *FINANCE):
+        # Margem e resultado só para gestor e financeiro.
+        for key in ("contribution_month_cents", "contribution_margin_month", "result_month_cents"):
+            data["kpis"][key] = None
+    return Response(data)
+
+
+@api_view(["GET"])
+def finance_result(request):
+    require_role(request.user, *FINANCE)
+    return Response(finance.month_result(finance.parse_month(request.query_params.get("month"))))
+
+
+@api_view(["GET"])
+def finance_series(request):
+    require_role(request.user, *FINANCE)
+    months = max(3, min(24, int(request.query_params.get("months") or 12)))
+    return Response(finance.results_series(finance.last_months(months)))
+
+
+@api_view(["GET"])
+def plan_economics(request):
+    require_role(request.user, Roles.GESTOR, Roles.FINANCEIRO, Roles.CURADOR)
+    return Response(finance.plan_economics())
+
+
+@api_view(["GET"])
+def projection_defaults(request):
+    require_role(request.user, *FINANCE)
+    return Response(finance.projection_defaults())
+
+
+@api_view(["GET"])
+def lookups(request):
+    require_role(request.user, *ALL_STAFF)
+    from apps.plans.models import Plan
+
+    return Response({
+        "kit_categories": [{"id": c.pk, "name": c.name} for c in Category.objects.order_by("sort", "name")],
+        "store_categories": [{"id": c.pk, "name": str(c), "parent": c.parent_id}
+                             for c in StoreCategory.objects.select_related("parent").filter(is_active=True)
+                             .order_by("parent__sort", "sort")],
+        "plans": [{"id": p.pk, "code": p.code, "name": p.name} for p in Plan.objects.order_by("sort")],
+        "cost_categories": [{"value": v, "label": label} for v, label in CostItem.Category.choices],
+        "cost_kinds": [{"value": v, "label": label} for v, label in CostItem.Kind.choices],
+        "campaign_channels": [{"value": v, "label": label} for v, label in Campaign.Channel.choices],
+        "campaign_statuses": [{"value": v, "label": label} for v, label in Campaign.Status.choices],
+        "coupon_kinds": [{"value": v, "label": label} for v, label in Coupon.Kind.choices],
+    })
+
+
+# ---------------------------------------------------------------- cadastros simples
+
+
+class CostItemViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
+    serializer_class = CostItemSerializer
+    read_roles = FINANCE
+    write_roles = FINANCE
+    queryset = CostItem.objects.select_related("plan")
+
+    def perform_create(self, serializer):
+        audit(self.request.user, "cost_item_created", serializer.save())
+
+    def perform_update(self, serializer):
+        audit(self.request.user, "cost_item_changed", serializer.save(), changes=self.request.data)
+
+
+class CampaignViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
+    serializer_class = CampaignSerializer
+    read_roles = MARKETING_VIEW
+    write_roles = (Roles.GESTOR,)
+    queryset = Campaign.objects.prefetch_related("coupons")
+
+    def perform_destroy(self, instance):
+        if instance.coupons.filter(orders__isnull=False).exists():
+            raise DomainError("Campanha com cupom já usado em pedido não pode ser excluída. Encerre a campanha.")
+        instance.coupons.update(campaign=None)
+        instance.delete()
+
+
+class CouponViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
+    serializer_class = CouponSerializer
+    read_roles = MARKETING_VIEW
+    write_roles = (Roles.GESTOR,)
+    queryset = Coupon.objects.select_related("campaign")
+
+    def perform_create(self, serializer):
+        audit(self.request.user, "coupon_created", serializer.save())
+
+    def perform_update(self, serializer):
+        audit(self.request.user, "coupon_changed", serializer.save(), changes=self.request.data)
+
+    def perform_destroy(self, instance):
+        if instance.orders.exists():
+            raise DomainError("Cupom já usado em pedido não pode ser excluído. Desative-o.")
+        instance.delete()
+
+
+class ScenarioViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
+    serializer_class = ScenarioSerializer
+    read_roles = FINANCE
+    write_roles = FINANCE
+    queryset = ProjectionScenario.objects.select_related("created_by")
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+# ---------------------------------------------------------------- catálogo
+
+
+class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
+    serializer_class = AdminProductSerializer
+    read_roles = ALL_STAFF
+    write_roles = CATALOG_EDIT
+    parser_classes = [parsers.JSONParser, parsers.MultiPartParser, parsers.FormParser]
+
+    def get_queryset(self):
+        qs = (Product.objects.select_related("category", "store_category__parent")
+              .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product")))
+              .order_by("name"))
+        q = self.request.query_params.get("q")
+        if q:
+            qs = qs.filter(Q(name__icontains=q) | Q(skus__code__icontains=q)).distinct()
+        return qs
+
+    def perform_create(self, serializer):
+        audit(self.request.user, "product_created", serializer.save())
+
+    def perform_update(self, serializer):
+        audit(self.request.user, "product_changed", serializer.save())
+
+    def perform_destroy(self, instance):
+        # Produto com histórico nunca é apagado (LOJ-01): só desativa.
+        instance.is_active = False
+        instance.save(update_fields=["is_active", "updated_at"])
+        audit(self.request.user, "product_deactivated", instance)
+
+
+class SKUAdminViewSet(RoleViewSetMixin, mixins.CreateModelMixin, mixins.UpdateModelMixin, mixins.RetrieveModelMixin,
+                      viewsets.GenericViewSet):
+    serializer_class = AdminSKUSerializer
+    read_roles = ALL_STAFF
+    write_roles = CATALOG_EDIT
+    queryset = SKU.objects.select_related("stock", "product")
+
+    def perform_create(self, serializer):
+        if not serializer.validated_data.get("product"):
+            raise DomainError("Informe o produto do SKU.")
+        sku = serializer.save()
+        StockLevel.objects.get_or_create(sku=sku)
+        audit(self.request.user, "sku_created", sku)
+
+    def perform_update(self, serializer):
+        before = {k: getattr(serializer.instance, k) for k in ("price_cents", "member_price_cents", "cost_cents")}
+        sku = serializer.save()
+        diff = {k: [v, getattr(sku, k)] for k, v in before.items() if getattr(sku, k) != v}
+        if diff:
+            audit(self.request.user, "sku_price_changed", sku, changes=diff)
+
+    @action(detail=True, methods=["post"])
+    def stock(self, request, pk=None):
+        """Entrada (quantity > 0, kind=entry) ou ajuste (+/−, kind=adjust) com motivo."""
+        require_role(request.user, Roles.GESTOR, Roles.OPERACAO)
+        from apps.inventory import services as stock
+
+        sku = self.get_object()
+        StockLevel.objects.get_or_create(sku=sku)
+        try:
+            qty = int(request.data.get("quantity"))
+        except (TypeError, ValueError):
+            raise DomainError("Quantidade inválida.")
+        reason = (request.data.get("reason") or "").strip()
+        if request.data.get("kind") == "entry":
+            stock.receive(sku, qty, actor=request.user, lot_code=request.data.get("lot_code") or "",
+                          reason=reason or "Entrada de mercadoria (painel)")
+        else:
+            stock.adjust(sku, qty, actor=request.user, reason=reason)
+        sku = SKU.objects.select_related("stock", "product").get(pk=sku.pk)
+        return Response(AdminSKUSerializer(sku).data)
+
+
+# ---------------------------------------------------------------- planos e ofertas
+
+
+def _plan_payload(plan, econ_by_plan: dict) -> dict:
+    from apps.plans.models import COMMITMENT_LABELS
+
+    offers = []
+    for o in plan.offers.prefetch_related("prices").order_by("-version")[:6]:
+        offers.append({"id": o.pk, "version": o.version, "status": o.status, "status_label": o.get_status_display(),
+                       "price_cents": o.price_cents, "shipping_cents": o.shipping_cents,
+                       "prices": [{"commitment_months": p["commitment_months"],
+                                   "label": COMMITMENT_LABELS.get(p["commitment_months"], ""),
+                                   "price_cents": p["price_cents"]} for p in o.price_table()],
+                       "benefits": o.benefits, "valid_from": o.valid_from, "valid_until": o.valid_until,
+                       "approval_note": o.approval_note, "internal_notes": o.internal_notes})
+    comps = []
+    for c in plan.compositions.order_by("-version")[:4]:
+        comps.append({"id": c.pk, "version": c.version, "status": c.status, "status_label": c.get_status_display(),
+                      "valid_from": c.valid_from, "notes": c.notes,
+                      "lines": [{"label": line.display_name, "quantity": line.quantity} for line in c.ordered_lines()]})
+    current = plan.current_offer()
+    return {"id": plan.pk, "code": plan.code, "name": plan.name, "tagline": plan.tagline, "purpose": plan.purpose,
+            "description": plan.description, "max_cost_cents": plan.max_cost_cents, "highlight": plan.highlight,
+            "is_active": plan.is_active, "base_item_count": plan.base_item_count,
+            "current_offer_id": current.pk if current else None,
+            "active_subscriptions": plan.subscriptions.filter(status="active").count(),
+            "economics": econ_by_plan.get(plan.pk), "offers": offers, "compositions": comps}
+
+
+class PlanAdminViewSet(viewsets.ViewSet):
+    def list(self, request):
+        require_role(request.user, *ALL_STAFF)
+        from apps.plans.models import Plan
+
+        econ = {e["plan_id"]: e for e in finance.plan_economics()} if has_role(request.user, *FINANCE, Roles.CURADOR) else {}
+        return Response([_plan_payload(p, econ) for p in Plan.objects.order_by("sort")])
+
+    def partial_update(self, request, pk=None):
+        require_role(request.user, Roles.GESTOR)
+        from apps.plans.models import Plan
+
+        plan = get_object_or_404(Plan, pk=pk)
+        editable = ["name", "tagline", "purpose", "description", "max_cost_cents", "highlight", "is_active", "base_item_count"]
+        changes = {}
+        for field in editable:
+            if field in request.data:
+                value = request.data[field]
+                if field in ("max_cost_cents", "base_item_count"):
+                    value = int(value) if value not in (None, "") else None
+                changes[field] = [getattr(plan, field), value]
+                setattr(plan, field, value)
+        plan.save()
+        audit(request.user, "plan_changed", plan, changes={k: [str(a), str(b)] for k, (a, b) in changes.items()})
+        econ = {e["plan_id"]: e for e in finance.plan_economics()}
+        return Response(_plan_payload(plan, econ))
+
+    @action(detail=True, methods=["post"])
+    def offers(self, request, pk=None):
+        """Cria nova versão de oferta (rascunho) com a tabela de preços por modalidade."""
+        require_role(request.user, Roles.GESTOR)
+        from apps.plans.models import OfferPrice, OfferVersion, Plan
+        from apps.plans.services import next_offer_version
+
+        plan = get_object_or_404(Plan, pk=pk)
+        prices = request.data.get("prices") or {}
+        try:
+            prices = {int(k): int(v) for k, v in prices.items() if v not in (None, "")}
+        except (TypeError, ValueError):
+            raise DomainError("Preços inválidos.")
+        if not prices:
+            raise DomainError("Informe ao menos o preço do Mensal.")
+        base = plan.current_offer()
+        with transaction.atomic():
+            offer = OfferVersion.objects.create(
+                plan=plan, version=next_offer_version(plan), price_cents=prices.get(1) or min(prices.values()),
+                commitment_options=sorted(prices), shipping_cents=int(request.data.get("shipping_cents") or 0),
+                benefits=request.data.get("benefits", base.benefits if base else ""),
+                terms=base.terms if base else "", internal_notes=request.data.get("internal_notes", ""),
+            )
+            for months, cents in prices.items():
+                OfferPrice.objects.create(offer=offer, commitment_months=months, price_cents=cents)
+        audit(request.user, "offer_created", offer, changes={"prices": prices})
+        return Response({"id": offer.pk, "version": offer.version}, status=201)
+
+
+@api_view(["POST"])
+def offer_action(request, pk: int, verb: str):
+    from apps.plans import services
+    from apps.plans.models import OfferVersion
+
+    offer = get_object_or_404(OfferVersion, pk=pk)
+    note = (request.data.get("note") or "").strip()
+    if verb == "approve":
+        services.approve_offer(offer, request.user, note)
+    elif verb == "publish":
+        services.publish_offer(offer, request.user, None)
+    elif verb == "archive":
+        services.archive_offer(offer, request.user, note or "Arquivada pelo painel")
+    else:
+        raise DomainError("Ação desconhecida.")
+    return Response({"ok": True})
+
+
+@api_view(["POST"])
+def composition_action(request, pk: int, verb: str):
+    from apps.plans import services
+    from apps.plans.models import CompositionVersion
+
+    comp = get_object_or_404(CompositionVersion, pk=pk)
+    actions = {"submit": services.submit_composition, "approve": services.approve_composition,
+               "publish": services.publish_composition, "clone": services.clone_composition}
+    if verb not in actions:
+        raise DomainError("Ação desconhecida.")
+    result = actions[verb](comp, request.user)
+    return Response({"ok": True, "id": result.pk})
+
+
+# ---------------------------------------------------------------- boards
+
+
+def _customer(user) -> str:
+    return user.full_name or user.email
+
+
+@api_view(["GET"])
+def board_orders(request):
+    require_role(request.user, *OPS)
+    from apps.orders.models import Order
+
+    since = timezone.now() - timezone.timedelta(days=int(request.query_params.get("days") or 45))
+    qs = (Order.objects.filter(created_at__gte=since).select_related("user").prefetch_related("lines", "shipments")
+          .order_by("-created_at")[:400])
+    return Response([
+        {"id": o.pk, "number": o.number, "status": o.status, "status_label": o.get_status_display(),
+         "customer": _customer(o.user), "total_cents": o.total_cents, "items": sum(line.quantity for line in o.lines.all()),
+         "coupon_code": o.coupon_code, "member_pricing": o.member_pricing, "created_at": o.created_at,
+         "paid_at": o.paid_at, "billing_type": o.billing_type,
+         "shipment": next(({"id": s.pk, "number": s.number, "status": s.status, "tracking_code": s.tracking_code}
+                           for s in o.shipments.all()), None)}
+        for o in qs
+    ])
+
+
+@api_view(["POST"])
+def order_cancel(request, pk: int):
+    require_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO)
+    from apps.orders.services import cancel_unpaid_order
+
+    if not cancel_unpaid_order(pk, reason=(request.data.get("reason") or "Cancelado pelo painel"), actor=request.user):
+        raise DomainError("Só pedidos aguardando pagamento podem ser cancelados aqui. Pedido pago exige estorno.")
+    return Response({"ok": True})
+
+
+@api_view(["GET"])
+def board_curation(request):
+    require_role(request.user, *OPS)
+    from apps.curation.models import CycleKit
+    from apps.curation.services import kit_cost_cents, kit_plan
+
+    since = timezone.now() - timezone.timedelta(days=60)
+    qs = (CycleKit.objects.filter(Q(created_at__gte=since) | ~Q(status="closed"))
+          .select_related("dog", "cycle__subscription__user", "cycle__plan", "composition__plan")
+          .prefetch_related("lines__sku__product").order_by("-created_at")[:300])
+    out = []
+    for k in qs:
+        plan = kit_plan(k)
+        lines = [line for line in k.lines.all() if line.status == "active"]
+        out.append({"id": k.pk, "code": k.cycle.code, "status": k.status, "status_label": k.get_status_display(),
+                    "dog": k.dog.name, "customer": _customer(k.cycle.subscription.user), "plan": plan.name if plan else "",
+                    "plan_code": plan.code if plan else "", "cost_cents": kit_cost_cents(k),
+                    "max_cost_cents": plan.max_cost_cents if plan else None, "review_reasons": k.review_reasons,
+                    "lines": [{"sku_code": line.sku.code, "name": line.sku.display_name, "quantity": line.quantity}
+                              for line in lines],
+                    "created_at": k.created_at})
+    return Response(out)
+
+
+@api_view(["POST"])
+def kit_action(request, pk: int, verb: str):
+    from apps.curation import services
+    from apps.curation.models import CycleKit
+
+    kit = get_object_or_404(CycleKit, pk=pk)
+    note = (request.data.get("note") or "").strip()
+    if verb == "approve":
+        services.approve_kit(kit, actor=request.user, note=note)
+    elif verb == "reject":
+        services.reject_kit(kit, actor=request.user, note=note)
+    elif verb == "close":
+        services.close_kit(kit, actor=request.user)
+    elif verb == "regenerate":
+        require_role(request.user, Roles.CURADOR, Roles.GESTOR)
+        services.generate_kit(kit.cycle, actor=request.user, regenerate=True)
+    else:
+        raise DomainError("Ação desconhecida.")
+    return Response({"ok": True})
+
+
+@api_view(["GET"])
+def board_shipping(request):
+    require_role(request.user, *OPS)
+    from apps.logistics.models import Shipment
+
+    since = timezone.now() - timezone.timedelta(days=30)
+    qs = (Shipment.objects.filter(Q(created_at__gte=since) | ~Q(status__in=["delivered", "canceled"]))
+          .select_related("user", "order", "cycle").prefetch_related("lines").order_by("created_at")[:400])
+    return Response([
+        {"id": s.pk, "number": s.number, "kind": s.kind, "kind_label": s.get_kind_display(), "status": s.status,
+         "status_label": s.get_status_display(), "customer": _customer(s.user),
+         "reference": s.order.number if s.order else (s.cycle.code if s.cycle else ""),
+         "items": sum(line.quantity for line in s.lines.all()), "carrier": s.carrier, "tracking_code": s.tracking_code,
+         "city": (s.shipping_address or {}).get("city", ""), "divergences": s.divergences, "created_at": s.created_at,
+         "shipped_at": s.shipped_at}
+        for s in qs
+    ])
+
+
+@api_view(["POST"])
+def shipment_action(request, pk: int, verb: str):
+    from apps.logistics import services
+    from apps.logistics.models import Shipment
+
+    shipment = get_object_or_404(Shipment, pk=pk)
+    if verb == "start":
+        services.start_picking(shipment, actor=request.user)
+    elif verb == "check":
+        # Conferência rápida: o operador confirma que conferiu tudo como esperado.
+        services.check_shipment(shipment, services.expected_counts(shipment), actor=request.user)
+    elif verb == "label":
+        carrier = (request.data.get("carrier") or "").strip()
+        tracking = (request.data.get("tracking_code") or "").strip()
+        if not carrier or not tracking:
+            raise DomainError("Informe transportador e código de rastreio.")
+        services.register_label(shipment, carrier=carrier, tracking_code=tracking, actor=request.user,
+                                tracking_url=request.data.get("tracking_url") or "")
+    elif verb == "ship":
+        services.ship(shipment, actor=request.user)
+    elif verb == "deliver":
+        services.mark_delivered(shipment, actor=request.user, source="painel")
+    else:
+        raise DomainError("Ação desconhecida.")
+    return Response({"ok": True})
+
+
+@api_view(["GET"])
+def subscriptions_list(request):
+    require_role(request.user, *ALL_STAFF)
+    from apps.subscriptions.models import Subscription
+
+    qs = Subscription.objects.select_related("user", "dog", "plan", "sku__product").order_by("-created_at")
+    for key in ("status", "kind"):
+        if request.query_params.get(key):
+            qs = qs.filter(**{key: request.query_params[key]})
+    if request.query_params.get("plan"):
+        qs = qs.filter(plan__code=request.query_params["plan"])
+    if request.query_params.get("q"):
+        q = request.query_params["q"]
+        qs = qs.filter(Q(user__full_name__icontains=q) | Q(user__email__icontains=q) | Q(dog__name__icontains=q))
+    return Response([
+        {"id": s.pk, "number": s.number, "kind": s.kind, "status": s.status, "status_label": s.get_status_display(),
+         "customer": _customer(s.user), "email": s.user.email, "dog": s.dog.name if s.dog else None,
+         "plan": s.plan.name if s.plan else (s.sku.display_name if s.sku else ""),
+         "plan_code": s.plan.code if s.plan else None, "commitment_months": s.commitment_months,
+         "commitment_ends_on": s.commitment_ends_on, "price_cents": s.price_cents, "started_at": s.started_at,
+         "next_billing_date": s.next_billing_date, "cancel_effective_date": s.cancel_effective_date}
+        for s in qs[:500]
+    ])
+
+
+@api_view(["GET"])
+def alerts_list(request):
+    require_role(request.user, *ALL_STAFF)
+    from apps.core.models import OperationalAlert
+
+    qs = OperationalAlert.objects.exclude(status="resolved").order_by("-created_at")[:50]
+    return Response([{"id": a.pk, "kind": a.kind, "kind_label": a.get_kind_display(), "title": a.title,
+                      "detail": a.detail, "status": a.status, "created_at": a.created_at} for a in qs])

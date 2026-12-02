@@ -27,7 +27,7 @@ export default function VilaLayout() {
           {TABS.map((t) => (
             <NavLink key={t.to} to={t.to} end={t.end}>{t.label}</NavLink>
           ))}
-          {user?.is_staff_panel && <a href="/painel/">Painel da equipe ↗</a>}
+          {user?.is_staff_panel && <a href="/admin">Gestão da Vila ↗</a>}
           <button type="button" className="btn--link" onClick={logout}>Sair</button>
         </nav>
         <section className="vila__content"><Outlet /></section>
