@@ -242,3 +242,58 @@ def test_delete_product_without_history_and_archive_with_history(auth, api, tuto
     r = client.delete(f"/api/v1/admin/products/{sold.product_id}/")
     assert r.json()["result"] == "archived"
     assert Product.objects.get(pk=sold.product_id).is_active is False
+
+
+def _png(name="foto.png"):
+    import io
+
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (240, 120, 40)).save(buf, "PNG")
+    return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
+
+
+def test_product_gallery_up_to_five(auth, api, staff, settings, tmp_path):
+    from apps.catalog.models import Category
+
+    settings.MEDIA_ROOT = tmp_path
+    client = auth(staff["curador"])
+    pid = client.post("/api/v1/admin/products/", {"name": "Brinquedo Foto", "category": Category.objects.first().pk},
+                      format="json").json()["id"]
+    r = client.post(f"/api/v1/admin/products/{pid}/images/", {"images": [_png("a.png"), _png("b.png"), _png("c.png")]},
+                    format="multipart")
+    assert r.status_code == 200, r.json()
+    imgs = r.json()["images"]
+    assert len(imgs) == 3 and r.json()["picture"] == imgs[0]["url"]
+    assert imgs[0]["url"].startswith("/media/products/")
+    # limite de 5
+    r = client.post(f"/api/v1/admin/products/{pid}/images/", {"images": [_png(), _png(), _png()]}, format="multipart")
+    assert r.status_code == 400 and "até 5" in r.json()["detail"]
+    # arquivo que não é imagem
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    bad = SimpleUploadedFile("x.png", b"nao sou imagem", content_type="image/png")
+    assert client.post(f"/api/v1/admin/products/{pid}/images/", {"images": [bad]}, format="multipart").status_code == 400
+    # reordenar: a última vira principal
+    ids = [i["id"] for i in imgs]
+    r = client.post(f"/api/v1/admin/products/{pid}/images/order/", {"ids": [ids[2], ids[0], ids[1]]}, format="json")
+    assert [i["id"] for i in r.json()["images"]] == [ids[2], ids[0], ids[1]]
+    # remover
+    r = client.delete(f"/api/v1/admin/products/{pid}/images/{ids[2]}/")
+    assert [i["id"] for i in r.json()["images"]] == [ids[0], ids[1]]
+    assert r.json()["picture"] == imgs[0]["url"]
+    # atendimento não edita fotos
+    assert auth(staff["atendimento"]).post(f"/api/v1/admin/products/{pid}/images/", {"images": [_png()]},
+                                           format="multipart").status_code == 403
+
+
+def test_store_detail_lists_gallery(seeded, api, settings, tmp_path):
+    from apps.catalog.models import Product, ProductImage
+
+    settings.MEDIA_ROOT = tmp_path
+    p = Product.objects.get(slug="bolinha-vila")
+    ProductImage.objects.create(product=p, image=_png("2.png"), position=1)
+    ProductImage.objects.create(product=p, image=_png("1.png"), position=0)
+    d = api.get("/api/v1/catalog/products/bolinha-vila/").json()
+    assert len(d["images"]) == 2 and d["images"][0].endswith("1.png") and d["picture"] == d["images"][0]

@@ -16,7 +16,7 @@ export interface ProductSummary {
   is_recurring_food: boolean; is_originals: boolean; from_price_cents: number | null; from_list_price_cents: number | null; from_member_price_cents: number | null;
   sellable: boolean;
 }
-export interface Product extends ProductSummary { description: string; conservation: string; skus: SKU[] }
+export interface Product extends ProductSummary { description: string; conservation: string; skus: SKU[]; images?: string[] }
 
 export interface OfferPrice { commitment_months: number; price_cents: number }
 export interface Offer {

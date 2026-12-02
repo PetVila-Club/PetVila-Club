@@ -10,19 +10,21 @@ export const adminApi = {
 };
 
 /** Upload de foto do produto (multipart). */
-export async function uploadProductImage(id: number, file: File): Promise<void> {
+export const MAX_PRODUCT_IMAGES = 5;
+
+/** Envia uma ou mais fotos para a galeria do produto e devolve o produto atualizado. */
+export async function uploadProductImages(id: number, files: File[]): Promise<AdminProduct> {
   const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '';
   const form = new FormData();
-  form.append('image', file);
-  const res = await fetch(`${BASE}/api/v1/admin/products/${id}/`, {
-    method: 'PATCH',
+  files.forEach((f) => form.append('images', f));
+  const res = await fetch(`${BASE}/api/v1/admin/products/${id}/images/`, {
+    method: 'POST',
     headers: tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {},
     body: form,
   });
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, (data as { detail?: string }).detail || 'Não foi possível enviar a foto.', data);
-  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, (data as { detail?: string }).detail || 'Não foi possível enviar a foto.', data);
+  return data as AdminProduct;
 }
 
 export interface AdminMe {
@@ -160,7 +162,7 @@ export interface AdminSKU {
 export interface AdminProduct {
   id: number; name: string; slug: string; category: number; category_name: string; store_category: number | null;
   store_category_name: string | null; short_description: string; description: string; conservation: string;
-  image_url: string; picture: string; is_active: boolean; is_recurring_food: boolean; skus: AdminSKU[]; updated_at: string;
+  image_url: string; picture: string; images: { id: number | null; url: string }[]; is_active: boolean; is_recurring_food: boolean; skus: AdminSKU[]; updated_at: string;
 }
 
 export interface OfferRow {

@@ -53,7 +53,8 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
         qs = (
             Product.objects.filter(is_active=True, category__show_in_store=True)
             .select_related("category", "store_category__parent")
-            .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product").prefetch_related("contains")))
+            .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product").prefetch_related("contains")),
+                              "images")
         )
         qs = hide_products(qs)
         category = self.request.query_params.get("category")

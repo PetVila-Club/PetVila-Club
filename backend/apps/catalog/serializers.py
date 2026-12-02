@@ -106,9 +106,10 @@ class ProductListSerializer(serializers.ModelSerializer):
 
 class ProductDetailSerializer(ProductListSerializer):
     skus = serializers.SerializerMethodField()
+    images = serializers.ListField(source="gallery", child=serializers.CharField(), read_only=True)
 
     class Meta(ProductListSerializer.Meta):
-        fields = ProductListSerializer.Meta.fields + ["description", "conservation", "skus"]
+        fields = ProductListSerializer.Meta.fields + ["description", "conservation", "skus", "images"]
 
     def get_skus(self, obj):
         skus = [s for s in obj.skus.all() if s.is_active]

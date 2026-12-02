@@ -130,9 +130,39 @@ class Product(TimeStampedModel):
 
     @property
     def picture(self) -> str:
+        """Foto principal: a primeira da galeria; sem galeria, a foto antiga ou a URL alternativa."""
+        gallery = self.gallery
+        return gallery[0] if gallery else ""
+
+    @property
+    def gallery(self) -> list[str]:
+        """Todas as fotos, na ordem definida no painel (até MAX_PRODUCT_IMAGES)."""
+        urls = [img.image.url for img in self.images.all() if img.image]
+        if urls:
+            return urls
         if self.image:
-            return self.image.url
-        return self.image_url
+            return [self.image.url]
+        return [self.image_url] if self.image_url else []
+
+
+MAX_PRODUCT_IMAGES = 5
+
+
+class ProductImage(models.Model):
+    """Fotos do produto. A de menor posição é a principal (vitrine, carrinho, painel)."""
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="images", verbose_name="produto")
+    image = models.ImageField("foto", upload_to="products/")
+    position = models.PositiveSmallIntegerField("ordem", default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "foto do produto"
+        verbose_name_plural = "fotos do produto"
+        ordering = ["position", "id"]
+
+    def __str__(self):
+        return f"{self.product} #{self.position + 1}"
 
 
 class SKU(TimeStampedModel):
