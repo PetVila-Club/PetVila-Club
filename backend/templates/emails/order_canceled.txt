@@ -1,6 +1,6 @@
 {% autoescape off %}Pedido {{ order_number }} cancelado
 
-Oi, {{ first_name }}. Cancelamos o pedido {{ order_number }} porque o pagamento não foi concluído. Nenhum valor foi cobrado e, se você usou crédito PetVila, ele voltou para a sua conta.
+{{ intro }}
 
 Ainda quer os itens? É só fazer o pedido de novo: {{ url }}
 {% include "emails/_footer.txt" %}

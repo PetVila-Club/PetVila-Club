@@ -2,7 +2,8 @@
 {% block preheader %}Pagamento confirmado. Já estamos separando seu pedido.{% endblock %}
 {% block content %}
 <h1 style="margin:0 0 12px;font-size:24px;color:#562a22;">Pedido {{ order_number }} confirmado</h1>
-<p style="margin:0 0 18px;">Oi, {{ first_name }}. O pagamento foi aprovado e já estamos separando seus itens.{% if eta_days %} O prazo de entrega é de até {{ eta_days }} dias úteis depois do envio.{% endif %} Avisamos por aqui quando sair.</p>
+<p style="margin:0 0 12px;">{{ intro|linebreaksbr }}</p>
+{% if eta_days %}<p style="margin:0 0 18px;font-size:14px;color:#562a22;">Prazo de entrega: até {{ eta_days }} dias úteis depois do envio.</p>{% endif %}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;border-top:1px solid #f1dcc4;">
 {% for line in lines %}<tr><td style="padding:9px 0;border-bottom:1px solid #f1dcc4;">{{ line.quantity }} × {{ line.name }}</td><td align="right" style="padding:9px 0;border-bottom:1px solid #f1dcc4;white-space:nowrap;">{{ line.total }}</td></tr>{% endfor %}
 <tr><td style="padding:9px 0 3px;color:#562a22;">Subtotal</td><td align="right" style="padding:9px 0 3px;">{{ subtotal }}</td></tr>

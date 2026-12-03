@@ -1,6 +1,6 @@
 {% autoescape off %}Pagamento confirmado
 
-Oi, {{ first_name }}. Recebemos o pagamento de {{ value }} da assinatura {{ subscription_name }} ({{ subscription_number }}).
+{{ intro }}
 {% if is_food %}A próxima entrega já está sendo preparada.{% else %}O próximo box{% if dog_name %} do {{ dog_name }}{% endif %} já está em curadoria.{% endif %} Avisamos quando sair.
 {% if next_billing %}Próxima cobrança: {{ next_billing }}.{% endif %}
 

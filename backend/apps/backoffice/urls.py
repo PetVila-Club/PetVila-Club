@@ -1,6 +1,8 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from apps.notifications import admin_api as emails
+
 from . import billing, operations, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
@@ -46,5 +48,12 @@ urlpatterns = [
     path("payment-events/", billing.payment_events, name="admin-payment-events"),
     path("payment-events/<int:pk>/reprocess/", billing.payment_event_reprocess, name="admin-payment-event-reprocess"),
     path("alerts/", views.alerts_list, name="admin-alerts"),
+    path("emails/", emails.emails, name="admin-emails"),
+    path("emails/templates/", emails.templates, name="admin-email-templates"),
+    path("emails/templates/<str:kind>/", emails.template_detail, name="admin-email-template"),
+    path("emails/templates/<str:kind>/preview/", emails.template_preview, name="admin-email-template-preview"),
+    path("emails/templates/<str:kind>/test/", emails.template_test, name="admin-email-template-test"),
+    path("emails/<int:pk>/", emails.email_detail, name="admin-email-detail"),
+    path("emails/<int:pk>/resend/", emails.email_resend, name="admin-email-resend"),
     path("", include(router.urls)),
 ]

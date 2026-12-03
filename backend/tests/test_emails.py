@@ -129,3 +129,74 @@ def test_every_template_renders(kind, db):
     html, text = emails.render(email, {"reset_url": "https://x/r"})
     assert "Ana" in html and "Ana" in text
     assert "&lt;" not in text
+
+
+# ---------------- /admin: modelos e histórico ----------------
+
+
+def test_admin_templates_edit_preview_and_disable(auth, tutor, staff, api, django_capture_on_commit_callbacks):
+    gestor = auth(staff["gestor"])
+    listing = gestor.get("/api/v1/admin/emails/templates/").json()
+    assert listing["can_edit"] and len(listing["templates"]) == len(OutboundEmail.Kind.choices)
+    welcome = next(t for t in listing["templates"] if t["kind"] == "welcome")
+    assert "{nome}" in welcome["subject"] and not welcome["customized"]
+
+    bad = gestor.patch("/api/v1/admin/emails/templates/welcome/", {"subject": "Oi {apelido}"}, format="json")
+    assert bad.status_code == 400 and "{apelido}" in bad.json()["detail"]
+
+    prev = gestor.post("/api/v1/admin/emails/templates/welcome/preview/",
+                       {"subject": "Que bom te ver, {nome}", "intro": "Linha nova para {nome}."}, format="json").json()
+    assert prev["subject"] == "Que bom te ver, Ana" and "Linha nova para Ana." in prev["html"]
+
+    saved = gestor.patch("/api/v1/admin/emails/templates/welcome/",
+                         {"subject": "Que bom te ver, {nome}", "intro": "Linha nova para {nome}."}, format="json").json()
+    assert saved["customized"]
+    with django_capture_on_commit_callbacks(execute=True):
+        api.post("/api/v1/auth/register/", {"full_name": "Bia Souza", "email": "bia@exemplo.com",
+                                            "password": "senha-forte-123", "accept_terms": True}, format="json")
+    assert mail.outbox[-1].subject == "Que bom te ver, Bia"
+    assert "Linha nova para Bia." in mail.outbox[-1].body
+
+    # voltar ao padrão = mandar o texto padrão (ou vazio)
+    reset = gestor.patch("/api/v1/admin/emails/templates/welcome/", {"subject": "", "intro": ""}, format="json").json()
+    assert not reset["customized"]
+
+    gestor.patch("/api/v1/admin/emails/templates/welcome/", {"enabled": False}, format="json")
+    with django_capture_on_commit_callbacks(execute=True):
+        api.post("/api/v1/auth/register/", {"full_name": "Cris", "email": "cris@exemplo.com",
+                                            "password": "senha-forte-123", "accept_terms": True}, format="json")
+    assert not OutboundEmail.objects.filter(to_email="cris@exemplo.com").exists()
+
+    locked = gestor.patch("/api/v1/admin/emails/templates/password_reset/", {"enabled": False}, format="json")
+    assert locked.status_code == 400
+
+
+def test_admin_template_permissions_and_test_send(auth, staff):
+    atendimento = auth(staff["atendimento"])
+    assert atendimento.get("/api/v1/admin/emails/templates/").json()["can_edit"] is False
+    assert atendimento.patch("/api/v1/admin/emails/templates/welcome/", {"subject": "x"}, format="json").status_code == 403
+    assert auth(staff["curador"]).get("/api/v1/admin/emails/").status_code == 403
+    sent = auth(staff["gestor"]).post("/api/v1/admin/emails/templates/order_paid/test/", {}, format="json")
+    assert sent.status_code == 200
+    assert mail.outbox[-1].subject.startswith("[Teste] Pedido P000123")
+    assert mail.outbox[-1].to == [staff["gestor"].email]
+
+
+def test_admin_history_detail_and_resend(auth, tutor, staff, monkeypatch, django_capture_on_commit_callbacks):
+    monkeypatch.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages",
+                        lambda self, m: (_ for _ in ()).throw(ConnectionError("fora do ar")))
+    with django_capture_on_commit_callbacks(execute=True):
+        emails.notify(OutboundEmail.Kind.WELCOME, tutor, dedupe_key="t1", url="https://x", plans_url="https://y")
+    monkeypatch.undo()
+    atendimento = auth(staff["atendimento"])
+    listing = atendimento.get("/api/v1/admin/emails/?status=pending").json()
+    assert listing["total"] == 1 and listing["summary"]["pending"] == 1 and listing["can_resend"]
+    row = listing["results"][0]
+    detail = atendimento.get(f"/api/v1/admin/emails/{row['id']}/").json()
+    assert "Bem-vindo" in detail["html"] and "fora do ar" in detail["error"]
+    again = atendimento.post(f"/api/v1/admin/emails/{row['id']}/resend/").json()
+    assert again["status"] == "sent" and len(mail.outbox) == 1
+    # reenviar um já entregue cria um novo registro
+    atendimento.post(f"/api/v1/admin/emails/{row['id']}/resend/")
+    assert OutboundEmail.objects.count() == 2 and len(mail.outbox) == 2
+    assert auth(staff["financeiro"]).post(f"/api/v1/admin/emails/{row['id']}/resend/").status_code == 403

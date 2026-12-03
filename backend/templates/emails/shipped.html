@@ -2,7 +2,8 @@
 {% block preheader %}{% if tracking_code %}Rastreio: {{ tracking_code }}{% else %}Já está a caminho.{% endif %}{% endblock %}
 {% block content %}
 <h1 style="margin:0 0 12px;font-size:24px;color:#562a22;">{{ what }} saiu para entrega</h1>
-<p style="margin:0 0 12px;">Oi, {{ first_name }}. {% if is_resend %}O reenvio que combinamos{% else %}{{ what }}{% endif %} ({{ reference }}) já está com a transportadora{% if carrier %} ({{ carrier }}){% endif %}.</p>
+<p style="margin:0 0 12px;">{{ intro|linebreaksbr }}</p>
+{% if carrier %}<p style="margin:0 0 12px;">Transportadora: {{ carrier }}</p>{% endif %}
 {% if tracking_code %}<p style="margin:0 0 12px;">Código de rastreio: <strong>{{ tracking_code }}</strong></p>{% endif %}
 {% if address %}<p style="margin:0;font-size:14px;color:#562a22;"><strong>Entrega:</strong> {{ address }}</p>{% endif %}
 {% if tracking_url %}{% include "emails/_button.html" with href=tracking_url label="Rastrear entrega" %}{% else %}{% include "emails/_button.html" with href=url label="Ver minhas entregas" %}{% endif %}

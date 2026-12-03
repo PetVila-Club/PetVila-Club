@@ -22,17 +22,141 @@ logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 5
 
-SUBJECTS = {
-    OutboundEmail.Kind.WELCOME: "Bem-vindo à Vila, {first_name}!",
-    OutboundEmail.Kind.PASSWORD_RESET: "Redefina sua senha da PetVila",
-    OutboundEmail.Kind.ORDER_PAID: "Pedido {order_number} confirmado",
-    OutboundEmail.Kind.ORDER_CANCELED: "Pedido {order_number} cancelado",
-    OutboundEmail.Kind.SUBSCRIPTION_STARTED: "Sua assinatura {subscription_name} está ativa",
-    OutboundEmail.Kind.CYCLE_PAID: "Pagamento da assinatura {subscription_number} confirmado",
-    OutboundEmail.Kind.PAYMENT_FAILED: "Não conseguimos cobrar sua assinatura {subscription_number}",
-    OutboundEmail.Kind.SHIPPED: "{what} saiu para entrega",
-    OutboundEmail.Kind.SUBSCRIPTION_CANCELED: "Cancelamento da assinatura {subscription_number}",
+K = OutboundEmail.Kind
+
+# Variáveis que o gestor pode usar no assunto e no texto principal: {nome} → chave do contexto do aviso.
+PLACEHOLDERS = {
+    "nome": ("first_name", "Primeiro nome do cliente"),
+    "pedido": ("order_number", "Número do pedido"),
+    "total": ("total", "Total pago"),
+    "prazo_dias": ("eta_days", "Prazo de entrega em dias úteis"),
+    "assinatura": ("subscription_name", "Nome da assinatura (ex.: Care do Thor)"),
+    "numero_assinatura": ("subscription_number", "Número da assinatura"),
+    "cao": ("dog_name", "Nome do cão"),
+    "valor": ("value", "Valor cobrado"),
+    "proxima_cobranca": ("next_billing", "Data da próxima cobrança"),
+    "envio": ("what", "O que foi enviado (ex.: O box do Thor)"),
+    "referencia": ("reference", "Número do pedido ou ciclo enviado"),
+    "transportadora": ("carrier", "Transportadora"),
+    "rastreio": ("tracking_code", "Código de rastreio"),
+    "data_efetiva": ("effective", "Data em que o cancelamento vale"),
+    "validade_horas": ("valid_hours", "Horas de validade do link"),
 }
+
+CATALOG = {
+    K.WELCOME: {
+        "trigger": "Quando alguém cria conta na loja.",
+        "subject": "Bem-vindo à Vila, {nome}!",
+        "intro": "Sua conta na PetVila Club está criada. Na Minha Vila você cadastra seus cães, acompanha pedidos, "
+                 "entregas e pagamentos.",
+        "vars": ["nome"],
+    },
+    K.PASSWORD_RESET: {
+        "trigger": "Quando o cliente clica em Esqueci minha senha. Não pode ser desligado.",
+        "subject": "Redefina sua senha da PetVila",
+        "intro": "Oi, {nome}. Recebemos um pedido para redefinir a senha da sua conta na PetVila Club.",
+        "vars": ["nome", "validade_horas"],
+        "required": True,
+    },
+    K.ORDER_PAID: {
+        "trigger": "Quando o pagamento de um pedido da loja é aprovado.",
+        "subject": "Pedido {pedido} confirmado",
+        "intro": "Oi, {nome}. O pagamento foi aprovado e já estamos separando seus itens. Avisamos por aqui quando sair.",
+        "vars": ["nome", "pedido", "total", "prazo_dias"],
+    },
+    K.ORDER_CANCELED: {
+        "trigger": "Quando um pedido é cancelado sem pagamento (Pix vencido ou cobrança cancelada).",
+        "subject": "Pedido {pedido} cancelado",
+        "intro": "Oi, {nome}. Cancelamos o pedido {pedido} porque o pagamento não foi concluído. Nenhum valor foi "
+                 "cobrado e, se você usou crédito PetVila, ele voltou para a sua conta.",
+        "vars": ["nome", "pedido"],
+    },
+    K.SUBSCRIPTION_STARTED: {
+        "trigger": "Quando o primeiro pagamento de uma assinatura (box ou ração) é aprovado.",
+        "subject": "Sua assinatura {assinatura} está ativa",
+        "intro": "Oi, {nome}. O primeiro pagamento da assinatura {assinatura} ({numero_assinatura}) foi aprovado: {valor}.",
+        "vars": ["nome", "assinatura", "numero_assinatura", "cao", "valor", "proxima_cobranca"],
+    },
+    K.CYCLE_PAID: {
+        "trigger": "A cada mensalidade aprovada depois da primeira.",
+        "subject": "Pagamento da assinatura {numero_assinatura} confirmado",
+        "intro": "Oi, {nome}. Recebemos o pagamento de {valor} da assinatura {assinatura} ({numero_assinatura}).",
+        "vars": ["nome", "assinatura", "numero_assinatura", "cao", "valor", "proxima_cobranca"],
+    },
+    K.PAYMENT_FAILED: {
+        "trigger": "Quando a cobrança da assinatura vence ou o cartão é recusado.",
+        "subject": "Não conseguimos cobrar sua assinatura {numero_assinatura}",
+        "intro": "Oi, {nome}. A cobrança de {valor} da assinatura {assinatura} ({numero_assinatura}) não foi aprovada "
+                 "pelo cartão.",
+        "vars": ["nome", "assinatura", "numero_assinatura", "valor"],
+    },
+    K.SHIPPED: {
+        "trigger": "Quando a expedição é marcada como enviada (pedido, box, ração ou reenvio).",
+        "subject": "{envio} saiu para entrega",
+        "intro": "Oi, {nome}. {envio} ({referencia}) já está a caminho.",
+        "vars": ["nome", "envio", "referencia", "transportadora", "rastreio"],
+    },
+    K.SUBSCRIPTION_CANCELED: {
+        "trigger": "Quando o cliente ou a equipe cancela uma assinatura.",
+        "subject": "Cancelamento da assinatura {numero_assinatura}",
+        "intro": "Oi, {nome}. Recebemos o cancelamento da assinatura {assinatura} ({numero_assinatura}).",
+        "vars": ["nome", "assinatura", "numero_assinatura", "data_efetiva"],
+    },
+}
+
+SAMPLE_CONTEXT = {
+    "first_name": "Ana", "order_number": "P000123", "total": "R$ 104,63", "subtotal": "R$ 99,70",
+    "discount": "R$ 9,97", "shipping": "R$ 14,90", "eta_days": 5,
+    "lines": [{"name": "Bolinha Vila", "quantity": 1, "total": "R$ 39,90"},
+              {"name": "Ossinho Carne", "quantity": 2, "total": "R$ 59,80"}],
+    "address": "Av. Paulista, 1000 · Bela Vista · São Paulo/SP · 01310100",
+    "subscription_name": "Care do Thor", "subscription_number": "A000045", "dog_name": "Thor", "is_food": False,
+    "value": "R$ 189,90", "next_billing": "03/01/2027", "commitment_months": 3,
+    "invoice_url": "https://www.asaas.com/i/exemplo", "what": "O box do Thor", "reference": "A000045-C01",
+    "carrier": "Correios", "tracking_code": "BR123456789BR", "tracking_url": "", "is_resend": False,
+    "message": "Assinatura cancelada. Nenhuma nova cobrança será feita. Ciclos já pagos serão entregues.",
+    "effective": "03/12/2026", "valid_hours": 2, "reason": "Pedido expirado sem pagamento",
+}
+
+
+class _Default(dict):
+    def __missing__(self, key):
+        return ""
+
+
+def fill(text: str, context: dict) -> str:
+    """Troca {nome}, {pedido}... pelos dados do aviso. Variável desconhecida fica vazia."""
+    values = _Default({key: context.get(ctx_key, "") for key, (ctx_key, _) in PLACEHOLDERS.items()})
+    try:
+        return text.format_map(values)
+    except (ValueError, IndexError):  # chave solta, ex.: "{" sem fechar
+        return text
+
+
+def unknown_placeholders(text: str) -> list[str]:
+    import string
+
+    try:
+        names = [name for _, name, _, _ in string.Formatter().parse(text) if name]
+    except ValueError:
+        return ["chave sem fechar"]
+    return [n for n in names if n not in PLACEHOLDERS]
+
+
+def template_for(kind: str):
+    from .models import EmailTemplate
+
+    return EmailTemplate.objects.filter(kind=kind).first()
+
+
+def effective_texts(kind: str, override=None) -> tuple[bool, str, str]:
+    """(ativo, assunto, texto principal) valendo agora para o aviso."""
+    tpl = override if override is not None else template_for(kind)
+    base = CATALOG[kind]
+    enabled = True if base.get("required") else (tpl.enabled if tpl else True)
+    subject = (tpl.subject.strip() if tpl and tpl.subject.strip() else base["subject"])
+    intro = (tpl.intro.strip() if tpl and tpl.intro.strip() else base["intro"])
+    return enabled, subject, intro
 
 
 def money(cents: int | None) -> str:
@@ -59,22 +183,20 @@ def notify(kind: str, user=None, *, to: str | None = None, dedupe_key: str | Non
     if not to:
         return None
     context = {"first_name": first_name(user), **context}
+    enabled, subject, intro = effective_texts(kind)
+    if not enabled:
+        return None
+    context["intro"] = fill(intro, context)
     try:
         with transaction.atomic():
             email = OutboundEmail.objects.create(
                 user=user, to_email=to, kind=kind, context=context, dedupe_key=dedupe_key,
-                retryable=not secret_context,
-                subject=SUBJECTS[kind].format_map(_Default(context)),
+                retryable=not secret_context, subject=fill(subject, context)[:200],
             )
     except IntegrityError:
         return None  # já avisado (dedupe)
     transaction.on_commit(lambda: _safe_send(email.pk, secret_context))
     return email
-
-
-class _Default(dict):
-    def __missing__(self, key):
-        return ""
 
 
 def _safe_send(pk: int, secret_context: dict | None = None) -> None:
@@ -93,9 +215,35 @@ def render(email: OutboundEmail, secret_context: dict | None = None) -> tuple[st
         "help_url": site_url("/ajuda"),
         "support_email": settings.EMAIL_REPLY_TO,
     }
+    if not ctx.get("intro"):  # avisos gravados antes dos modelos editáveis
+        ctx["intro"] = fill(CATALOG[email.kind]["intro"], ctx)
     html = render_to_string(f"emails/{email.kind}.html", ctx)
     text = render_to_string(f"emails/{email.kind}.txt", ctx)
     return html, text
+
+
+def preview(kind: str, *, subject: str | None = None, intro: str | None = None, context: dict | None = None) -> dict:
+    """Assunto e HTML do aviso com dados de exemplo (ou do `context` dado), usando o texto informado ou o vigente."""
+    _, cur_subject, cur_intro = effective_texts(kind)
+    ctx = {**SAMPLE_CONTEXT, **(context or {})}
+    subject = fill((subject if subject is not None and subject.strip() else cur_subject), ctx)
+    ctx["intro"] = fill((intro if intro is not None and intro.strip() else cur_intro), ctx)
+    email = OutboundEmail(kind=kind, to_email="exemplo@petvilaclub.com.br", subject=subject, context=ctx)
+    html, text = render(email, {"reset_url": site_url("/redefinir-senha?exemplo")})
+    return {"subject": subject, "html": html, "text": text}
+
+
+def provider_name() -> str:
+    backend = settings.EMAIL_BACKEND.rsplit(".", 1)[-1]
+    return {"ResendEmailBackend": "resend", "EmailBackend": "smtp"}.get(backend, backend.lower()) \
+        if "console" not in settings.EMAIL_BACKEND and "locmem" not in settings.EMAIL_BACKEND else "log"
+
+
+def send_raw(to: str, subject: str, text: str, html: str) -> None:
+    message = EmailMultiAlternatives(subject=subject, body=text, from_email=settings.DEFAULT_FROM_EMAIL, to=[to],
+                                     reply_to=[settings.EMAIL_REPLY_TO] if settings.EMAIL_REPLY_TO else None)
+    message.attach_alternative(html, "text/html")
+    message.send()
 
 
 def send(email: OutboundEmail, secret_context: dict | None = None) -> bool:
@@ -197,7 +345,10 @@ def payment_failed(sub, payment) -> None:
 
 
 def shipped(shipment) -> None:
-    if shipment.order_id:
+    if shipment.resend_of_id:
+        what = "O reenvio combinado"
+        ref = shipment.order.number if shipment.order_id else (shipment.cycle.code if shipment.cycle_id else shipment.number)
+    elif shipment.order_id:
         what, ref = f"Seu pedido {shipment.order.number}", shipment.order.number
     elif shipment.cycle_id:
         sub = shipment.cycle.subscription

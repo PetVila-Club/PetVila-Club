@@ -44,7 +44,7 @@ export interface AdminMe {
   email: string;
   roles: string[];
   is_superuser: boolean;
-  can: { finance: boolean; catalog_edit: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean };
+  can: { finance: boolean; catalog_edit: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean };
 }
 
 export interface Option { value: string; label: string }
@@ -280,3 +280,20 @@ export interface SubscriptionDetail {
     adjustment_cents: number }[];
   payments: PaymentRow[] | null;
 }
+export interface EmailVariable { key: string; label: string }
+export interface EmailTemplateRow {
+  kind: string; label: string; trigger: string; required: boolean; enabled: boolean;
+  subject: string; intro: string; default_subject: string; default_intro: string; customized: boolean;
+  variables: EmailVariable[]; updated_at: string | null; updated_by: string | null; sent_30d: number; failed_30d: number;
+}
+export interface EmailTemplates { templates: EmailTemplateRow[]; can_edit: boolean; provider: string; from_email: string; reply_to: string }
+export interface EmailRow {
+  id: number; kind: string; kind_label: string; to_email: string; customer: string; user_id: number | null; subject: string;
+  status: 'pending' | 'sent' | 'failed'; status_label: string; attempts: number; error: string; created_at: string;
+  sent_at: string | null; retryable: boolean;
+}
+export interface EmailList {
+  results: EmailRow[]; total: number; page: number; pages: number; can_resend: boolean;
+  summary: { sent_30d: number; failed_30d: number; pending: number };
+}
+export interface EmailPreview { subject: string; html: string }
