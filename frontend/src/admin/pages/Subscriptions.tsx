@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useAdminApi } from '../api';
 import type { SubscriptionRow } from '../api';
+import SubscriptionDrawer from './SubscriptionDrawer';
 import { Badge, Card, EmptyState, ErrorBox, fmt, Kpi, Loading, PageHeader, statusTone, useAdmin } from '../ui';
 
 const C: Record<number, string> = { 1: 'Mensal', 3: 'Trimestral', 6: 'Semestral', 12: 'Anual' };
@@ -11,6 +12,7 @@ export default function Subscriptions() {
   const [plan, setPlan] = useState('');
   const [kind, setKind] = useState('kit');
   const [q, setQ] = useState('');
+  const [open, setOpen] = useState<number | null>(null);
   const params = new URLSearchParams();
   if (status) params.set('status', status);
   if (plan) params.set('plan', plan);
@@ -26,7 +28,7 @@ export default function Subscriptions() {
 
   return (
     <div>
-      <PageHeader title="Assinantes" subtitle="Quem assina, qual box e modalidade, até quando vai a fidelidade e quando é a próxima cobrança. Cancelamento, pausa e troca de box continuam no painel técnico, com as regras de fidelidade." />
+      <PageHeader title="Assinantes" subtitle="Quem assina, qual box e modalidade, até quando vai a fidelidade e quando é a próxima cobrança. Clique numa assinatura para ver ciclos, cobranças e histórico, e para cancelar, pausar ou retomar." />
       <div className="adm-grid adm-grid--kpi">
         <Kpi label="Assinaturas na lista" value={fmt.num(rows.length)} />
         <Kpi label="Valor mensal (ativas)" value={fmt.money(mrr)} />
@@ -50,7 +52,7 @@ export default function Subscriptions() {
               <thead><tr><th>Assinatura</th><th>Tutor</th><th>Cão</th><th>Box</th><th>Modalidade</th><th className="r">Valor/mês</th><th>Fidelidade até</th><th>Próxima cobrança</th><th>Situação</th></tr></thead>
               <tbody>
                 {rows.map((s) => (
-                  <tr key={s.id} className="is-click" onClick={() => { window.location.href = `/painel/subscriptions/subscription/${s.id}/change/`; }}>
+                  <tr key={s.id} className="is-click" onClick={() => setOpen(s.id)}>
                     <td className="adm-cell-title">{s.number}<div className="adm-cell-sub">desde {fmt.date(s.started_at)}</div></td>
                     <td>{s.customer}<div className="adm-cell-sub">{s.email}</div></td>
                     <td>{s.dog || '—'}</td><td>{s.plan}</td>
@@ -65,6 +67,7 @@ export default function Subscriptions() {
           </div>
         )}
       </Card>
+      {open !== null && <SubscriptionDrawer id={open} onClose={() => setOpen(null)} onChange={reload} />}
     </div>
   );
 }

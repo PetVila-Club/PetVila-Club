@@ -7,13 +7,17 @@ import './admin.css';
 import Boards from './pages/Boards';
 import Campaigns from './pages/Campaigns';
 import Costs from './pages/Costs';
+import Customers from './pages/Customers';
 import Dashboard from './pages/Dashboard';
 import Emails from './pages/Emails';
 import Finance from './pages/Finance';
+import Payments from './pages/Payments';
 import Plans from './pages/Plans';
 import Products from './pages/Products';
 import Projection from './pages/Projection';
+import Reviews from './pages/Reviews';
 import Subscriptions from './pages/Subscriptions';
+import Support from './pages/Support';
 import Team from './pages/Team';
 import { AdminContext, Loading, useToasts } from './ui';
 
@@ -27,6 +31,14 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/admin/curadoria', label: 'Curadoria', icon: '✦' },
       { to: '/admin/expedicao', label: 'Expedição', icon: '➜' },
       { to: '/admin/assinantes', label: 'Assinantes', icon: '♥' },
+    ],
+  },
+  {
+    group: 'Clientes',
+    items: [
+      { to: '/admin/clientes', label: 'Clientes', icon: '☻', show: (me) => !!me.can.customers_view },
+      { to: '/admin/atendimento', label: 'Atendimento', icon: '✆', show: (me) => !!me.can.support_view },
+      { to: '/admin/avaliacoes', label: 'Avaliações', icon: '★', show: (me) => !!me.can.reviews_view },
     ],
   },
   {
@@ -47,6 +59,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Financeiro',
     items: [
+      { to: '/admin/cobrancas', label: 'Cobranças e estornos', icon: '$', show: (me) => !!me.can.payments_view },
       { to: '/admin/resultado', label: 'Resultado e margem', icon: '≋', show: (me) => me.can.finance },
       { to: '/admin/custos', label: 'Custos', icon: '−', show: (me) => me.can.finance },
       { to: '/admin/projecao', label: 'Projeção', icon: '↗', show: (me) => me.can.finance },
@@ -152,9 +165,13 @@ export default function AdminApp() {
               <Route path="curadoria" element={<Boards kind="curation" />} />
               <Route path="expedicao" element={<Boards kind="shipping" />} />
               <Route path="assinantes" element={<Subscriptions />} />
+              <Route path="clientes" element={<Customers />} />
+              <Route path="atendimento" element={<Support />} />
+              <Route path="avaliacoes" element={<Reviews />} />
               <Route path="produtos" element={<Products />} />
               <Route path="planos" element={<Plans />} />
               <Route path="campanhas" element={<Campaigns />} />
+              <Route path="cobrancas" element={<Payments />} />
               <Route path="resultado" element={<Finance />} />
               <Route path="custos" element={<Costs />} />
               <Route path="projecao" element={<Projection />} />
