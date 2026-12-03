@@ -29,10 +29,15 @@ def test_register_sends_welcome(api, seeded, django_capture_on_commit_callbacks)
     assert len(mail.outbox) == 1
     msg = mail.outbox[0]
     assert msg.to == ["ana@exemplo.com"]
-    assert "Ana" in msg.subject
-    assert "/minha-vila" in msg.body
-    assert msg.alternatives and "Bem-vindo" in msg.alternatives[0][0]
-    assert OutboundEmail.objects.get().status == "sent"
+    assert api.post("/api/v1/auth/login/", {"email": "ana@exemplo.com", "password": "senha-forte-123"}, format="json").status_code == 401
+    token = re.search(r"/confirmar-email\?token=(\S+)", msg.body)[1]
+    endpoint = "/api/v1/auth/email/confirm/"
+    assert api.post(endpoint, {"token": token, "password": "errada"}, format="json").status_code == 400
+    with django_capture_on_commit_callbacks(execute=True):
+        assert api.post(endpoint, {"token": token, "password": "senha-forte-123"}, format="json").status_code == 200
+    assert api.post(endpoint, {"token": token, "password": "senha-forte-123"}, format="json").status_code == 400
+    assert api.post("/api/v1/auth/login/", {"email": "ana@exemplo.com", "password": "senha-forte-123"}, format="json").status_code == 200
+    assert "/minha-vila" in mail.outbox[-1].body
 
 
 def test_password_reset_flow(api, tutor, django_capture_on_commit_callbacks):
@@ -154,6 +159,9 @@ def test_admin_templates_edit_preview_and_disable(auth, tutor, staff, api, djang
     with django_capture_on_commit_callbacks(execute=True):
         api.post("/api/v1/auth/register/", {"full_name": "Bia Souza", "email": "bia@exemplo.com",
                                             "password": "senha-forte-123", "accept_terms": True}, format="json")
+    token = re.search(r"/confirmar-email\?token=(\S+)", mail.outbox[-1].body)[1]
+    with django_capture_on_commit_callbacks(execute=True):
+        assert api.post("/api/v1/auth/email/confirm/", {"token": token, "password": "senha-forte-123"}, format="json").status_code == 200
     assert mail.outbox[-1].subject == "Que bom te ver, Bia"
     assert "Linha nova para Bia." in mail.outbox[-1].body
 
@@ -165,7 +173,10 @@ def test_admin_templates_edit_preview_and_disable(auth, tutor, staff, api, djang
     with django_capture_on_commit_callbacks(execute=True):
         api.post("/api/v1/auth/register/", {"full_name": "Cris", "email": "cris@exemplo.com",
                                             "password": "senha-forte-123", "accept_terms": True}, format="json")
-    assert not OutboundEmail.objects.filter(to_email="cris@exemplo.com").exists()
+    token = re.search(r"/confirmar-email\?token=(\S+)", mail.outbox[-1].body)[1]
+    with django_capture_on_commit_callbacks(execute=True):
+        assert api.post("/api/v1/auth/email/confirm/", {"token": token, "password": "senha-forte-123"}, format="json").status_code == 200
+    assert not OutboundEmail.objects.filter(to_email="cris@exemplo.com", kind="welcome").exists()
 
     locked = gestor.patch("/api/v1/admin/emails/templates/password_reset/", {"enabled": False}, format="json")
     assert locked.status_code == 400
