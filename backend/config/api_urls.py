@@ -2,7 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from apps.accounts.views import (AddressViewSet, ForgotPasswordView, LoginView, MeView, RefreshView, RegisterView,
-                                 ResetPasswordView)
+                                 ResetPasswordView, ConfirmEmailView, ResendConfirmationView)
 from apps.catalog.views import CategoryViewSet, ProductViewSet, StoreDepartmentViewSet, TagViewSet
 from apps.core.ops import export_view, metrics_view
 from apps.logistics.views import DeliveryViewSet
@@ -30,6 +30,8 @@ router.register("me/tickets", TicketViewSet, basename="ticket")
 
 urlpatterns = [
     path("auth/register/", RegisterView.as_view(), name="register"),
+    path("auth/email/confirm/", ConfirmEmailView.as_view()),
+    path("auth/email/resend/", ResendConfirmationView.as_view()),
     path("auth/login/", LoginView.as_view(), name="login"),
     path("auth/refresh/", RefreshView.as_view(), name="refresh"),
     path("auth/password/forgot/", ForgotPasswordView.as_view(), name="password-forgot"),

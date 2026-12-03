@@ -59,6 +59,7 @@ export function Login() {
         <Field label="Senha"><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" /></Field>
         {error && <Alert tone="error">{error}</Alert>}
         <button className="btn btn--brand btn--block" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
+        <p className="small"><Link to="/confirmar-email">Reenviar confirmação de e-mail</Link></p>
         <p className="small">Ainda não tem conta? <Link to={`/cadastro?next=${encodeURIComponent(next)}`}>Criar conta</Link></p>
         <p className="small"><Link to="/esqueci-senha">Esqueci minha senha</Link></p>
       </form>
@@ -81,7 +82,7 @@ export function Register() {
     setError('');
     try {
       await register(form);
-      navigate(next, { replace: true });
+      navigate(`/confirmar-email?email=${encodeURIComponent(form.email)}&next=${encodeURIComponent(next)}`, { replace: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -216,4 +217,47 @@ export function ResetPassword() {
       )}
     </AuthShell>
   );
+}
+
+export function ConfirmEmail() {
+  const [params] = useSearchParams();
+  const next = useNext();
+  const token = params.get('token');
+  const [email, setEmail] = useState(params.get('email') || '');
+  const [password, setPassword] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api<{ detail: string }>(token ? '/auth/email/confirm/' : '/auth/email/resend/', {
+        body: token ? { token, password } : { email }, auth: false,
+      });
+      setMessage(result.detail);
+      if (token) { setPassword(''); setConfirmed(true); }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <AuthShell title="Confirmar e-mail">
+    {!token && <p>Abra o link enviado ao seu e-mail para liberar o acesso. Se precisar, solicite outro abaixo.</p>}
+    {message && <Alert tone="ok">{message}</Alert>}
+    {error && <Alert tone="error">{error}</Alert>}
+    {!confirmed && <form className="form" onSubmit={submit}>
+      {token
+        ? <Field label="Senha escolhida no cadastro"><input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        : <Field label="E-mail"><input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>}
+      <button className="btn" disabled={busy}>{token ? 'Confirmar e-mail' : 'Reenviar link'}</button>
+    </form>}
+    {token && !confirmed && <Link to="/confirmar-email">Pedir outro link</Link>}
+    <Link to={`/entrar?next=${encodeURIComponent(next)}`}>Entrar</Link>
+  </AuthShell>;
 }

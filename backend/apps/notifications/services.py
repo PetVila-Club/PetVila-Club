@@ -44,6 +44,13 @@ PLACEHOLDERS = {
 }
 
 CATALOG = {
+    K.EMAIL_CONFIRMATION: {
+        "trigger": "Quando um membro precisa confirmar o e-mail.",
+        "subject": "Confirme seu e-mail na PetVila, {nome}",
+        "intro": "Oi, {nome}. Confirme seu e-mail para liberar o acesso à Minha Vila. Se você não pediu este cadastro, ignore esta mensagem.",
+        "vars": ["nome"],
+        "required": True,
+    },
     K.WELCOME: {
         "trigger": "Quando alguém cria conta na loja.",
         "subject": "Bem-vindo à Vila, {nome}!",

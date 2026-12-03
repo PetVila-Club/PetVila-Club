@@ -45,6 +45,8 @@ class User(AbstractUser):
     terms_version = models.CharField("versão dos termos aceitos", max_length=20, blank=True)
     terms_accepted_at = models.DateTimeField(null=True, blank=True)
 
+    email_confirmation_pending = models.BooleanField(default=False)
+
     asaas_customer_id = models.CharField("ID do cliente no Asaas", max_length=40, blank=True, db_index=True)
 
     USERNAME_FIELD = "email"

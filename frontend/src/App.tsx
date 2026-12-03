@@ -4,7 +4,7 @@ import { Layout } from './components/Layout';
 import { RequireAuth } from './components/common';
 import { AuthProvider } from './lib/auth';
 import { CartProvider } from './lib/cart';
-import { ForgotPassword, Login, Register, ResetPassword } from './pages/Auth';
+import { ConfirmEmail, ForgotPassword, Login, Register, ResetPassword } from './pages/Auth';
 import Cart from './pages/Cart';
 import Checkout from './pages/Checkout';
 import Home from './pages/Home';
@@ -49,6 +49,7 @@ export default function App() {
               <Route path="entrar" element={<Login />} />
               <Route path="cadastro" element={<Register />} />
               <Route path="esqueci-senha" element={<ForgotPassword />} />
+              <Route path="confirmar-email" element={<ConfirmEmail />} />
               <Route path="redefinir-senha" element={<ResetPassword />} />
               <Route path="ajuda" element={<Help />} />
               <Route path="privacidade" element={<Privacy />} />
