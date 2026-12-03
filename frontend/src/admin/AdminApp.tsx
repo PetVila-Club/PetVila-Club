@@ -4,6 +4,8 @@ import { ApiError } from '../api/client';
 import { Logo } from '../components/Brand';
 import { adminApi, adminSession, type AdminMe, type Lookups } from './api';
 import './admin.css';
+import Alerts from './pages/Alerts';
+import Audit from './pages/Audit';
 import Boards from './pages/Boards';
 import Campaigns from './pages/Campaigns';
 import Costs from './pages/Costs';
@@ -17,9 +19,11 @@ import Plans from './pages/Plans';
 import Products from './pages/Products';
 import Projection from './pages/Projection';
 import Reviews from './pages/Reviews';
+import Settings from './pages/Settings';
 import Stock from './pages/Stock';
 import Subscriptions from './pages/Subscriptions';
 import Support from './pages/Support';
+import Taxonomy from './pages/Taxonomy';
 import Team from './pages/Team';
 import { AdminContext, Loading, useToasts } from './ui';
 
@@ -50,6 +54,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/admin/produtos', label: 'Produtos e estoque', icon: '▦' },
       { to: '/admin/estoque', label: 'Estoque e lotes', icon: '▥', show: (me) => !!me.can.stock_view },
       { to: '/admin/planos', label: 'Boxes e preços', icon: '▣' },
+      { to: '/admin/categorias', label: 'Categorias e atributos', icon: '☰' },
     ],
   },
   {
@@ -71,7 +76,12 @@ const NAV: { group: string; items: NavItem[] }[] = [
   },
   {
     group: 'Configurações',
-    items: [{ to: '/admin/equipe', label: 'Equipe e acessos', icon: '☺', show: (me) => !!me.can.team_manage }],
+    items: [
+      { to: '/admin/alertas', label: 'Alertas', icon: '⚑' },
+      { to: '/admin/configuracoes', label: 'Operação e integrações', icon: '⚙' },
+      { to: '/admin/auditoria', label: 'Auditoria', icon: '⌕', show: (me) => me.can.finance },
+      { to: '/admin/equipe', label: 'Equipe e acessos', icon: '☺', show: (me) => !!me.can.team_manage },
+    ],
   },
 ];
 
@@ -148,7 +158,7 @@ export default function AdminApp() {
             })}
           </nav>
           <div className="adm-side__foot">
-            <a href="/painel/" className="adm-side__link adm-side__link--muted">Painel técnico ↗</a>
+            {me.is_superuser && <a href="/painel/" className="adm-side__link adm-side__link--muted" title="Acesso de emergência, só superusuário">Painel técnico (emergência) ↗</a>}
             <a href="/" className="adm-side__link adm-side__link--muted">Ver a loja ↗</a>
             <div className="adm-side__user">
               <strong>{me.name}</strong>
@@ -172,6 +182,10 @@ export default function AdminApp() {
               <Route path="clientes" element={<Customers />} />
               <Route path="ocorrencias" element={<Incidents />} />
               <Route path="estoque" element={<Stock />} />
+              <Route path="categorias" element={<Taxonomy />} />
+              <Route path="alertas" element={<Alerts />} />
+              <Route path="configuracoes" element={<Settings />} />
+              <Route path="auditoria" element={<Audit />} />
               <Route path="atendimento" element={<Support />} />
               <Route path="avaliacoes" element={<Reviews />} />
               <Route path="produtos" element={<Products />} />

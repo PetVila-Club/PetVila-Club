@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from apps.notifications import admin_api as emails
 
-from . import billing, customers, fulfillment, operations, team, views
+from . import billing, customers, fulfillment, operations, settings_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -60,6 +60,18 @@ urlpatterns = [
     path("fiscal/<int:pk>/", fulfillment.fiscal_detail, name="admin-fiscal-detail"),
     path("kits/<int:pk>/", fulfillment.kit_detail, name="admin-kit-detail"),
     path("kit-lines/<int:pk>/swap/", fulfillment.kit_line_swap, name="admin-kit-line-swap"),
+    path("settings/", settings_admin.settings_list, name="admin-settings"),
+    path("settings/<slug:key>/", settings_admin.setting_detail, name="admin-setting-detail"),
+    path("alerts/manage/", settings_admin.alerts_admin, name="admin-alerts-manage"),
+    path("alerts/<int:pk>/", settings_admin.alert_detail, name="admin-alert-detail"),
+    path("audit/", settings_admin.audit_log, name="admin-audit"),
+    path("integrations/", settings_admin.integrations, name="admin-integrations"),
+    path("taxonomy/", settings_admin.taxonomy, name="admin-taxonomy"),
+    path("taxonomy/<str:kind>/", settings_admin.taxonomy_item, name="admin-taxonomy-create"),
+    path("taxonomy/<str:kind>/<int:pk>/", settings_admin.taxonomy_item, name="admin-taxonomy-item"),
+    path("shipping-zones/", settings_admin.shipping_zones, name="admin-shipping-zones"),
+    path("shipping-zones/<int:pk>/", settings_admin.shipping_zone_detail, name="admin-shipping-zone"),
+    path("composition-slots/<int:pk>/", settings_admin.composition_slots, name="admin-composition-slots"),
     path("payments/", billing.payments_list, name="admin-payments"),
     path("payments/<int:pk>/", billing.payment_detail, name="admin-payment-detail"),
     path("payments/<int:pk>/refund/", billing.payment_refund, name="admin-payment-refund"),

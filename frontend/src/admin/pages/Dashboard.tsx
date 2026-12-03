@@ -23,7 +23,7 @@ export default function Dashboard() {
     { label: 'Kits para revisar', value: q.kits_to_review, to: '/admin/curadoria' },
     { label: 'Kits para fechar', value: q.kits_to_close, to: '/admin/curadoria' },
     { label: 'Expedições abertas', value: q.shipments_open, to: '/admin/expedicao' },
-    { label: 'Alertas abertos', value: q.open_alerts, to: '/painel/core/operationalalert/', external: true },
+    { label: 'Alertas abertos', value: q.open_alerts, to: '/admin/alertas' },
   ];
 
   return (
@@ -61,9 +61,7 @@ export default function Dashboard() {
 
       <h2 className="adm-section-title">Rotina do dia</h2>
       <div className="adm-queues">
-        {queues.map((qq) => qq.external ? (
-          <a key={qq.label} href={qq.to} className={`adm-queue ${qq.value ? 'is-hot' : ''}`}><span>{qq.label}</span><strong>{qq.value}</strong></a>
-        ) : (
+        {queues.map((qq) => (
           <Link key={qq.label} to={qq.to} className={`adm-queue ${qq.value ? 'is-hot' : ''}`}><span>{qq.label}</span><strong>{qq.value}</strong></Link>
         ))}
       </div>

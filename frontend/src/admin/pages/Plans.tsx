@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { adminApi, type AdminPlan, type OfferRow, useAdminApi } from '../api';
 import { boxColor } from '../charts';
+import SlotsDrawer from './SlotsDrawer';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Loading, MarginBar, MoneyInput, PageHeader, statusTone, useAction, useAdmin } from '../ui';
 
 const MODALITIES = [1, 3, 6, 12];
@@ -11,6 +12,7 @@ export default function Plans() {
   const { data, error, reload } = useAdminApi<AdminPlan[]>('/admin/plans/');
   const [editPlan, setEditPlan] = useState<AdminPlan | null>(null);
   const [priceFor, setPriceFor] = useState<AdminPlan | null>(null);
+  const [slotsFor, setSlotsFor] = useState<number | null>(null);
   const { busy, run } = useAction();
   const gestor = me.can.plans_edit;
 
@@ -96,7 +98,7 @@ export default function Plans() {
                       {(comp.status === 'draft' || comp.status === 'in_review') && <Btn size="sm" onClick={() => compAction(comp.id, 'approve')}>Aprovar</Btn>}
                       {comp.status === 'approved' && gestor && <Btn size="sm" variant="primary" onClick={() => compAction(comp.id, 'publish')}>Publicar</Btn>}
                       {comp.status === 'published' && <Btn size="sm" onClick={() => compAction(comp.id, 'clone')}>Criar rascunho para editar</Btn>}
-                      <a className="adm-btn adm-btn--sm adm-btn--ghost" href={`/painel/plans/compositionversion/${comp.id}/change/`}>Editar vagas ↗</a>
+                      <Btn size="sm" variant="ghost" onClick={() => setSlotsFor(comp.id)}>{comp.status === 'draft' ? 'Editar vagas' : 'Ver vagas'}</Btn>
                     </div>
                   </div>
                 )}
@@ -115,6 +117,7 @@ export default function Plans() {
 
       <PlanDrawer plan={editPlan} onClose={() => setEditPlan(null)} onSaved={() => { setEditPlan(null); reload(); }} />
       <PriceDrawer plan={priceFor} onClose={() => setPriceFor(null)} onSaved={() => { setPriceFor(null); reload(); }} />
+      {slotsFor !== null && <SlotsDrawer id={slotsFor} onClose={() => setSlotsFor(null)} onChange={reload} />}
     </div>
   );
 }
