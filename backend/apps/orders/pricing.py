@@ -73,12 +73,40 @@ def unit_price(sku: SKU, member: bool) -> int:
     return sku.price_cents
 
 
+def recurring_discount_rate() -> float:
+    """Desconto de recorrência da ração, configurado no /admin (Campanhas e cupons > Recorrência)."""
+    try:
+        rate = float(get_setting("food_recurring_discount_rate") or 0)
+    except (TypeError, ValueError):
+        rate = 0.0
+    return min(max(rate, 0.0), 0.9)
+
+
+def recurring_eligible(sku: SKU) -> bool:
+    return bool(sku.product.is_recurring_food and sku.price_cents)
+
+
+def recurring_unit_price(sku: SKU, member: bool) -> int:
+    """Preço unitário da ração quando vira pedido recorrente mensal.
+
+    Parte do preço que a pessoa pagaria hoje (preço de membro para assinante do Club) e aplica o desconto
+    de recorrência. Se o desconto não somar com o preço de membro, o membro paga o menor dos dois.
+    """
+    base = unit_price(sku, member)
+    rate = recurring_discount_rate()
+    full = sku.price_cents or 0
+    if base < full and not get_setting("food_recurring_discount_with_member_price"):
+        return min(base, full - round(full * rate))
+    return base - round(base * rate)
+
+
 @dataclass
 class QuoteLine:
     sku: SKU
     quantity: int
     list_price_cents: int
     unit_price_cents: int
+    member: bool = False
 
     @property
     def total_cents(self) -> int:
@@ -104,6 +132,8 @@ class QuoteLine:
             "total_cents": self.total_cents,
             "member_unit_price_cents": self.member_unit_price_cents,
             "available": self.sku.available_quantity(),
+            # Ração que pode virar pedido recorrente mensal: preço por unidade com o desconto de recorrência.
+            "recurring_unit_price_cents": recurring_unit_price(self.sku, self.member) if recurring_eligible(self.sku) else None,
         }
 
 
@@ -174,6 +204,7 @@ class Quote:
             "zone": self.zone.name if self.zone else None,
             "problems": self.problems,
             "can_checkout": not self.problems,
+            "recurring_discount_rate": recurring_discount_rate(),
         }
 
 
@@ -206,7 +237,7 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
         if sku.available_quantity() < qty:
             problems.append(f"{sku.display_name}: só {sku.available_quantity()} unidade(s) disponível(is).")
         lines.append(QuoteLine(sku=sku, quantity=qty, list_price_cents=sku.price_cents,
-                               unit_price_cents=unit_price(sku, member)))
+                               unit_price_cents=unit_price(sku, member), member=member))
 
     zone = None
     shipping = 0

@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { adminApi, type Campaign, type Coupon, useAdminApi } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, statusTone, Tabs, useAction, useAdmin } from '../ui';
 
-type Tab = 'campaigns' | 'coupons';
+import RecurringFood from './RecurringFood';
+
+type Tab = 'campaigns' | 'coupons' | 'recurring';
 
 export default function Campaigns() {
   const { me } = useAdmin();
@@ -25,7 +27,7 @@ export default function Campaigns() {
     <div>
       <PageHeader title="Campanhas e cupons"
         subtitle="Planeje campanhas, acompanhe investimento e retorno, e crie cupons para a loja. Cupom vale na loja avulsa; membros do Club já têm preço próprio e só usam cupom quando você permitir."
-        actions={canEdit && (tab === 'campaigns'
+        actions={canEdit && tab !== 'recurring' && (tab === 'campaigns'
           ? <Btn variant="primary" onClick={newCampaign}>Nova campanha</Btn>
           : <Btn variant="primary" onClick={() => newCoupon()}>Novo cupom</Btn>)} />
 
@@ -36,7 +38,7 @@ export default function Campaigns() {
         <Kpi label="Retorno (ROAS)" value={totals.spent ? `${(totals.revenue / totals.spent).toFixed(2).replace('.', ',')}×` : '—'} />
       </div>
 
-      <div className="adm-section"><Tabs value={tab} onChange={setTab} items={[{ value: 'campaigns', label: 'Campanhas' }, { value: 'coupons', label: 'Cupons' }]} /></div>
+      <div className="adm-section"><Tabs value={tab} onChange={setTab} items={[{ value: 'campaigns', label: 'Campanhas' }, { value: 'coupons', label: 'Cupons' }, { value: 'recurring', label: 'Ração todo mês' }]} /></div>
 
       {tab === 'campaigns' && (campaigns.error ? <ErrorBox error={campaigns.error} retry={campaigns.reload} /> : !campaigns.data ? <Loading /> :
         campaigns.data.length === 0 ? <Card className="adm-section"><EmptyState title="Nenhuma campanha ainda">Cadastre a próxima ação (Instagram, influenciador, evento) com orçamento e cupom para medir o retorno.</EmptyState></Card> : (
@@ -68,6 +70,8 @@ export default function Campaigns() {
             ))}
           </div>
         ))}
+
+      {tab === 'recurring' && <RecurringFood />}
 
       {tab === 'coupons' && (
         <Card className="adm-section" flush>

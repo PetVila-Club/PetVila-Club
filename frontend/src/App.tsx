@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { RequireAuth } from './components/common';
 import { AuthProvider } from './lib/auth';
@@ -13,7 +13,6 @@ import Plans from './pages/Plans';
 import ProductPage from './pages/ProductPage';
 import { Help, NotFound, Privacy, SimulatedPayment, Terms } from './pages/Static';
 import Store from './pages/Store';
-import SubscribeFood from './pages/SubscribeFood';
 import SubscribePlan from './pages/SubscribePlan';
 import SubscriptionConfirmation from './pages/SubscriptionConfirmation';
 import { Addresses, Orders, Payments, Profile, Support } from './pages/vila/Account';
@@ -43,7 +42,8 @@ export default function App() {
               <Route path="checkout" element={guard(<Checkout />)} />
               <Route path="pedido/:id" element={guard(<OrderConfirmation />)} />
               <Route path="assinar/:code" element={guard(<SubscribePlan />)} />
-              <Route path="assinar-racao/:slug/:skuId" element={guard(<SubscribeFood />)} />
+              {/* Ração recorrente agora é escolhida ao pôr no carrinho: links antigos levam à página do produto. */}
+              <Route path="assinar-racao/:slug/:skuId" element={<LegacyFoodRedirect />} />
               <Route path="assinatura/confirmada" element={guard(<SubscriptionConfirmation />)} />
               <Route path="pagamento-simulado/:id" element={<SimulatedPayment />} />
               <Route path="entrar" element={<Login />} />
@@ -72,4 +72,9 @@ export default function App() {
       </CartProvider>
     </AuthProvider>
   );
+}
+
+function LegacyFoodRedirect() {
+  const { slug } = useParams();
+  return <Navigate to={`/loja/${slug}`} replace />;
 }

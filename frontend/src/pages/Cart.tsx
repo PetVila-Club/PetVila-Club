@@ -1,59 +1,79 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
-import type { Quote } from '../api/types';
+import type { FoodQuote, Quote } from '../api/types';
 import { ClubCartOffer } from '../components/Club';
 import { Alert, Empty, Spinner } from '../components/common';
-import { useCart } from '../lib/cart';
+import { pct, RecurringToggle } from '../components/Recurring';
+import { RECURRING_MAX_QTY, useCart } from '../lib/cart';
 import { money } from '../lib/format';
 import { errorMessage } from '../lib/useApi';
+import '../components/recurring.css';
 
 export default function Cart() {
   const cart = useCart();
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [food, setFood] = useState<FoodQuote | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!cart.items.length) {
-      setQuote(null);
-      return;
-    }
-    api<Quote>('/checkout/quote/', { body: { items: cart.items.map(({ sku_id, quantity }) => ({ sku_id, quantity })) } })
-      .then((q) => { setQuote(q); setError(''); })
+    const once = cart.oneTime.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
+    const monthly = cart.recurring.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
+    Promise.all([
+      once.length ? api<Quote>('/checkout/quote/', { body: { items: once } }) : Promise.resolve(null),
+      monthly.length ? api<FoodQuote>('/checkout/food/quote/', { body: { items: monthly } }) : Promise.resolve(null),
+    ])
+      .then(([q, f]) => { setQuote(q); setFood(f); setError(''); })
       .catch((err) => setError(errorMessage(err)));
-  }, [cart.items]);
+  }, [cart.items]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!cart.items.length) {
     return <div className="wrap page"><Empty title="Seu carrinho está vazio"><Link to="/loja" className="btn">Ir para a loja</Link></Empty></div>;
   }
 
+  const ready = (!cart.oneTime.length || quote) && (!cart.recurring.length || food);
+  const rate = food?.discount_rate ?? quote?.recurring_discount_rate ?? 0;
+  const problems = [...(quote?.problems || []), ...(food?.problems || [])];
+
   return (
     <div className="wrap page">
       <header className="page__head">
         <h1>Carrinho</h1>
-        <p>Itens avulsos da loja. Assinaturas de kit e ração têm contratação própria, com condições e cobranças separadas.</p>
+        <p>Ração pode vir só desta vez ou todo mês{rate > 0 ? `, com ${pct(rate)} de desconto` : ''}. Os boxes do Club têm contratação própria.</p>
       </header>
       {error && <Alert tone="error">{error}</Alert>}
-      {!quote && !error && <Spinner />}
-      {quote && (
+      {!ready && !error && <Spinner />}
+      {ready && (
         <div className="grid grid--2" style={{ alignItems: 'start' }}>
           <ul className="list card">
             {cart.items.map((item) => {
-              const line = quote.lines.find((l) => l.sku_id === item.sku_id);
+              const line = item.recurring ? undefined : quote?.lines.find((l) => l.sku_id === item.sku_id);
+              const fline = item.recurring ? food?.lines.find((l) => l.sku_id === item.sku_id) : undefined;
+              const eligible = item.recurring || (line?.recurring_unit_price_cents ?? null) !== null;
+              const max = item.recurring ? RECURRING_MAX_QTY : 50;
               return (
                 <li className="list__item" key={item.sku_id}>
                   <div>
-                    <strong>{line?.name || item.name}</strong>
+                    <strong>{line?.name || fline?.name || item.name}</strong>
                     <p className="small muted">
-                      {line ? `${money(line.unit_price_cents)} cada` : 'Indisponível'}
-                      {line && line.unit_price_cents < line.list_price_cents ? ' · preço de membro' : ''}
+                      {fline ? <>{money(fline.unit_price_cents)} cada entrega mensal{fline.discount_cents > 0 ? ` · economia de ${money(fline.discount_cents)}/mês` : ''}</>
+                        : line ? <>{money(line.unit_price_cents)} cada{line.unit_price_cents < line.list_price_cents ? ' · preço de membro' : ''}</>
+                          : 'Indisponível'}
                     </p>
+                    {eligible && (
+                      <div className="rec-line__meta">
+                        <RecurringToggle recurring={!!item.recurring} rate={rate} label={item.name} onChange={(v) => cart.setRecurring(item.sku_id, v)} />
+                        {!item.recurring && line?.recurring_unit_price_cents != null && line.recurring_unit_price_cents < line.unit_price_cents && (
+                          <span className="small muted">todo mês por {money(line.recurring_unit_price_cents)}</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="btn-row">
                     <div className="qty" aria-label={`Quantidade de ${item.name}`}>
                       <button type="button" aria-label="Diminuir" onClick={() => cart.setQuantity(item.sku_id, item.quantity - 1)}>−</button>
                       <span>{item.quantity}</span>
-                      <button type="button" aria-label="Aumentar" onClick={() => cart.setQuantity(item.sku_id, item.quantity + 1)}>+</button>
+                      <button type="button" aria-label="Aumentar" disabled={item.quantity >= max} onClick={() => cart.setQuantity(item.sku_id, item.quantity + 1)}>+</button>
                     </div>
                     <button type="button" className="btn--link small" onClick={() => cart.remove(item.sku_id)}>Remover</button>
                   </div>
@@ -64,16 +84,28 @@ export default function Cart() {
           <div className="stack">
           <aside className="card card--strong stack">
             <h2 style={{ fontSize: 'var(--step-1)' }}>Resumo</h2>
-            <div className="summary">
-              <div className="summary__row"><span>Subtotal</span><span>{money(quote.subtotal_cents)}</span></div>
-              {quote.discount_cents > 0 && <div className="summary__row"><span>Preço de membro</span><span>− {money(quote.discount_cents)}</span></div>}
-              <div className="summary__row"><span>Frete</span><span className="muted">calculado no checkout</span></div>
-            </div>
-            {quote.problems.map((p) => <Alert tone="warn" key={p}>{p}</Alert>)}
-            <Link to="/checkout" className="btn btn--brand btn--block" aria-disabled={quote.problems.length > 0}
-              onClick={(e) => { if (quote.problems.length) e.preventDefault(); }}>Continuar para o checkout</Link>
+            {quote && (
+              <div className="summary">
+                {food && <p className="small"><strong>Compra única</strong></p>}
+                <div className="summary__row"><span>Subtotal</span><span>{money(quote.subtotal_cents)}</span></div>
+                {quote.discount_cents > 0 && <div className="summary__row"><span>Preço de membro</span><span>− {money(quote.discount_cents)}</span></div>}
+                <div className="summary__row"><span>Frete</span><span className="muted">calculado no checkout</span></div>
+              </div>
+            )}
+            {food && (
+              <div className="summary">
+                <p className="small"><strong>Todo mês</strong></p>
+                <div className="summary__row"><span>Ração por entrega</span><span>{money(food.merchandise_cents + food.discount_cents)}</span></div>
+                {food.discount_cents > 0 && <div className="summary__row"><span>Desconto de recorrência ({pct(food.discount_rate)})</span><span>− {money(food.discount_cents)}</span></div>}
+                <div className="summary__row summary__row--total"><span>Por mês</span><span>{money(food.merchandise_cents)} + frete</span></div>
+                <p className="small muted">Cobrança mensal automática no cartão de crédito. Pause ou cancele quando quiser.</p>
+              </div>
+            )}
+            {problems.map((p) => <Alert tone="warn" key={p}>{p}</Alert>)}
+            <Link to="/checkout" className="btn btn--brand btn--block" aria-disabled={problems.length > 0}
+              onClick={(e) => { if (problems.length) e.preventDefault(); }}>Continuar para o checkout</Link>
           </aside>
-          <ClubCartOffer quote={quote} />
+          {quote && <ClubCartOffer quote={quote} />}
           </div>
         </div>
       )}

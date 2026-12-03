@@ -1,7 +1,8 @@
-from rest_framework import serializers, viewsets
-from rest_framework.decorators import action, api_view
+from rest_framework import permissions, serializers, viewsets
+from rest_framework.decorators import action, api_view, authentication_classes, permission_classes
 from rest_framework.response import Response
 
+from apps.catalog.views import OptionalJWTAuthentication
 from apps.orders.views import client_ip
 from apps.payments.serializers import PaymentSerializer
 
@@ -10,9 +11,11 @@ from .models import BoxChange, Cycle, Subscription
 from .services import (
     cancel_subscription,
     contract_food,
+    contract_food_items,
     contract_kits,
     cutoff_for,
     pause_subscription,
+    quote_food,
     resume_subscription,
 )
 
@@ -182,6 +185,16 @@ def contract_kit_view(request):
 
 @api_view(["POST"])
 def contract_food_view(request):
+    if request.data.get("items") is not None:
+        subs = contract_food_items(
+            request.user, items=request.data.get("items"), address_id=request.data.get("address_id"),
+            billing_type=request.data.get("billing_type", ""),
+            expected_total_cents=int(request.data.get("expected_total_cents") or -1),
+            accept_terms=bool(request.data.get("accept_terms")),
+            checkout_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key", ""),
+            ip=client_ip(request),
+        )
+        return Response({"subscriptions": SubscriptionSerializer(subs, many=True).data}, status=201)
     sub = contract_food(
         request.user,
         sku_id=int(request.data.get("sku_id") or 0),
@@ -196,3 +209,11 @@ def contract_food_view(request):
         ip=client_ip(request),
     )
     return Response({"subscriptions": [SubscriptionSerializer(sub).data]}, status=201)
+
+
+@api_view(["POST"])
+@authentication_classes([OptionalJWTAuthentication])
+@permission_classes([permissions.AllowAny])
+def quote_food_view(request):
+    """Ração marcada como "receber todo mês" no carrinho: preço por entrega com o desconto de recorrência."""
+    return Response(quote_food(request.user, request.data.get("items") or [], request.data.get("cep")))

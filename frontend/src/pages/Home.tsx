@@ -57,10 +57,6 @@ export default function Home() {
               {d.children.length > 0 && <span className="cat-tile__subs">{d.children.slice(0, 3).map((c) => c.name).join(' · ')}</span>}
             </Link>
           ))}
-          <Link to="/loja?food=1" className="cat-tile" style={{ ['--hue' as string]: 'var(--terra)' }}>
-            <span className="cat-tile__art" aria-hidden="true"><DogArt /></span>
-            <span className="cat-tile__name">Ração recorrente</span>
-          </Link>
         </nav>
       )}
 

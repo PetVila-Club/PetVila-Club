@@ -15,6 +15,7 @@ from apps.core.exceptions import ConflictError, DomainError
 from apps.core.models import OperationalAlert
 from apps.core.services import Roles, audit, get_setting, has_role, raise_alert
 from apps.orders.models import ShippingZone
+from apps.orders.pricing import recurring_discount_rate
 from apps.payments.asaas import AsaasError, get_client
 from apps.plans.models import Plan
 
@@ -173,8 +174,11 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
 
 
 def _food_price(user, sku_id: int, quantity: int, expected_price_cents: int, *, member: bool):
-    """Valida a ração e devolve (sku, preço total). Preço de membro para assinante ou contratação junto do kit."""
-    from apps.orders.pricing import is_member, unit_price
+    """Valida a ração e devolve (sku, preço total) já com o desconto de recorrência.
+
+    Preço de membro para assinante ou contratação junto do kit; sobre ele, o desconto de recorrência do /admin.
+    """
+    from apps.orders.pricing import is_member, recurring_unit_price
 
     if quantity < 1 or quantity > 10:
         raise DomainError("Quantidade inválida.")
@@ -185,7 +189,7 @@ def _food_price(user, sku_id: int, quantity: int, expected_price_cents: int, *, 
         raise DomainError("Esta ração não está disponível para recorrência.")
     if sku.missing_sale_data():
         raise DomainError("Esta ração está temporariamente indisponível.")
-    price = unit_price(sku, member or is_member(user)) * quantity
+    price = recurring_unit_price(sku, member or is_member(user)) * quantity
     if price != expected_price_cents:
         raise ConflictError("O valor da ração foi atualizado. Revise antes de confirmar.", code="total_changed",
                             data={"price_cents": price})
@@ -194,8 +198,13 @@ def _food_price(user, sku_id: int, quantity: int, expected_price_cents: int, *, 
 
 def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, address_id: int, billing_type: str,
                   dog_id: int | None, expected_price_cents: int, accept_terms: bool, checkout_key: str,
-                  ip: str = "", member_price: bool = False) -> Subscription:
-    """RAC-01: ração contratada sem depender de kit, com SKU e quantidade preservados."""
+                  ip: str = "", member_price: bool = False, shipping_cents: int | None = None,
+                  group_key: str = "") -> Subscription:
+    """RAC-01: ração contratada sem depender de kit, com SKU e quantidade preservados.
+
+    `shipping_cents` substitui o frete da região quando várias rações recorrentes saem do mesmo carrinho
+    (o frete é cobrado uma vez só, na primeira). `group_key` liga as recorrências da mesma compra.
+    """
     if not accept_terms:
         raise DomainError("É preciso aceitar as condições da recorrência.")
     _check_recurring_billing(billing_type)
@@ -213,13 +222,16 @@ def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, addr
             user=user, checkout_key=checkout_key, dog=dog, kind=Subscription.Kind.FOOD,
             defaults=dict(
                 sku=sku, quantity=quantity, frequency_days=frequency_days, price_cents=price,
-                shipping_cents=zone.price_cents if zone else 0, billing_type=billing_type,
+                shipping_cents=shipping_cents if shipping_cents is not None else (zone.price_cents if zone else 0),
+                billing_type=billing_type,
                 shipping_address=address.snapshot(),
                 accepted_terms={
                     "terms_version": SUBSCRIPTION_TERMS_VERSION, "sku": sku.snapshot(), "quantity": quantity,
                     "frequency_days": frequency_days, "price_cents": price, "accepted_at": timezone.now().isoformat(),
                     "ip": ip, "text": "Recorrência de ração sem troca automática de marca ou fórmula.",
                     "member_price": price < sku.price_cents * quantity,
+                    "recurring_discount_rate": recurring_discount_rate(),
+                    "group_key": group_key,
                 },
             ),
         )
@@ -229,6 +241,98 @@ def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, addr
     if not sub.asaas_subscription_id:
         _start_provider_subscription(sub, f"PetVila Club · Ração {sku.display_name}", FOOD_FREQUENCIES[frequency_days])
     return sub
+
+
+# ---------------- Ração recorrente a partir do carrinho ----------------
+
+MAX_FOOD_ITEMS = 5
+
+
+def _food_items(items) -> list[tuple[int, int]]:
+    merged: dict[int, int] = {}
+    for item in items or []:
+        try:
+            sku_id, qty = int(item["sku_id"]), int(item.get("quantity") or 1)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise DomainError("Item de recorrência inválido.")
+        merged[sku_id] = merged.get(sku_id, 0) + qty
+    if not merged:
+        raise DomainError("Nenhuma ração marcada para receber todo mês.")
+    if len(merged) > MAX_FOOD_ITEMS:
+        raise DomainError(f"No máximo {MAX_FOOD_ITEMS} rações recorrentes por compra.")
+    return list(merged.items())
+
+
+def _food_shipping(cep: str, merchandise_cents: int) -> tuple[ShippingZone | None, int]:
+    zone = ShippingZone.for_cep(cep) if cep else None
+    if zone is None:
+        return None, 0
+    free = zone.free_above_cents and merchandise_cents >= zone.free_above_cents
+    return zone, 0 if free else zone.price_cents
+
+
+def quote_food(user, items, cep: str | None = None) -> dict:
+    """Resumo da ração recorrente do carrinho: preço por entrega com desconto de recorrência e frete único."""
+    from apps.catalog.originals import sku_blocked
+    from apps.orders.pricing import is_member, recurring_eligible, recurring_unit_price, unit_price
+
+    member = is_member(user)
+    pairs = _food_items(items)
+    skus = {s.pk: s for s in SKU.objects.select_related("product").filter(pk__in=[p for p, _ in pairs], is_active=True)}
+    lines, problems = [], []
+    for sku_id, qty in pairs:
+        sku = skus.get(sku_id)
+        if sku is None or not recurring_eligible(sku) or sku_blocked(sku) or sku.missing_sale_data():
+            problems.append(f"{sku.display_name if sku else 'Produto'} não está disponível para recorrência.")
+            continue
+        if qty < 1 or qty > 10:
+            problems.append(f"{sku.display_name}: escolha de 1 a 10 unidades por entrega.")
+            continue
+        base, unit = unit_price(sku, member), recurring_unit_price(sku, member)
+        lines.append({"sku_id": sku.pk, "sku_code": sku.code, "name": sku.display_name, "quantity": qty,
+                      "list_price_cents": sku.price_cents, "base_unit_price_cents": base, "unit_price_cents": unit,
+                      "total_cents": unit * qty, "discount_cents": (base - unit) * qty})
+    merchandise = sum(line["total_cents"] for line in lines)
+    zone, shipping = _food_shipping(cep or "", merchandise)
+    if cep and zone is None:
+        problems.append("Ainda não entregamos neste CEP. Estamos ampliando as regiões atendidas.")
+    return {
+        "lines": lines, "discount_rate": recurring_discount_rate(), "member_pricing": member,
+        "merchandise_cents": merchandise, "discount_cents": sum(line["discount_cents"] for line in lines),
+        "shipping_cents": shipping, "total_per_delivery_cents": merchandise + shipping,
+        "zone": zone.name if zone else None, "eta_days": zone.eta_days if zone else None,
+        "problems": problems, "can_checkout": bool(lines) and not problems,
+    }
+
+
+def contract_food_items(user, *, items, address_id: int, billing_type: str, expected_total_cents: int,
+                        accept_terms: bool, checkout_key: str, ip: str = "") -> list[Subscription]:
+    """Ração marcada como "receber todo mês" no carrinho: uma recorrência mensal por SKU, frete cobrado uma vez.
+
+    Cada SKU vira a sua assinatura de ração (cobrança e ciclo próprios, como antes). O frete do grupo entra só
+    na primeira, para o cliente não pagar um frete por ração.
+    """
+    if not accept_terms:
+        raise DomainError("É preciso aceitar as condições da recorrência.")
+    _check_recurring_billing(billing_type)
+    if not checkout_key:
+        raise DomainError("Chave de idempotência ausente.")
+    address = _check_address(user, address_id)
+    quote = quote_food(user, items, address.cep_digits)
+    if quote["problems"]:
+        raise DomainError(quote["problems"][0])
+    if quote["total_per_delivery_cents"] != expected_total_cents:
+        raise ConflictError("O valor da recorrência foi atualizado. Revise antes de confirmar.", code="total_changed",
+                            data={"food_quote": quote})
+    subs = []
+    for i, line in enumerate(quote["lines"]):
+        subs.append(contract_food(
+            user, sku_id=line["sku_id"], quantity=line["quantity"], frequency_days=30, address_id=address_id,
+            billing_type=billing_type, dog_id=None, expected_price_cents=line["total_cents"], accept_terms=True,
+            checkout_key=f"{checkout_key}:{line['sku_id']}", ip=ip,
+            shipping_cents=quote["shipping_cents"] if i == 0 else 0, group_key=checkout_key,
+        ))
+    return subs
 
 
 # ---------------- Ciclos a partir de cobranças ----------------

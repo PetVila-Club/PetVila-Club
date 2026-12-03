@@ -15,12 +15,22 @@ export default function SubscriptionConfirmation() {
   if (loading && !data) return <Spinner />;
   const subs = (data || []).filter((s) => ids.includes(String(s.id)));
   if (!subs.length) return <div className="wrap page"><Alert tone="error">Não encontramos esta contratação. Veja em Minha Vila.</Alert></div>;
+  const onlyFood = subs.every((s) => s.kind === 'food');
 
   return (
     <div className="wrap page">
       <header className="page__head">
-        <h1>Bem-vindos à Vila.</h1>
-        <p>Cada assinatura tem número próprio e cobrança própria. O estado abaixo é o real: a curadoria só começa depois que o pagamento é confirmado.</p>
+        {onlyFood ? (
+          <>
+            <h1>Ração todo mês, confirmada.</h1>
+            <p>Cada ração tem número e cobrança mensal próprios no cartão. A primeira entrega sai assim que o pagamento é confirmado.</p>
+          </>
+        ) : (
+          <>
+            <h1>Bem-vindos à Vila.</h1>
+            <p>Cada assinatura tem número próprio e cobrança própria. O estado abaixo é o real: a curadoria só começa depois que o pagamento é confirmado.</p>
+          </>
+        )}
       </header>
       <div className="grid grid--2">
         {subs.map((s) => (
@@ -31,7 +41,7 @@ export default function SubscriptionConfirmation() {
             </div>
             <p className="small muted">Assinatura {s.number} · {money(s.total_per_cycle_cents)} por ciclo</p>
             {s.pending_payment ? <PaymentBox payment={s.pending_payment} onChange={() => reload()} /> : (
-              s.status === 'active' ? <Alert tone="ok">Pagamento confirmado. A curadoria do primeiro kit já começou.</Alert>
+              s.status === 'active' ? <Alert tone="ok">{s.kind === 'food' ? 'Pagamento confirmado. A primeira entrega já está em separação.' : 'Pagamento confirmado. A curadoria do primeiro kit já começou.'}</Alert>
                 : <Alert tone="info">A cobrança está sendo gerada pelo provedor. Atualize em instantes.</Alert>
             )}
           </section>
@@ -51,7 +61,7 @@ export default function SubscriptionConfirmation() {
         )}
       </div>
       {params.get('carrinho') === 'revisar' && (
-        <Alert tone="warn">Os itens do carrinho não entraram nesta contratação porque os valores mudaram. <Link to="/carrinho">Revise o carrinho</Link>.</Alert>
+        <Alert tone="warn">Os itens de compra única não entraram nesta contratação porque os valores mudaram. <Link to="/carrinho">Revise o carrinho</Link>.</Alert>
       )}
       <div className="btn-row" style={{ marginTop: '2rem' }}>
         <Link to="/minha-vila/assinaturas" className="btn">Ir para Minha Vila</Link>

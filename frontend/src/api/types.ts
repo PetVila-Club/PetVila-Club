@@ -6,6 +6,8 @@ export interface SKU {
   price_cents: number | null; list_price_cents: number | null; member_price_cents: number | null;
   net_weight_g: number | null; weight_g: number | null; available: number; sellable: boolean;
   contains: Tag[]; suitable_sizes: string[];
+  /** Ração que pode virar pedido recorrente mensal: preço por unidade com o desconto de recorrência. */
+  recurring_price_cents?: number | null; recurring_member_price_cents?: number | null;
 }
 
 export interface StoreCategoryRef { slug: string; name: string; parent: { slug: string; name: string } | null }
@@ -16,7 +18,11 @@ export interface ProductSummary {
   is_recurring_food: boolean; is_originals: boolean; from_price_cents: number | null; from_list_price_cents: number | null; from_member_price_cents: number | null;
   sellable: boolean;
 }
-export interface Product extends ProductSummary { description: string; conservation: string; skus: SKU[]; images?: string[] }
+export interface Product extends ProductSummary {
+  description: string; conservation: string; skus: SKU[]; images?: string[];
+  /** Desconto de recorrência (0,10 = 10%) quando a ração vira pedido mensal; null se o produto não permite. */
+  recurring_discount_rate?: number | null;
+}
 
 export interface OfferPrice { commitment_months: number; price_cents: number }
 export interface Offer {
@@ -59,6 +65,18 @@ export interface Payment {
 export interface QuoteLine {
   sku_id: number; sku_code: string; name: string; quantity: number; list_price_cents: number; unit_price_cents: number;
   total_cents: number; member_unit_price_cents: number; available: number;
+  /** Preço por unidade se o item virar pedido recorrente mensal; null quando o produto não permite. */
+  recurring_unit_price_cents?: number | null;
+}
+/** Ração marcada para "receber todo mês" no carrinho. */
+export interface FoodQuoteLine {
+  sku_id: number; sku_code: string; name: string; quantity: number; list_price_cents: number;
+  base_unit_price_cents: number; unit_price_cents: number; total_cents: number; discount_cents: number;
+}
+export interface FoodQuote {
+  lines: FoodQuoteLine[]; discount_rate: number; member_pricing: boolean; merchandise_cents: number; discount_cents: number;
+  shipping_cents: number; total_per_delivery_cents: number; zone: string | null; eta_days: number | null;
+  problems: string[]; can_checkout: boolean;
 }
 export interface ClubOffer {
   plan_code: string; plan_name: string; tagline: string; highlight: boolean; price_cents: number; from_price_cents: number;
@@ -72,6 +90,8 @@ export interface Quote {
   /** Já assinou o Club (mesmo aguardando pagamento ou pausado): nunca mostrar a oferta de assinatura. */
   subscriber?: boolean;
   credit_available_cents?: number;
+  /** Desconto de recorrência (0,10 = 10%) para ração marcada "todo mês". */
+  recurring_discount_rate?: number;
   member_discount_cents?: number;
   coupon_discount_cents?: number;
   coupon?: { code: string; valid: boolean; error: string | null; description: string;

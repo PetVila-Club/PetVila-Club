@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError, newIdempotencyKey } from '../api/client';
-import type { Address, Order, Quote } from '../api/types';
+import type { Address, FoodQuote, Order, Quote, Subscription } from '../api/types';
 import { AddressPicker, BillingPicker, CpfGate } from '../components/CheckoutParts';
 import { ClubCartOffer } from '../components/Club';
 import { Alert, Empty, Spinner } from '../components/common';
+import { pct } from '../components/Recurring';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
 import { money } from '../lib/format';
@@ -15,10 +16,15 @@ export default function Checkout() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const key = useRef(newIdempotencyKey());
+  const foodKey = useRef(newIdempotencyKey());
   const [addressId, setAddressId] = useState<number | null>(null);
   const [address, setAddress] = useState<Address | null>(null);
-  const [billing, setBilling] = useState('PIX');
+  const hasRecurring = cart.recurring.length > 0;
+  const hasOnce = cart.oneTime.length > 0;
+  // Ração recorrente é cobrada só no cartão; com ela no carrinho, o pedido inteiro vai no cartão.
+  const [billing, setBilling] = useState(hasRecurring ? 'CREDIT_CARD' : 'PIX');
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [food, setFood] = useState<FoodQuote | null>(null);
   const [accept, setAccept] = useState(false);
   const [useCredit, setUseCredit] = useState(true);
   const [error, setError] = useState('');
@@ -27,15 +33,28 @@ export default function Checkout() {
   const [couponInput, setCouponInput] = useState('');
   const [coupon, setCoupon] = useState('');
 
-  const items = cart.items.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
+  const items = cart.oneTime.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
+  const foodItems = cart.recurring.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
 
   useEffect(() => {
-    if (!address || !items.length) return;
+    if (hasRecurring && billing !== 'CREDIT_CARD') setBilling('CREDIT_CARD');
+  }, [hasRecurring, billing]);
+
+  useEffect(() => {
+    if (!address || !items.length) { setQuote(null); return; }
     api<Quote>('/checkout/quote/', { body: { items, cep: address.cep, coupon_code: coupon || undefined } })
       .then((q) => { setQuote(q); setError(''); })
       .catch((err) => setError(errorMessage(err)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, cart.items, coupon]);
+
+  useEffect(() => {
+    if (!address || !foodItems.length) { setFood(null); return; }
+    api<FoodQuote>('/checkout/food/quote/', { body: { items: foodItems, cep: address.cep } })
+      .then((f) => { setFood(f); setError(''); })
+      .catch((err) => setError(errorMessage(err)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address, cart.items]);
 
   if (!cart.items.length) return <div className="wrap page"><Empty title="Carrinho vazio"><Link className="btn" to="/loja">Ir para a loja</Link></Empty></div>;
 
@@ -47,13 +66,62 @@ export default function Checkout() {
     : Math.min(balance, Math.max(0, quote.total_cents - MIN_CHARGE));
   const appliedCredit = useCredit ? creditCents : 0;
   const toPay = quote ? quote.total_cents - appliedCredit : 0;
+  const foodNow = food ? food.total_per_delivery_cents : 0;
+  const ready = (!hasOnce || quote) && (!hasRecurring || food);
+  const canCheckout = Boolean(ready && (!quote || quote.can_checkout) && (!food || food.can_checkout));
+  const payNow = toPay + foodNow;
+
+  /** Ração "todo mês": vira recorrência mensal no cartão. Devolve os ids ou null se o valor mudou. */
+  const contractFood = async (): Promise<number[] | null> => {
+    if (!food) return [];
+    try {
+      const res = await api<{ subscriptions: Subscription[] }>('/checkout/food/', {
+        body: { items: foodItems, address_id: addressId, billing_type: 'CREDIT_CARD', expected_total_cents: food.total_per_delivery_cents, accept_terms: accept },
+        headers: { 'Idempotency-Key': foodKey.current },
+      });
+      return res.subscriptions.map((s) => s.id);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && err.data.food_quote) {
+        setFood(err.data.food_quote as FoodQuote);
+        setAccept(false);
+        setNotice(err.message);
+        return null;
+      }
+      throw err;
+    }
+  };
 
   const confirm = async () => {
-    if (!quote || !addressId) return;
+    if (!addressId || !canCheckout) return;
     setBusy(true);
     setError('');
     setNotice('');
     try {
+      const subIds = await contractFood();
+      if (subIds === null) return;
+      if (!quote) {
+        cart.clearKind(true);
+        navigate(`/assinatura/confirmada?ids=${subIds.join(',')}`, { replace: true });
+        return;
+      }
+      if (subIds.length) {
+        // A recorrência já foi criada: o pedido avulso segue à parte; se falhar, o carrinho guarda os itens.
+        const next = new URLSearchParams({ ids: subIds.join(',') });
+        cart.clearKind(true);
+        try {
+          const order = await api<Order>('/checkout/store/', {
+            body: { items, address_id: addressId, billing_type: billing, expected_total_cents: quote.total_cents, accept_terms: accept,
+              use_credit: useCredit && creditCents > 0, coupon_code: quote.coupon?.valid ? quote.coupon.code : '' },
+            headers: { 'Idempotency-Key': key.current },
+          });
+          cart.clearKind(false);
+          next.set('pedido', String(order.id));
+        } catch {
+          next.set('carrinho', 'revisar');
+        }
+        navigate(`/assinatura/confirmada?${next.toString()}`, { replace: true });
+        return;
+      }
       const order = await api<Order>('/checkout/store/', {
         body: { items, address_id: addressId, billing_type: billing, expected_total_cents: quote.total_cents, accept_terms: accept,
           use_credit: useCredit && creditCents > 0, coupon_code: quote.coupon?.valid ? quote.coupon.code : '' },
@@ -79,22 +147,42 @@ export default function Checkout() {
     <div className="wrap page">
       <header className="page__head">
         <h1>Checkout</h1>
-        <p>Compra avulsa da loja. Confira produtos, frete, prazo e total antes de confirmar.</p>
+        <p>{hasRecurring ? 'Ração todo mês e compra única. Confira cada parte, o frete e o total antes de confirmar.' : 'Compra avulsa da loja. Confira produtos, frete, prazo e total antes de confirmar.'}</p>
       </header>
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
         <div className="stack" style={{ ['--stack' as string]: '1.75rem' }}>
           {quote && <ClubCartOffer quote={quote} compact />}
           <CpfGate />
           <AddressPicker value={addressId} onChange={(id, a) => { setAddressId(id); setAddress(a); }} />
-          <BillingPicker value={billing} onChange={setBilling} />
+          <BillingPicker value={billing} onChange={setBilling} recurring={hasRecurring} />
         </div>
         <aside className="card card--strong stack" aria-labelledby="resumo">
           <h2 id="resumo" style={{ fontSize: 'var(--step-1)' }}>Resumo do pedido</h2>
-          {!quote && !address && <p className="muted">Preencha e salve o endereço de entrega para calcular frete, prazo e total.</p>}
-          {!quote && address && !error && <Spinner />}
-          {!quote && error && <Alert tone="error">{error}</Alert>}
-          {quote && (
+          {!address && <p className="muted">Preencha e salve o endereço de entrega para calcular frete, prazo e total.</p>}
+          {!ready && address && !error && <Spinner />}
+          {!ready && error && <Alert tone="error">{error}</Alert>}
+          {ready && (
             <>
+              {food && (
+                <div className="summary">
+                  <p className="small"><strong>Todo mês</strong></p>
+                  <ul className="list">
+                    {food.lines.map((l) => (
+                      <li className="list__item small" key={l.sku_id}>
+                        <span>{l.quantity} × {l.name}</span>
+                        <span>{money(l.total_cents)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {food.discount_cents > 0 && <div className="summary__row"><span>Desconto de recorrência ({pct(food.discount_rate)})</span><span>− {money(food.discount_cents)}</span></div>}
+                  <div className="summary__row"><span>Frete{food.zone ? ` (${food.zone})` : ''}</span><span>{food.shipping_cents ? money(food.shipping_cents) : 'Grátis'}</span></div>
+                  <div className="summary__row summary__row--total"><span>Por mês</span><span>{money(food.total_per_delivery_cents)}</span></div>
+                  <p className="small muted">Cobrança automática no cartão de crédito a cada 30 dias, a primeira agora. Mesma ração e quantidade; pause ou cancele quando quiser pela Minha Vila. Cupons não valem na recorrência.</p>
+                  {food.problems.map((p) => <Alert tone="warn" key={p}>{p}</Alert>)}
+                </div>
+              )}
+              {quote && (<>
+              {food && <p className="small"><strong>Compra única</strong></p>}
               <ul className="list">
                 {quote.lines.map((l) => (
                   <li className="list__item small" key={l.sku_id}>
@@ -132,15 +220,17 @@ export default function Checkout() {
                 <p className="small muted">Compra única, sem cobrança recorrente.</p>
               </div>
               {quote.problems.map((p) => <Alert tone="warn" key={p}>{p}</Alert>)}
+              </>)}
+              {food && quote && <div className="summary__row summary__row--total"><span>Hoje</span><span>{money(payNow)}</span></div>}
               {notice && <Alert tone="warn">{notice}</Alert>}
               <label className="check">
                 <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
-                <span>Li e aceito os <Link to="/termos" target="_blank">termos de compra</Link> e a <Link to="/privacidade" target="_blank">política de privacidade</Link>.</span>
+                <span>Li e aceito os <Link to="/termos" target="_blank">termos de compra</Link> e a <Link to="/privacidade" target="_blank">política de privacidade</Link>{food ? <> e autorizo a cobrança mensal automática da ração no cartão</> : null}.</span>
               </label>
               {error && <Alert tone="error">{error}</Alert>}
               <button type="button" className="btn btn--brand btn--block" onClick={confirm}
-                disabled={busy || !accept || !quote.can_checkout || !user?.cpf}>
-                {busy ? 'Gerando cobrança…' : toPay === 0 ? 'Confirmar pedido com crédito' : `Confirmar e pagar ${money(toPay)}`}
+                disabled={busy || !accept || !canCheckout || !user?.cpf}>
+                {busy ? 'Gerando cobrança…' : payNow === 0 ? 'Confirmar pedido com crédito' : `Confirmar e pagar ${money(payNow)}`}
               </button>
             </>
           )}

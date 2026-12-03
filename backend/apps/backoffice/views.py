@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from apps.catalog.models import SKU, Category, Product, StoreCategory
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, has_role, require_role
+from apps.catalog.store_tree import FOOD_SECTIONS
 from apps.inventory.models import StockLevel
 
 from . import catalog, finance
@@ -208,7 +209,12 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
-        audit(self.request.user, "product_created", serializer.save())
+        product = serializer.save()
+        # Ração nova já nasce podendo virar pedido recorrente (dá para desmarcar depois no cadastro).
+        if not product.is_recurring_food and product.store_category_id and product.store_category.slug in FOOD_SECTIONS:
+            product.is_recurring_food = True
+            product.save(update_fields=["is_recurring_food", "updated_at"])
+        audit(self.request.user, "product_created", product)
 
     def perform_update(self, serializer):
         audit(self.request.user, "product_changed", serializer.save())

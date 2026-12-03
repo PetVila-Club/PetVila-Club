@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from apps.core.services import get_setting
-from apps.orders.pricing import unit_price
+from apps.orders.pricing import recurring_discount_rate, recurring_eligible, recurring_unit_price, unit_price
 
 from .models import SKU, Category, Product, StoreCategory, Tag
 
@@ -47,13 +47,26 @@ class SKUSerializer(serializers.ModelSerializer):
     available = serializers.SerializerMethodField()
     sellable = serializers.SerializerMethodField()
     contains = TagSerializer(many=True, read_only=True)
+    recurring_price_cents = serializers.SerializerMethodField()
+    recurring_member_price_cents = serializers.SerializerMethodField()
 
     class Meta:
         model = SKU
         fields = [
             "id", "code", "variant_name", "unit_description", "price_cents", "list_price_cents", "member_price_cents",
             "net_weight_g", "weight_g", "available", "sellable", "contains", "suitable_sizes",
+            "recurring_price_cents", "recurring_member_price_cents",
         ]
+
+    def get_recurring_price_cents(self, obj) -> int | None:
+        """Preço por unidade se a ração virar pedido recorrente mensal (desconto de recorrência do /admin)."""
+        if not recurring_eligible(obj):
+            return None
+        return recurring_unit_price(obj, self.context.get("is_member", False))
+
+    def get_recurring_member_price_cents(self, obj) -> int | None:
+        """O mesmo, com preço de membro: usado quando a ração entra junto com a assinatura do Club."""
+        return recurring_unit_price(obj, True) if recurring_eligible(obj) else None
 
     def get_price_cents(self, obj) -> int | None:
         """Preço exibido ao usuário atual; o servidor recalcula tudo de novo no checkout."""
@@ -107,9 +120,14 @@ class ProductListSerializer(serializers.ModelSerializer):
 class ProductDetailSerializer(ProductListSerializer):
     skus = serializers.SerializerMethodField()
     images = serializers.ListField(source="gallery", child=serializers.CharField(), read_only=True)
+    recurring_discount_rate = serializers.SerializerMethodField()
 
     class Meta(ProductListSerializer.Meta):
-        fields = ProductListSerializer.Meta.fields + ["description", "conservation", "skus", "images"]
+        fields = ProductListSerializer.Meta.fields + ["description", "conservation", "skus", "images",
+                                                      "recurring_discount_rate"]
+
+    def get_recurring_discount_rate(self, obj) -> float | None:
+        return recurring_discount_rate() if obj.is_recurring_food else None
 
     def get_skus(self, obj):
         skus = [s for s in obj.skus.all() if s.is_active]
