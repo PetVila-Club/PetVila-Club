@@ -90,7 +90,9 @@ export default function Checkout() {
         </div>
         <aside className="card card--strong stack" aria-labelledby="resumo">
           <h2 id="resumo" style={{ fontSize: 'var(--step-1)' }}>Resumo do pedido</h2>
-          {!quote && <Spinner />}
+          {!quote && !address && <p className="muted">Preencha e salve o endereço de entrega para calcular frete, prazo e total.</p>}
+          {!quote && address && !error && <Spinner />}
+          {!quote && error && <Alert tone="error">{error}</Alert>}
           {quote && (
             <>
               <ul className="list">
