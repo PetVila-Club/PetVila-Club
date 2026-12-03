@@ -1,0 +1,88 @@
+"""Detalhes operacionais compartilhados pelos kanbans de pedidos e expedição."""
+from django.shortcuts import get_object_or_404
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+from apps.core.models import AuditLog
+from apps.core.services import Roles, has_role, require_role
+from apps.logistics.models import Shipment
+from apps.logistics.services import fiscal_ok
+from apps.orders.models import Order
+from apps.orders.views import OrderSerializer
+
+READ_ROLES = (Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR, Roles.ATENDIMENTO, Roles.FINANCEIRO)
+
+
+def customer(user):
+    return {"name": user.full_name or user.email, "email": user.email, "phone": user.phone}
+
+
+def history(obj):
+    labels = {"picking_started": "Separação iniciada", "shipment_checked": "Conferência registrada",
+              "label_registered": "Etiqueta registrada", "shipment_shipped": "Enviado",
+              "shipment_delivered": "Entregue", "incident_opened": "Ocorrência registrada"}
+    return [{"action": row.action, "label": labels.get(row.action, row.action), "at": row.created_at,
+             "actor": row.actor.full_name or row.actor.email if row.actor else "Sistema", "reason": row.reason}
+            for row in AuditLog.objects.filter(object_type=obj._meta.label, object_id=str(obj.pk))
+            .select_related("actor").order_by("created_at")]
+
+
+def shipment_data(shipment, user):
+    s = shipment
+    fiscal_ready, fiscal_reason = fiscal_ok(s)
+    operational = has_role(user, Roles.GESTOR, Roles.OPERACAO)
+    fulfillable = not (s.order_id and s.order.status in ("pending_payment", "canceled", "refunded"))
+    fulfillable = fulfillable and not (s.cycle_id and s.cycle.status in ("awaiting_payment", "payment_failed", "canceled"))
+    actions = []
+    if operational and fulfillable:
+        if s.status == "pending":
+            actions.append("start")
+        if s.status in ("picking", "divergent"):
+            actions.append("check")
+        if s.status == "checked":
+            if not s.tracking_code:
+                actions.append("label")
+            elif fiscal_ready:
+                actions.append("ship")
+    if s.status in ("shipped", "exception") and has_role(user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO):
+        actions.append("deliver")
+    return {
+        "id": s.pk, "number": s.number, "kind": s.kind, "kind_label": s.get_kind_display(),
+        "status": s.status, "status_label": s.get_status_display(), "customer": customer(s.user),
+        "reference": s.order.number if s.order_id else s.cycle.code if s.cycle_id else "",
+        "order_id": s.order_id, "resend_of": s.resend_of_id,
+        "shipping_address": s.shipping_address, "carrier": s.carrier, "service": s.service,
+        "tracking_code": s.tracking_code, "tracking_url": s.tracking_url,
+        "created_at": s.created_at, "shipped_at": s.shipped_at, "delivered_at": s.delivered_at,
+        "checked_by": (s.checked_by.full_name or s.checked_by.email) if s.checked_by_id else None,
+        "lines": [{"id": l.pk, "sku_code": l.sku_code, "product_name": l.product_name,
+                   "quantity": l.quantity, "dog": l.dog.name if l.dog_id else None,
+                   "lot": str(l.lot) if l.lot_id else None} for l in s.lines.select_related("dog", "lot")],
+        "divergences": s.divergences, "allowed_actions": actions,
+        "blocked_reason": "Pedido ou ciclo sem liberação para expedição." if not fulfillable else "",
+        "fiscal_ready": fiscal_ready, "fiscal_reason": fiscal_reason,
+        "fiscal_documents": [{"id": d.pk, "type": d.document_type, "number": d.number,
+                              "status": d.status, "status_label": d.get_status_display(),
+                              "rejection_reason": d.rejection_reason} for d in s.fiscal_documents.all()],
+        "history": history(s),
+    }
+
+
+@api_view(["GET"])
+def order_detail(request, pk):
+    require_role(request.user, *READ_ROLES)
+    order = get_object_or_404(Order.objects.select_related("user").prefetch_related("lines", "payments", "shipments"), pk=pk)
+    data = OrderSerializer(order).data
+    payment = data.get("payment")
+    data["payment"] = {"status_label": payment["status_label"]} if payment else None
+    return Response({**data, "customer": customer(order.user),
+                     "shipments": [shipment_data(s, request.user) for s in order.shipments.order_by("created_at")],
+                     "can_cancel": order.status == "pending_payment" and has_role(
+                         request.user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO)})
+
+
+@api_view(["GET"])
+def shipment_detail(request, pk):
+    require_role(request.user, *READ_ROLES)
+    shipment = get_object_or_404(Shipment.objects.select_related("user", "order", "cycle", "checked_by"), pk=pk)
+    return Response(shipment_data(shipment, request.user))
