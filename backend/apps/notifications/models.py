@@ -46,3 +46,22 @@ class OutboundEmail(TimeStampedModel):
 
     def __str__(self):
         return f"{self.get_kind_display()} para {self.to_email}"
+
+
+class EmailTemplate(models.Model):
+    """Ajustes do gestor sobre um aviso: ligar/desligar, assunto e texto principal. Em branco = texto padrão."""
+
+    kind = models.CharField("aviso", max_length=30, choices=OutboundEmail.Kind.choices, unique=True)
+    enabled = models.BooleanField("ativo", default=True)
+    subject = models.CharField("assunto", max_length=200, blank=True)
+    intro = models.TextField("texto principal", blank=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+", verbose_name="alterado por")
+    updated_at = models.DateTimeField("alterado em", auto_now=True)
+
+    class Meta:
+        verbose_name = "modelo de e-mail"
+        verbose_name_plural = "modelos de e-mail"
+
+    def __str__(self):
+        return self.get_kind_display()

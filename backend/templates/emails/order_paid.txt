@@ -1,6 +1,7 @@
 {% autoescape off %}Pedido {{ order_number }} confirmado
 
-Oi, {{ first_name }}. O pagamento foi aprovado e já estamos separando seus itens.{% if eta_days %} Prazo de entrega: até {{ eta_days }} dias úteis depois do envio.{% endif %}
+{{ intro }}{% if eta_days %}
+Prazo de entrega: até {{ eta_days }} dias úteis depois do envio.{% endif %}
 
 {% for line in lines %}{{ line.quantity }} x {{ line.name }} ... {{ line.total }}
 {% endfor %}

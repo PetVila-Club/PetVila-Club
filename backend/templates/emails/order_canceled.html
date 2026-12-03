@@ -2,7 +2,7 @@
 {% block preheader %}O pagamento não foi concluído.{% endblock %}
 {% block content %}
 <h1 style="margin:0 0 12px;font-size:24px;color:#562a22;">Pedido {{ order_number }} cancelado</h1>
-<p style="margin:0 0 12px;">Oi, {{ first_name }}. Cancelamos o pedido {{ order_number }} porque o pagamento não foi concluído. Nenhum valor foi cobrado e, se você usou crédito PetVila, ele voltou para a sua conta.</p>
+<p style="margin:0 0 12px;">{{ intro|linebreaksbr }}</p>
 <p style="margin:0;">Ainda quer os itens? É só fazer o pedido de novo.</p>
 {% include "emails/_button.html" with href=url label="Voltar para a loja" %}
 {% endblock %}

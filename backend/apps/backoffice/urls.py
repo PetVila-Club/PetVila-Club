@@ -1,6 +1,8 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from apps.notifications import admin_api as emails
+
 from . import operations, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
@@ -38,5 +40,12 @@ urlpatterns = [
     path("shipments/<int:pk>/<str:verb>/", views.shipment_action, name="admin-shipment-action"),
     path("subscriptions/", views.subscriptions_list, name="admin-subscriptions"),
     path("alerts/", views.alerts_list, name="admin-alerts"),
+    path("emails/", emails.emails, name="admin-emails"),
+    path("emails/templates/", emails.templates, name="admin-email-templates"),
+    path("emails/templates/<str:kind>/", emails.template_detail, name="admin-email-template"),
+    path("emails/templates/<str:kind>/preview/", emails.template_preview, name="admin-email-template-preview"),
+    path("emails/templates/<str:kind>/test/", emails.template_test, name="admin-email-template-test"),
+    path("emails/<int:pk>/", emails.email_detail, name="admin-email-detail"),
+    path("emails/<int:pk>/resend/", emails.email_resend, name="admin-email-resend"),
     path("", include(router.urls)),
 ]

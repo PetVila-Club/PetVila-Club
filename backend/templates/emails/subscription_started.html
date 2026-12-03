@@ -2,7 +2,7 @@
 {% block preheader %}Pagamento aprovado. {% if is_food %}A primeira entrega já está sendo preparada.{% else %}A curadoria do primeiro box já começou.{% endif %}{% endblock %}
 {% block content %}
 <h1 style="margin:0 0 12px;font-size:24px;color:#562a22;">{% if is_food %}Assinatura ativa!{% else %}{{ dog_name|default:"Seu cão" }} agora é do Club!{% endif %}</h1>
-<p style="margin:0 0 12px;">Oi, {{ first_name }}. O primeiro pagamento da assinatura {{ subscription_name }} ({{ subscription_number }}) foi aprovado: {{ value }}.</p>
+<p style="margin:0 0 12px;">{{ intro|linebreaksbr }}</p>
 {% if is_food %}<p style="margin:0 0 12px;">Já estamos preparando a primeira entrega. Avisamos quando ela sair.</p>
 {% else %}<p style="margin:0 0 12px;">A nossa curadoria já começou a montar o primeiro box{% if dog_name %} do {{ dog_name }}{% endif %}. Quando ele sair, você recebe o código de rastreio por aqui.</p>{% endif %}
 {% if next_billing %}<p style="margin:0 0 12px;font-size:14px;color:#562a22;">Próxima cobrança: {{ next_billing }}.{% if commitment_months > 1 %} Modalidade de {{ commitment_months }} meses.{% endif %}</p>{% endif %}

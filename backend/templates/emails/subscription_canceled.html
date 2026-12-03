@@ -2,7 +2,7 @@
 {% block preheader %}Recebemos seu pedido de cancelamento.{% endblock %}
 {% block content %}
 <h1 style="margin:0 0 12px;font-size:24px;color:#562a22;">Cancelamento registrado</h1>
-<p style="margin:0 0 12px;">Oi, {{ first_name }}. Recebemos o cancelamento da assinatura {{ subscription_name }} ({{ subscription_number }}).</p>
+<p style="margin:0 0 12px;">{{ intro|linebreaksbr }}</p>
 <p style="margin:0 0 12px;">{{ message }}</p>
 <p style="margin:0;">Sentiremos falta. Se mudar de ideia, é só assinar de novo pela loja.</p>
 {% include "emails/_button.html" with href=url label="Ver minhas assinaturas" %}
