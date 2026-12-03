@@ -61,6 +61,8 @@ class RegisterSerializer(serializers.ModelSerializer):
         marketing = validated_data.pop("marketing_opt_in", False)
         user = User.objects.create_user(
             password=password,
+            is_active=False,
+            email_confirmation_pending=True,
             terms_version=TERMS_VERSION,
             terms_accepted_at=timezone.now(),
             **validated_data,
