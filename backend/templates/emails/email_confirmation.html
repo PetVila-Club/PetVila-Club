@@ -1,0 +1,7 @@
+{% extends "emails/base.html" %}
+{% block content %}
+<h1>Confirme seu e-mail</h1>
+<p>{{ intro|linebreaksbr }}</p>
+<p>O link vale por 24 horas.</p>
+{% include "emails/_button.html" with href=confirm_url label="Confirmar e-mail" %}
+{% endblock %}
