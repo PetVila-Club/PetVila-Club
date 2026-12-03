@@ -95,7 +95,7 @@ def _check_recurring_billing(billing_type: str) -> None:
 def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, billing_type: str,
                   commitment_months: int | None, offer_id: int, accept_terms: bool, checkout_key: str,
                   ip: str = "", food: dict | None = None) -> list[Subscription]:
-    """J01/J02: um vínculo de assinatura por cão; o pedido pode agrupar vários vínculos.
+    """J01/J02: cada contratação cria um vínculo por cão; o mesmo cão pode ter vários planos.
 
     `food` (opcional, cross sell): {sku_id, quantity, expected_price_cents}. Contrata junto uma recorrência de
     ração mensal a preço de membro, com o mesmo endereço e meio de pagamento. É uma cobrança recorrente própria
@@ -132,13 +132,6 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
     existing = list(Subscription.objects.filter(user=user, checkout_key=checkout_key, kind=Subscription.Kind.KIT))
     if existing and all(s.asaas_subscription_id for s in existing) and len(existing) == len(dogs):
         return existing + list(Subscription.objects.filter(user=user, checkout_key=food_key, kind=Subscription.Kind.FOOD))
-
-    for dog in dogs:
-        clash = Subscription.objects.filter(dog=dog, kind=Subscription.Kind.KIT, status__in=OPEN_STATUSES).exclude(
-            checkout_key=checkout_key
-        )
-        if clash.exists():
-            raise DomainError(f"{dog.name} já tem uma assinatura de kit em andamento.", code="dog_already_subscribed")
 
     accepted = {
         "terms_version": SUBSCRIPTION_TERMS_VERSION,
