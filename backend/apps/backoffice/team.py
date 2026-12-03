@@ -106,13 +106,18 @@ def team_member(request, pk: int):
     if not user.is_superuser and not data["roles"] and data.get("is_active", user.is_active):
         raise DomainError("Escolha pelo menos um papel ou desative o acesso.")
     before = payload(user)
+    new_email = (data.get("email") or "").strip().lower()
+    if new_email and new_email != user.email:
+        if User.objects.filter(email__iexact=new_email).exclude(pk=user.pk).exists():
+            raise DomainError("Já existe outra conta com esse e-mail.")
+        user.email = new_email
     user.full_name = data["full_name"]
     if "is_active" in data:
         user.is_active = data["is_active"]
-    user.save(update_fields=["full_name", "is_active"])
+    user.save(update_fields=["email", "full_name", "is_active"])
     _set_roles(user, data["roles"])
     after = payload(user)
-    diff = {k: [before[k], after[k]] for k in ("full_name", "is_active", "roles") if before[k] != after[k]}
+    diff = {k: [before[k], after[k]] for k in ("email", "full_name", "is_active", "roles") if before[k] != after[k]}
     audit(request.user, "team_member_changed", user, changes=diff)
     return Response({"member": after})
 

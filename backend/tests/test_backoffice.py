@@ -400,3 +400,15 @@ def test_bootstrap_promotes_petvila_domain_account(db):
     call_command("bootstrap", stdout=__import__("io").StringIO())
     other.refresh_from_db()
     assert not other.is_superuser
+
+
+def test_principal_changes_team_email(auth, staff, admin_user):
+    principal = auth(admin_user)
+    r = principal.patch(f"/api/v1/admin/team/{admin_user.pk}/", {"email": "Contato@PetVilaClub.com"}, format="json")
+    assert r.status_code == 200, r.json()
+    admin_user.refresh_from_db()
+    assert admin_user.email == "contato@petvilaclub.com"
+    clash = principal.patch(f"/api/v1/admin/team/{admin_user.pk}/", {"email": staff["gestor"].email}, format="json")
+    assert clash.status_code == 400
+    assert auth(staff["gestor"]).patch(f"/api/v1/admin/team/{staff['gestor'].pk}/", {"email": "x@petvilaclub.com"},
+                                       format="json").status_code == 403
