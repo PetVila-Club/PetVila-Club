@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import type { Address, Dog, Tag } from '../api/types';
 import { cepMask } from '../lib/format';
@@ -15,8 +15,57 @@ export function AddressForm({ initial, onSaved, onCancel }: { initial?: Address;
   const [busy, setBusy] = useState(false);
   const set = (key: string, value: string | boolean) => setForm((f) => ({ ...f, [key]: value }));
 
+  const [lookup, setLookup] = useState({ pending: false, message: '' });
+  const cep = form.cep.replace(/\D/g, '');
+  const initialCep = initial?.cep.replace(/\D/g, '');
+  const edited = useRef(new Set<string>());
+
+  useEffect(() => {
+    setLookup({ pending: false, message: '' });
+    if (cep.length !== 8 || cep === initialCep) return;
+    const controller = new AbortController();
+    let active = true;
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    setLookup({ pending: true, message: 'Buscando endereço…' });
+
+    async function findAddress() {
+      try {
+        const response = await fetch('https://viacep.com.br/ws/' + cep + '/json/', { signal: controller.signal });
+        if (!response.ok) throw new Error('Falha na consulta');
+        const address = await response.json();
+        if (!active) return;
+        if (address.erro) {
+          setLookup({ pending: false, message: 'CEP não encontrado. Confira o CEP ou preencha manualmente.' });
+          return;
+        }
+        const found = { street: address.logradouro, district: address.bairro, city: address.localidade, state: address.uf };
+        const fields = Object.entries(found).filter(([key, value]) =>
+          typeof value === 'string' && !edited.current.has(key) && (key !== 'state' || UFS.includes(value)));
+        setForm((current) => ({ ...current, ...Object.fromEntries(fields) }));
+        setLookup({ pending: false, message: 'Confira o endereço e complete os campos que faltam.' });
+      } catch {
+        if (active) setLookup({ pending: false, message: 'Não foi possível buscar o CEP. Preencha o endereço manualmente.' });
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+
+    void findAddress();
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [cep, initialCep]);
+
+  const setAddressField = (key: string, value: string) => {
+    edited.current.add(key);
+    set(key, value);
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (lookup.pending || cep.length !== 8) return;
     setBusy(true);
     setError('');
     try {
@@ -36,20 +85,25 @@ export function AddressForm({ initial, onSaved, onCancel }: { initial?: Address;
       <div className="form form--2">
         <Field label="Identificação"><input value={form.label} onChange={(e) => set('label', e.target.value)} required /></Field>
         <Field label="Quem recebe"><input value={form.recipient} onChange={(e) => set('recipient', e.target.value)} required autoComplete="name" /></Field>
-        <Field label="CEP"><input value={cepMask(form.cep)} onChange={(e) => set('cep', e.target.value)} required inputMode="numeric" autoComplete="postal-code" /></Field>
-        <Field label="Rua"><input value={form.street} onChange={(e) => set('street', e.target.value)} required autoComplete="address-line1" /></Field>
+        <Field label="CEP"><input value={cepMask(form.cep)} onChange={(e) => {
+          const next = e.target.value.replace(/\D/g, '').slice(0, 8);
+          if (next !== cep) edited.current.clear();
+          set('cep', next);
+        }} required pattern="[0-9]{5}-?[0-9]{3}" inputMode="numeric" autoComplete="postal-code" />
+          {lookup.message && <small role="status">{lookup.message}</small>}</Field>
+        <Field label="Rua"><input value={form.street} onChange={(e) => setAddressField('street', e.target.value)} required autoComplete="address-line1" /></Field>
         <Field label="Número"><input value={form.number} onChange={(e) => set('number', e.target.value)} required /></Field>
         <Field label="Complemento"><input value={form.complement} onChange={(e) => set('complement', e.target.value)} autoComplete="address-line2" /></Field>
-        <Field label="Bairro"><input value={form.district} onChange={(e) => set('district', e.target.value)} required /></Field>
-        <Field label="Cidade"><input value={form.city} onChange={(e) => set('city', e.target.value)} required autoComplete="address-level2" /></Field>
+        <Field label="Bairro"><input value={form.district} onChange={(e) => setAddressField('district', e.target.value)} required /></Field>
+        <Field label="Cidade"><input value={form.city} onChange={(e) => setAddressField('city', e.target.value)} required autoComplete="address-level2" /></Field>
         <Field label="UF">
-          <select value={form.state} onChange={(e) => set('state', e.target.value)}>{UFS.map((uf) => <option key={uf}>{uf}</option>)}</select>
+          <select value={form.state} onChange={(e) => setAddressField('state', e.target.value)}>{UFS.map((uf) => <option key={uf}>{uf}</option>)}</select>
         </Field>
       </div>
       <label className="check"><input type="checkbox" checked={form.is_default} onChange={(e) => set('is_default', e.target.checked)} /> Endereço principal</label>
       {error && <Alert tone="error">{error}</Alert>}
       <div className="btn-row">
-        <button className="btn" disabled={busy}>{busy ? 'Salvando…' : 'Salvar endereço'}</button>
+        <button className="btn" disabled={busy || lookup.pending}>{busy ? 'Salvando…' : 'Salvar endereço'}</button>
         {onCancel && <button type="button" className="btn btn--ghost" onClick={onCancel}>Cancelar</button>}
       </div>
     </form>
