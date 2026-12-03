@@ -60,3 +60,8 @@
 .club-offer__cta { display: grid; gap: 0.5rem; justify-items: start; }
 .club-offer__cta a:not(.btn) { color: inherit; font-weight: 700; }
 .club-offer--compact h2 { font-size: var(--step-0); }
+
+/* Funil ração todo mês → Club */
+.club-offer__funnel { gap: 0.35rem; }
+.club-offer__funnel-row { display: flex; justify-content: space-between; gap: 1rem; width: 100%; font-size: var(--step--1); }
+.club-offer__funnel-row--club b { font-size: var(--step-1); font-weight: 800; color: var(--patinha); }

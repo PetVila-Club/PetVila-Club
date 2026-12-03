@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import type { Plan, Quote } from '../api/types';
+import type { FoodQuote, Plan, Quote } from '../api/types';
 import { useAuth } from '../lib/auth';
 import { money } from '../lib/format';
 import { useApi } from '../lib/useApi';
@@ -77,41 +77,63 @@ const HOOK: Record<string, string> = {
 /**
  * Oferta do Club no carrinho e no checkout para quem ainda não é assinante: escolhe o plano pelo que está
  * no carrinho e mostra quanto este mesmo pedido custa com preço de membro.
+ *
+ * Funil da ração: levar a ração todo mês já dá o desconto de recorrência; no Club, a mesma ração sai por
+ * preço de membro com o desconto de recorrência por cima. A oferta aparece mesmo com a recorrência escolhida.
  */
-export function ClubCartOffer({ quote, compact = false }: { quote: Quote; compact?: boolean }) {
+export function ClubCartOffer({ quote, food, compact = false }: { quote?: Quote | null; food?: FoodQuote | null; compact?: boolean }) {
   const { user } = useAuth();
-  const offer = quote.club_offer;
-  if (quote.member_pricing || quote.subscriber || user?.is_member || !offer) return null;
-  const now = quote.subtotal_cents - quote.discount_cents;
-  const savings = quote.club_savings_cents;
-  const cheaper = quote.lines.filter((l) => l.member_unit_price_cents < l.unit_price_cents);
-  const hook = (offer.department_slug && HOOK[offer.department_slug]) || 'Faça parte do Club e pague preço de membro.';
+  const offer = quote?.club_offer ?? food?.club_offer ?? null;
+  if (user?.is_member || quote?.member_pricing || quote?.subscriber || food?.subscriber || food?.member_pricing || !offer) return null;
+  const now = quote ? quote.subtotal_cents - quote.discount_cents : 0;
+  const savings = quote?.club_savings_cents ?? 0;
+  const foodSavings = food?.club_savings_cents ?? 0;
+  const cheaper = (quote?.lines || []).filter((l) => l.member_unit_price_cents < l.unit_price_cents);
+  const foodCheaper = (food?.lines || []).filter((l) => (l.member_unit_price_cents ?? l.unit_price_cents) < l.unit_price_cents);
+  const hook = foodSavings > 0
+    ? 'Com o Club, a sua ração todo mês sai ainda mais barata.'
+    : (offer.department_slug && HOOK[offer.department_slug]) || 'Faça parte do Club e pague preço de membro.';
+  const rate = Math.round((food?.discount_rate ?? 0) * 100);
 
   return (
     <section className={`club-offer ${compact ? 'club-offer--compact' : ''}`} aria-labelledby="club-offer-title">
       <div className="club-offer__art" aria-hidden="true"><BoxArt sizes="6.5rem" /></div>
       <h2 id="club-offer-title">{hook}</h2>
       <p>
-        Você está levando <strong>{offer.top_item}</strong>. Assinando o <strong>{offer.plan_name}</strong>, seu cão recebe um kit
-        por mês montado pelo perfil dele e você paga preço de membro na loja, a partir deste pedido.
+        {food && foodSavings > 0
+          ? <>Só a recorrência já dá {rate}% de desconto. Assinando o <strong>{offer.plan_name}</strong>, seu cão recebe um kit por mês montado
+            pelo perfil dele e a ração passa a sair com <strong>preço de membro e o desconto de recorrência por cima</strong>.</>
+          : <>Você está levando <strong>{offer.top_item}</strong>. Assinando o <strong>{offer.plan_name}</strong>, seu cão recebe um kit
+            por mês montado pelo perfil dele e você paga preço de membro na loja, a partir deste pedido.</>}
       </p>
+      {food && foodSavings > 0 && (
+        <div className="club-offer__deal club-offer__funnel">
+          <span>Ração todo mês</span>
+          <span className="club-offer__funnel-row"><span>Só a recorrência ({rate}% off)</span><span>{money(food.merchandise_cents)}/mês</span></span>
+          <span className="club-offer__funnel-row club-offer__funnel-row--club"><span>No Club</span><b>{money(food.member_merchandise_cents)}/mês</b></span>
+          <span className="club-offer__save">Mais {money(foodSavings)} de economia por mês na ração</span>
+        </div>
+      )}
       {savings > 0 && (
         <div className="club-offer__deal">
-          <span>Este pedido com preço de membro</span>
-          <span className="club-offer__prices"><s>{money(now)}</s> <b>{money(quote.member_merchandise_cents)}</b></span>
+          <span>{food ? 'Compra única com preço de membro' : 'Este pedido com preço de membro'}</span>
+          <span className="club-offer__prices"><s>{money(now)}</s> <b>{money(quote?.member_merchandise_cents)}</b></span>
           <span className="club-offer__save">Você economiza {money(savings)} já nesta compra</span>
         </div>
       )}
-      {!compact && cheaper.length > 0 && (
+      {!compact && (cheaper.length > 0 || foodCheaper.length > 0) && (
         <ul className="club-offer__items">
-          {cheaper.slice(0, 4).map((l) => (
+          {foodCheaper.slice(0, 3).map((l) => (
+            <li key={`f${l.sku_id}`}><span>{l.name} <small>(todo mês)</small></span><span><s>{money(l.unit_price_cents)}</s> {money(l.member_unit_price_cents)}</span></li>
+          ))}
+          {cheaper.slice(0, 3).map((l) => (
             <li key={l.sku_id}><span>{l.name}</span><span><s>{money(l.unit_price_cents)}</s> {money(l.member_unit_price_cents)}</span></li>
           ))}
         </ul>
       )}
       <div className="club-offer__cta">
         <Link to={`/assinar/${offer.plan_code}?carrinho=1`} className="btn btn--brand">
-          {savings > 0 ? `Assinar e levar por ${money(quote.member_merchandise_cents)}` : `Assinar o ${offer.plan_name}`}
+          {food ? 'Assinar o Club e levar a ração' : savings > 0 ? `Assinar e levar por ${money(quote?.member_merchandise_cents)}` : `Assinar o ${offer.plan_name}`}
         </Link>
         <span className="small">{offer.plan_name}: a partir de {money(offer.from_price_cents)} por mês, por cão, com frete grátis. <Link to="/planos">Comparar planos</Link></span>
       </div>

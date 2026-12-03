@@ -67,6 +67,7 @@ export default function RecurringFood() {
             </select>
           </Field>
         </div>
+        {!stack && <p className="adm-note" style={{ color: 'var(--a-warn, #8a4b00)' }}>Sem somar, o assinante do Club pode pagar o mesmo que quem leva só a ração todo mês, e o Club perde força no funil.</p>}
         {invalid && <p className="adm-note" style={{ color: 'var(--a-danger)' }}>Informe um desconto entre 0 e {fmt.pct(data.max_rate, 0)}.</p>}
         {data.can_edit ? (
           <div className="adm-row" style={{ marginTop: '0.75rem' }}>

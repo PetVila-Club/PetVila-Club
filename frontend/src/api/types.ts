@@ -72,11 +72,14 @@ export interface QuoteLine {
 export interface FoodQuoteLine {
   sku_id: number; sku_code: string; name: string; quantity: number; list_price_cents: number;
   base_unit_price_cents: number; unit_price_cents: number; total_cents: number; discount_cents: number;
+  member_unit_price_cents?: number;
 }
 export interface FoodQuote {
   lines: FoodQuoteLine[]; discount_rate: number; member_pricing: boolean; merchandise_cents: number; discount_cents: number;
   shipping_cents: number; total_per_delivery_cents: number; zone: string | null; eta_days: number | null;
   problems: string[]; can_checkout: boolean;
+  /** Funil para o Club: quanto a ração todo mês sai com preço de membro e qual plano oferecer. */
+  subscriber?: boolean; member_merchandise_cents?: number; club_savings_cents?: number; club_offer?: ClubOffer | null;
 }
 export interface ClubOffer {
   plan_code: string; plan_name: string; tagline: string; highlight: boolean; price_cents: number; from_price_cents: number;

@@ -274,12 +274,15 @@ def _food_shipping(cep: str, merchandise_cents: int) -> tuple[ShippingZone | Non
 def quote_food(user, items, cep: str | None = None) -> dict:
     """Resumo da ração recorrente do carrinho: preço por entrega com desconto de recorrência e frete único."""
     from apps.catalog.originals import sku_blocked
-    from apps.orders.pricing import is_member, recurring_eligible, recurring_unit_price, unit_price
+    from apps.orders.pricing import (QuoteLine, has_kit_subscription, is_member, recurring_eligible,
+                                     recurring_unit_price, unit_price)
 
     member = is_member(user)
+    subscriber = member or has_kit_subscription(user)
     pairs = _food_items(items)
     skus = {s.pk: s for s in SKU.objects.select_related("product").filter(pk__in=[p for p, _ in pairs], is_active=True)}
-    lines, problems = [], []
+    lines, problems, quote_lines = [], [], []
+    member_merchandise = 0
     for sku_id, qty in pairs:
         sku = skus.get(sku_id)
         if sku is None or not recurring_eligible(sku) or sku_blocked(sku) or sku.missing_sale_data():
@@ -289,11 +292,21 @@ def quote_food(user, items, cep: str | None = None) -> dict:
             problems.append(f"{sku.display_name}: escolha de 1 a 10 unidades por entrega.")
             continue
         base, unit = unit_price(sku, member), recurring_unit_price(sku, member)
+        member_unit = recurring_unit_price(sku, True)
+        member_merchandise += member_unit * qty
+        quote_lines.append(QuoteLine(sku=sku, quantity=qty, list_price_cents=sku.price_cents, unit_price_cents=unit, member=member))
         lines.append({"sku_id": sku.pk, "sku_code": sku.code, "name": sku.display_name, "quantity": qty,
                       "list_price_cents": sku.price_cents, "base_unit_price_cents": base, "unit_price_cents": unit,
-                      "total_cents": unit * qty, "discount_cents": (base - unit) * qty})
+                      "total_cents": unit * qty, "discount_cents": (base - unit) * qty,
+                      "member_unit_price_cents": member_unit})
     merchandise = sum(line["total_cents"] for line in lines)
     zone, shipping = _food_shipping(cep or "", merchandise)
+    # Funil: a recorrência sozinha tem desconto; com o Club (preço de membro + recorrência) o desconto é maior.
+    club_offer = None
+    if not subscriber and quote_lines:
+        from apps.plans.services import recommend_plan_for_cart
+
+        club_offer = recommend_plan_for_cart(quote_lines)
     if cep and zone is None:
         problems.append("Ainda não entregamos neste CEP. Estamos ampliando as regiões atendidas.")
     return {
@@ -302,6 +315,9 @@ def quote_food(user, items, cep: str | None = None) -> dict:
         "shipping_cents": shipping, "total_per_delivery_cents": merchandise + shipping,
         "zone": zone.name if zone else None, "eta_days": zone.eta_days if zone else None,
         "problems": problems, "can_checkout": bool(lines) and not problems,
+        "subscriber": subscriber, "member_merchandise_cents": member_merchandise,
+        "club_savings_cents": 0 if member else max(0, merchandise - member_merchandise),
+        "club_offer": club_offer,
     }
 
 

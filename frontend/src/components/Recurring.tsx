@@ -3,6 +3,7 @@
  * de recorrência configurado no /admin) ou comprar só desta vez. A escolha pode ser trocada no carrinho.
  */
 import { useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { money } from '../lib/format';
 import './recurring.css';
 
@@ -15,12 +16,16 @@ interface ChoiceProps {
   unitCents: number;
   recurringUnitCents: number;
   rate: number;
+  /** Preço por entrega no Club (preço de membro + recorrência), para quem ainda não assina. */
+  clubUnitCents?: number | null;
+  /** Rótulo do próximo passo ("ao carrinho" ou "ao checkout"). */
+  next?: string;
   onChoose: (recurring: boolean) => void;
   onClose: () => void;
 }
 
 /** Janela aberta logo depois de "Adicionar ao carrinho" numa ração. */
-export function RecurringChoiceDialog({ open, name, quantity, unitCents, recurringUnitCents, rate, onChoose, onClose }: ChoiceProps) {
+export function RecurringChoiceDialog({ open, name, quantity, unitCents, recurringUnitCents, rate, clubUnitCents, next, onChoose, onClose }: ChoiceProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dlg = ref.current;
@@ -57,6 +62,13 @@ export function RecurringChoiceDialog({ open, name, quantity, unitCents, recurri
             <span className="rec-option__copy">Compra única, no cartão ou Pix.</span>
           </button>
         </div>
+        {clubUnitCents != null && clubUnitCents < recurringUnitCents && (
+          <p className="rec-club">
+            <strong>No Club, sai por {money(clubUnitCents)} cada entrega.</strong> Assinantes pagam preço de membro com o desconto de
+            recorrência por cima, e o cão ganha um kit por mês. <Link to="/planos" onClick={onClose}>Conhecer o Club</Link>
+          </p>
+        )}
+        {next && <p className="small muted">Depois de escolher, seguimos {next}.</p>}
       </div>
     </dialog>
   );

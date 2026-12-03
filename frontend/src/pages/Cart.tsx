@@ -105,7 +105,7 @@ export default function Cart() {
             <Link to="/checkout" className="btn btn--brand btn--block" aria-disabled={problems.length > 0}
               onClick={(e) => { if (problems.length) e.preventDefault(); }}>Continuar para o checkout</Link>
           </aside>
-          {quote && <ClubCartOffer quote={quote} />}
+          <ClubCartOffer quote={quote} food={food} />
           </div>
         </div>
       )}
