@@ -42,8 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(async (data: Record<string, unknown>) => {
     await api('/auth/register/', { body: data, auth: false });
-    await login(String(data.email), String(data.password));
-  }, [login]);
+  }, []);
 
   const logout = useCallback(() => {
     tokens.clear();
