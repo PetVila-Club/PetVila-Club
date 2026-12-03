@@ -44,7 +44,7 @@ export interface AdminMe {
   email: string;
   roles: string[];
   is_superuser: boolean;
-  can: { finance: boolean; catalog_edit: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean };
+  can: { finance: boolean; catalog_edit: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean; customers_view?: boolean; support_view?: boolean; reviews_view?: boolean };
 }
 
 export interface Option { value: string; label: string }

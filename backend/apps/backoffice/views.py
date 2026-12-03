@@ -65,6 +65,10 @@ def me(request):
                          "team_manage": request.user.is_superuser,
                          "payments_view": has_role(request.user, Roles.GESTOR, Roles.FINANCEIRO, Roles.ATENDIMENTO),
                          "subscriptions_manage": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO),
+                         "customers_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO,
+                                                    Roles.OPERACAO, Roles.CURADOR),
+                         "support_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO),
+                         "reviews_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.CURADOR),
                          "emails_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO, Roles.OPERACAO),
                          "emails_edit": has_role(request.user, Roles.GESTOR),
                      }})

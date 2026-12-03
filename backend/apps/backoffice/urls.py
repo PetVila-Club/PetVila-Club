@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from apps.notifications import admin_api as emails
 
-from . import billing, operations, team, views
+from . import billing, customers, operations, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -42,6 +42,14 @@ urlpatterns = [
     path("subscriptions/<int:pk>/", billing.subscription_detail, name="admin-subscription-detail"),
     path("subscriptions/<int:pk>/<str:verb>/", billing.subscription_action, name="admin-subscription-action"),
     path("cycles/<int:pk>/generate-kit/", billing.cycle_generate_kit, name="admin-cycle-generate-kit"),
+    path("customers/", customers.customers_list, name="admin-customers"),
+    path("customers/<int:pk>/", customers.customer_detail, name="admin-customer-detail"),
+    path("customers/<int:pk>/credit/", customers.customer_credit, name="admin-customer-credit"),
+    path("tickets/", customers.tickets_list, name="admin-tickets"),
+    path("tickets/<int:pk>/", customers.ticket_detail, name="admin-ticket-detail"),
+    path("tickets/<int:pk>/reply/", customers.ticket_reply, name="admin-ticket-reply"),
+    path("reviews/", customers.reviews_list, name="admin-reviews"),
+    path("reviews/<int:pk>/", customers.review_detail, name="admin-review-detail"),
     path("payments/", billing.payments_list, name="admin-payments"),
     path("payments/<int:pk>/", billing.payment_detail, name="admin-payment-detail"),
     path("payments/<int:pk>/refund/", billing.payment_refund, name="admin-payment-refund"),
