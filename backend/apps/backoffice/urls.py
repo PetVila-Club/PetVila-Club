@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from apps.notifications import admin_api as emails
 
-from . import billing, customers, operations, team, views
+from . import billing, customers, fulfillment, operations, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -50,6 +50,16 @@ urlpatterns = [
     path("tickets/<int:pk>/reply/", customers.ticket_reply, name="admin-ticket-reply"),
     path("reviews/", customers.reviews_list, name="admin-reviews"),
     path("reviews/<int:pk>/", customers.review_detail, name="admin-review-detail"),
+    path("stock/", fulfillment.stock_levels, name="admin-stock"),
+    path("stock/<int:sku_id>/<str:verb>/", fulfillment.stock_action, name="admin-stock-action"),
+    path("lots/", fulfillment.lots_list, name="admin-lots"),
+    path("lots/<int:pk>/", fulfillment.lot_detail, name="admin-lot-detail"),
+    path("stock-movements/", fulfillment.stock_movements, name="admin-stock-movements"),
+    path("incidents/", fulfillment.incidents_list, name="admin-incidents"),
+    path("incidents/<int:pk>/<str:verb>/", fulfillment.incident_action, name="admin-incident-action"),
+    path("fiscal/<int:pk>/", fulfillment.fiscal_detail, name="admin-fiscal-detail"),
+    path("kits/<int:pk>/", fulfillment.kit_detail, name="admin-kit-detail"),
+    path("kit-lines/<int:pk>/swap/", fulfillment.kit_line_swap, name="admin-kit-line-swap"),
     path("payments/", billing.payments_list, name="admin-payments"),
     path("payments/<int:pk>/", billing.payment_detail, name="admin-payment-detail"),
     path("payments/<int:pk>/refund/", billing.payment_refund, name="admin-payment-refund"),

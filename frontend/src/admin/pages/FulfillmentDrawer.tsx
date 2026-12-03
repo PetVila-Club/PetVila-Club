@@ -3,6 +3,7 @@ import type { Order } from '../../api/types';
 import { BILLING_LABEL, dateTime } from '../../lib/format';
 import { adminApi, useAdminApi } from '../api';
 import { Badge, Btn, Drawer, ErrorBox, Field, fmt, Loading, statusTone, useAction } from '../ui';
+import { FiscalEditor, IncidentsPanel, ReturnForm, type IncidentRow } from './ShipmentExtras';
 
 type Customer = { name: string; email: string; phone: string };
 type ShipmentDetail = {
@@ -15,6 +16,7 @@ type ShipmentDetail = {
   allowed_actions: string[]; blocked_reason: string; fiscal_ready: boolean; fiscal_reason: string;
   fiscal_documents: { id: number; type: string; number: string; status_label: string; rejection_reason: string }[];
   history: { action: string; label: string; at: string; actor: string; reason: string }[];
+  incidents: IncidentRow[]; can_incident: boolean; can_resend: boolean; can_return: boolean; can_fiscal: boolean;
 };
 type OrderDetail = Omit<Order, 'shipments' | 'payment'> & {
   payment: { status_label: string } | null; customer: Customer; shipments: ShipmentDetail[]; can_cancel: boolean; coupon_code: string; coupon_discount_cents: number;
@@ -67,9 +69,8 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
     {s.checked_by && <p className="adm-muted">Última conferência: {s.checked_by}</p>}
     <section><h4>Documento fiscal</h4>
       {!s.fiscal_ready && <div className="adm-callout adm-callout--warn">{s.fiscal_reason} A separação pode continuar; o envio aguarda a liberação fiscal.</div>}
-      {s.fiscal_documents.map((d) => <p key={d.id}>{d.type} {d.number || '(sem número)'} · {d.status_label}
-        {d.rejection_reason && <> · {d.rejection_reason}</>} · <a href={`/painel/fiscal/fiscaldocument/${d.id}/change/`} target="_blank" rel="noreferrer">Cadastro fiscal ↗</a></p>)}
-      {!s.fiscal_ready && <p className="adm-muted">O financeiro deve registrar a autorização no cadastro fiscal antes da expedição.</p>}
+      {s.fiscal_documents.map((d) => <FiscalEditor key={d.id} doc={d} canEdit={s.can_fiscal} onChange={onChange} />)}
+      {!s.fiscal_ready && !s.can_fiscal && <p className="adm-muted">O financeiro registra a autorização da nota antes da expedição.</p>}
     </section>
     {can('label') && <section className="adm-grid"><h4>Etiqueta e rastreio</h4><div className="adm-form">
       <Field label="Transportadora"><input value={carrier} maxLength={80} onChange={(e) => setCarrier(e.target.value)} /></Field>
@@ -82,6 +83,8 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
       {s.tracking_url && <> · <a href={s.tracking_url} target="_blank" rel="noreferrer">Acompanhar entrega ↗</a></>}</p>}
     {can('ship') && <Btn variant="primary" busy={busy} onClick={() => window.confirm('Confirma a saída deste envio para a transportadora?') && act('ship', {}, 'Envio confirmado e Minha Vila atualizada')}>Confirmar envio</Btn>}
     {can('deliver') && <Btn variant="primary" busy={busy} onClick={() => window.confirm('Confirma que o cliente recebeu esta entrega?') && act('deliver', {}, 'Entrega confirmada e Minha Vila atualizada')}>Confirmar entrega</Btn>}
+    <IncidentsPanel shipment={s} onChange={onChange} />
+    {s.can_return && <ReturnForm shipmentId={s.id} codes={[...new Set(s.lines.map((l) => l.sku_code))]} onChange={onChange} />}
     <section><h4>Histórico</h4><ul><li>{dateTime(s.created_at)} · Expedição criada</li>
       {s.history.map((event, i) => <li key={i}>{dateTime(event.at)} · {event.label} · {event.actor}{event.reason && ` · ${event.reason}`}</li>)}
     </ul></section>

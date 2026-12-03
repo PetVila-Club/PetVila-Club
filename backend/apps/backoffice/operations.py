@@ -10,6 +10,8 @@ from apps.logistics.services import fiscal_ok
 from apps.orders.models import Order
 from apps.orders.views import OrderSerializer
 
+from .fulfillment import incident_row
+
 READ_ROLES = (Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR, Roles.ATENDIMENTO, Roles.FINANCEIRO)
 
 
@@ -65,6 +67,11 @@ def shipment_data(shipment, user):
                               "status": d.status, "status_label": d.get_status_display(),
                               "rejection_reason": d.rejection_reason} for d in s.fiscal_documents.all()],
         "history": history(s),
+        "incidents": [incident_row(i) for i in s.incidents.select_related("shipment", "resend", "created_by").order_by("-created_at")],
+        "can_incident": has_role(user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO),
+        "can_resend": has_role(user, Roles.GESTOR, Roles.OPERACAO),
+        "can_return": s.status in ("shipped", "delivered", "exception") and has_role(user, Roles.GESTOR, Roles.OPERACAO),
+        "can_fiscal": has_role(user, Roles.GESTOR, Roles.FINANCEIRO),
     }
 
 

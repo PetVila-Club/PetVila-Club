@@ -1,0 +1,78 @@
+import { useState } from 'react';
+import { adminApi, useAdminApi } from '../api';
+import { Badge, Btn, Drawer, ErrorBox, Field, fmt, Loading, statusTone, useAction } from '../ui';
+
+interface Candidate { id: number; code: string; name: string; cost_cents: number; available: number }
+interface KitLineRow {
+  id: number; status: string; status_label: string; category: string; sku_code: string; name: string; quantity: number;
+  unit_cost_cents: number; replaces: string | null; justification: string; decided_by: string | null; compat: string;
+  candidates: Candidate[];
+}
+interface KitDetail {
+  id: number; code: string; status: string; status_label: string; dog: string; customer: string; plan: string;
+  cost_cents: number; max_cost_cents: number | null; review_reasons: string[]; lines: KitLineRow[]; can_swap: boolean;
+}
+
+function SwapForm({ line, onDone }: { line: KitLineRow; onDone: () => Promise<void> }) {
+  const { busy, run } = useAction();
+  const [sku, setSku] = useState('');
+  const [why, setWhy] = useState('');
+  const chosen = line.candidates.find((c) => String(c.id) === sku);
+  return (
+    <div className="adm-grid" style={{ padding: '0.75rem', background: 'var(--a-bg-2, rgba(0,0,0,0.03))', borderRadius: 10 }}>
+      <div className="adm-form">
+        <Field label="Trocar por (mesma vaga, compatível com o cão)" wide>
+          <select value={sku} onChange={(e) => setSku(e.target.value)}>
+            <option value="">Escolha um produto</option>
+            {line.candidates.map((c) => <option key={c.id} value={c.id}>{c.name} · custo {fmt.money(c.cost_cents)} · {c.available} disponível(is)</option>)}
+          </select>
+        </Field>
+        <Field label="Justificativa (fica no histórico do kit)" wide><input value={why} maxLength={1000} onChange={(e) => setWhy(e.target.value)} placeholder="Ex.: ruptura do original" /></Field>
+      </div>
+      {chosen && chosen.available < line.quantity && <div className="adm-callout adm-callout--warn">Estoque disponível menor que a quantidade da vaga ({line.quantity}).</div>}
+      <div><Btn variant="primary" busy={busy} disabled={!sku || why.trim().length < 3}
+        onClick={() => run(async () => { await adminApi.post(`/kit-lines/${line.id}/swap/`, { sku_id: Number(sku), justification: why }); await onDone(); }, 'Item trocado')}>Confirmar troca</Btn></div>
+    </div>
+  );
+}
+
+export default function KitDrawer({ id, onClose, onChange }: { id: number; onClose: () => void; onChange: () => void }) {
+  const { data, error, loading, reload } = useAdminApi<KitDetail>(`/admin/kits/${id}/`);
+  const [open, setOpen] = useState<number | null>(null);
+  const refresh = async () => { setOpen(null); await reload(); onChange(); };
+  const active = data?.lines.filter((l) => l.status === 'active') || [];
+  const history = data?.lines.filter((l) => l.status !== 'active') || [];
+  return (
+    <Drawer open wide title={data ? `Kit ${data.code} · ${data.dog}` : 'Kit'} onClose={onClose} footer={<Btn onClick={refresh} busy={loading}>Atualizar</Btn>}>
+      {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : (
+        <div className="adm-grid">
+          <section>
+            <h3>{data.plan} <Badge tone={statusTone(data.status)}>{data.status_label}</Badge></h3>
+            <p>{data.customer} · custo do kit {fmt.money(data.cost_cents)}{data.max_cost_cents ? ` de até ${fmt.money(data.max_cost_cents)}` : ''}</p>
+            {data.review_reasons.length > 0 && <div className="adm-callout adm-callout--warn">Revisão: {data.review_reasons.join(' · ')}</div>}
+            {!data.can_swap && <p className="adm-muted">Kit já expedido: para mudar o conteúdo, registre uma ocorrência com reenvio na expedição.</p>}
+          </section>
+          <section className="adm-grid">
+            <h3>Itens</h3>
+            {active.map((l) => (
+              <div key={l.id} className="adm-grid" style={{ borderBottom: '1px solid var(--a-line, #e6ddd2)', paddingBottom: '0.75rem' }}>
+                <div className="adm-row" style={{ justifyContent: 'space-between' }}>
+                  <div><strong>{l.name}</strong> × {l.quantity}<div className="adm-cell-sub">{l.category} · {l.sku_code} · custo {fmt.money(l.unit_cost_cents)}
+                    {l.replaces && ` · substituiu ${l.replaces}`}</div>
+                    {l.compat !== 'ok' && <Badge tone="danger">{l.compat}</Badge>}</div>
+                  {data.can_swap && (l.candidates.length > 0
+                    ? <Btn size="sm" onClick={() => setOpen(open === l.id ? null : l.id)}>{open === l.id ? 'Fechar' : 'Trocar item'}</Btn>
+                    : <span className="adm-muted">sem alternativa compatível</span>)}
+                </div>
+                {open === l.id && <SwapForm line={l} onDone={refresh} />}
+              </div>
+            ))}
+          </section>
+          {history.length > 0 && <section><h3>Itens substituídos</h3><ul>{history.map((l) => (
+            <li key={l.id}>{l.name} × {l.quantity} · {l.status_label}</li>))}</ul>
+            <ul>{active.filter((l) => l.replaces).map((l) => <li key={l.id}>{l.replaces} → {l.sku_code}: {l.justification} ({l.decided_by})</li>)}</ul></section>}
+        </div>
+      )}
+    </Drawer>
+  );
+}

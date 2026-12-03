@@ -69,6 +69,8 @@ def me(request):
                                                     Roles.OPERACAO, Roles.CURADOR),
                          "support_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO),
                          "reviews_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.CURADOR),
+                         "stock_view": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR, Roles.FINANCEIRO),
+                         "incidents_view": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO),
                          "emails_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO, Roles.OPERACAO),
                          "emails_edit": has_role(request.user, Roles.GESTOR),
                      }})
@@ -544,7 +546,11 @@ def shipment_action(request, pk: int, verb: str):
     elif verb == "ship":
         services.ship(shipment, actor=request.user)
     elif verb == "deliver":
-        services.mark_delivered(shipment, actor=request.user, source="painel")
+        services.mark_delivered(shipment, actor=request.user, source=request.data.get("source") or "operation")
+    elif verb in ("incident", "return"):
+        from .fulfillment import shipment_extra
+
+        shipment_extra(request, shipment, verb)
     else:
         raise DomainError("Ação desconhecida.")
     return Response({"ok": True})
