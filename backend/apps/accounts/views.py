@@ -1,3 +1,4 @@
+from django.core import signing
 from django.contrib.auth import password_validation
 from django.contrib.auth.tokens import default_token_generator
 from django.db import transaction
@@ -50,8 +51,40 @@ class RegisterView(AuthThrottleMixin, generics.CreateAPIView):
 
     def perform_create(self, serializer):
         user = serializer.save()
+        send_confirmation(user)
+
+
+CONFIRMATION_SALT = "petvila.email-confirmation"
+
+
+def send_confirmation(user):
+    token = signing.dumps({"id": user.pk, "email": user.email}, salt=CONFIRMATION_SALT)
+    link = emails.site_url(f"/confirmar-email?token={token}")
+    emails.notify(OutboundEmail.Kind.EMAIL_CONFIRMATION, user, secret_context={"confirm_url": link})
+
+
+class ConfirmEmailView(AuthThrottleMixin, APIView):
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    @transaction.atomic
+    def post(self, request):
+        token = serializers.CharField(max_length=2048).run_validation(request.data.get("token"))
+        password = serializers.CharField(max_length=1024, trim_whitespace=False).run_validation(request.data.get("password"))
+        try:
+            data = signing.loads(token, salt=CONFIRMATION_SALT, max_age=24 * 3600)
+            user = User.objects.select_for_update().get(pk=data["id"], email=data["email"],
+                                                       email_confirmation_pending=True, is_active=False)
+        except (signing.BadSignature, User.DoesNotExist):
+            return Response({"detail": "Link inválido, expirado ou já utilizado."}, status=400)
+        if not user.check_password(password):
+            return Response({"detail": "Informe a senha escolhida no cadastro."}, status=400)
+        user.is_active = True
+        user.email_confirmation_pending = False
+        user.save(update_fields=["is_active", "email_confirmation_pending"])
         emails.notify(OutboundEmail.Kind.WELCOME, user, dedupe_key=f"welcome:{user.pk}",
                       url=emails.site_url("/minha-vila"), plans_url=emails.site_url("/planos"))
+        return Response({"detail": "E-mail confirmado. Você já pode entrar."})
 
 
 class ForgotPasswordSerializer(serializers.Serializer):
@@ -76,6 +109,20 @@ class ForgotPasswordView(AuthThrottleMixin, APIView):
                           valid_hours=2)
             audit(user, "password_reset_requested", user)
         return Response({"detail": "Se houver uma conta com este e-mail, enviamos um link para criar uma nova senha."})
+
+
+class ResendConfirmationView(AuthThrottleMixin, APIView):
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        data = ForgotPasswordSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        user = User.objects.filter(email__iexact=data.validated_data["email"], is_active=False,
+                                   email_confirmation_pending=True).first()
+        if user:
+            send_confirmation(user)
+        return Response({"detail": "Se houver um cadastro pendente, enviaremos um novo link."})
 
 
 class ResetPasswordSerializer(serializers.Serializer):
