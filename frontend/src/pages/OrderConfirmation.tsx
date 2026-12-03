@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../lib/useLiveRefresh';
 import { Link, useParams } from 'react-router-dom';
 import type { Order } from '../api/types';
 import { Alert, Spinner, StatusBadge } from '../components/common';
@@ -9,6 +10,8 @@ export default function OrderConfirmation() {
   const { id } = useParams();
   const { data: order, loading, error, reload } = useApi<Order>(`/me/orders/${id}/`);
 
+  useLiveRefresh(reload);
+
   if (loading && !order) return <Spinner />;
   if (error || !order) return <div className="wrap page"><Alert tone="error">{error?.message || 'Pedido não encontrado.'}</Alert></div>;
 
@@ -16,12 +19,22 @@ export default function OrderConfirmation() {
     <div className="wrap page">
       <header className="page__head">
         <p className="eyebrow">Pedido {order.number}</p>
-        <h1>{order.payment?.is_paid ? 'Pagamento confirmado!' : 'Pedido recebido'}</h1>
+        <h1>{order.status === 'pending_payment' ? 'Pedido recebido' : order.status_label}</h1>
         <p>
           Situação real do pedido: <StatusBadge status={order.status} label={order.status_label} />{' '}
-          {!order.payment?.is_paid && 'A separação começa assim que o pagamento for confirmado pelo provedor.'}
+          {order.status === 'pending_payment' && 'A separação começa assim que o pagamento for confirmado pelo provedor.'}
         </p>
       </header>
+      <section className="card stack" style={{ marginBottom: '1.5rem' }}>
+        <h2 style={{ fontSize: 'var(--step-1)' }}>Acompanhe seu pedido</h2>
+        <p>Pagamento confirmado → Em separação → Enviado → Entregue</p>
+        {order.shipments.map((shipment) => <div key={shipment.id}>
+          <strong>{shipment.number}</strong> · <StatusBadge status={shipment.status} label={shipment.status_label} />
+          {shipment.tracking_code && <p>Rastreio: {shipment.tracking_code}</p>}
+          {shipment.tracking_url && <a href={shipment.tracking_url} target="_blank" rel="noreferrer">Acompanhar na transportadora</a>}
+        </div>)}
+        <button className="btn btn--sm btn--ghost" onClick={reload} disabled={loading}>Atualizar andamento</button>
+      </section>
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
         {order.payment && <PaymentBox payment={order.payment} onChange={() => reload()} />}
         <section className="card stack">
