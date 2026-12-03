@@ -32,15 +32,11 @@ Sem chave nenhuma, os e-mails só aparecem no log do backend (desenvolvimento).
 ## Configuração (uma vez)
 
 1. Crie a conta em https://resend.com e vá em **Domains > Add Domain**: `petvilaclub.com.br`, região **São Paulo (sa-east-1)**.
-2. O Resend mostra 3 registros. Na GoDaddy (Meu Domínio > petvilaclub.com.br > DNS > **Adicionar novo registro**),
-   crie cada um **como novo**, copiando nome e valor do painel do Resend:
-   - `TXT` nome `resend._domainkey` (DKIM)
-   - `MX` nome `send`, prioridade 10 (retorno de bounces)
-   - `TXT` nome `send`, valor `v=spf1 include:amazonses.com ~all` (SPF)
-   - Recomendado: `TXT` nome `_dmarc`, valor `v=DMARC1; p=none;` (só se ainda não existir um `_dmarc`)
-
-   São todos subdomínios novos. **Não altere nem apague nenhum registro existente** (o e-mail Microsoft 365 fica no
-   petvilaclub.com e não é afetado).
+2. Use **Manual setup** (não o Auto configure: ele propôs mexer em `@` e `www`, que são do site). Na GoDaddy
+   (Meu Domínio > petvilaclub.com.br > DNS > **Adicionar novo registro**), crie **como novo** cada registro que o
+   Resend mostrar, copiando tipo, nome e valor. Em 03/12/2026 foram: `TXT resend._domainkey` (DKIM) e os `CNAME`
+   `rsend` e `send` (SPF/retorno). **Não altere nem apague nenhum registro existente** (o e-mail Microsoft 365 fica
+   no petvilaclub.com e não é afetado).
 3. Volte ao Resend e clique em **Verify DNS Records** (costuma levar de minutos a 1 h).
 4. **API Keys > Create API Key**, permissão *Sending access*, domínio `petvilaclub.com.br`. Copie a chave (`re_...`).
 5. Na VPS, acrescente ao `.env`:
