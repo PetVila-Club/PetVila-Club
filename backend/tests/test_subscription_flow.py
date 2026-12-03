@@ -77,8 +77,10 @@ def test_full_care_cycle_two_dogs(auth, api, tutor, staff):
     assert Cycle.objects.filter(subscription__user=tutor).count() == 2
     assert Subscription.objects.filter(user=tutor, status="active").count() == 2
 
+    # O kit entra na curadoria assim que o pagamento confirma; a rotina não tem o que gerar
+    assert CycleKit.objects.count() == 2
     result = curation.generate_pending_kits()
-    assert result["created"] == 2
+    assert result["created"] == 0
     kits = {k.dog.name: k for k in CycleKit.objects.all()}
 
     # Care: 5 unidades de referência (1 mordedor, 2 snacks naturais, 1 complemento, 1 snack funcional)
@@ -245,7 +247,9 @@ def test_payment_failure_blocks_release_and_recovery_releases_once(auth, api, tu
     webhook(api, "PAYMENT_CONFIRMED", pid, "CONFIRMED", event_id="o2")
     webhook(api, "PAYMENT_CONFIRMED", pid, "CONFIRMED", event_id="o3")
     cycle.refresh_from_db()
-    assert cycle.status == "paid"
+    assert cycle.paid_at is not None
+    assert cycle.status == "curation"  # liberado uma vez e já sugerido para a curadoria
+    assert CycleKit.objects.filter(cycle=cycle).count() == 1
     assert Cycle.objects.filter(subscription_id=sub["id"]).count() == 1
 
 
@@ -393,3 +397,16 @@ def test_recurring_only_accepts_credit_card(auth, tutor, billing):
     assert response.status_code == 400
     assert response.json()["code"] == "billing_not_allowed"
     assert not Subscription.objects.filter(user=tutor).exists()
+
+
+def test_kit_suggestion_failure_does_not_block_payment(auth, api, tutor, monkeypatch):
+    def boom(*args, **kwargs):
+        raise DomainError("Care não tem composição publicada.")
+
+    monkeypatch.setattr(curation, "generate_kit", boom)
+    sub = contract(auth(tutor), tutor, [tutor.dogs.get(name="Thor")]).json()["subscriptions"][0]
+    assert pay_first_cycle(api, sub).json()["result"] == "paid"
+    cycle = Cycle.objects.get(subscription_id=sub["id"])
+    assert cycle.status == "paid" and not CycleKit.objects.filter(cycle=cycle).exists()
+    monkeypatch.undo()
+    assert curation.generate_pending_kits()["created"] == 1  # a rotina tenta de novo

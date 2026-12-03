@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+import logging
 from datetime import date, timedelta
 
 from django.db import transaction
@@ -18,6 +19,8 @@ from apps.payments.asaas import AsaasError, get_client
 from apps.plans.models import Plan
 
 from .models import Cycle, Subscription, SubscriptionEvent
+
+logger = logging.getLogger(__name__)
 
 OPEN_STATUSES = [Subscription.Status.PENDING, Subscription.Status.ACTIVE, Subscription.Status.PAST_DUE, Subscription.Status.PAUSED]
 FOOD_FREQUENCIES = {30: "MONTHLY", 60: "BIMONTHLY"}
@@ -282,6 +285,23 @@ def on_cycle_paid(payment) -> None:
         from apps.logistics.services import create_shipment_for_food_cycle
 
         create_shipment_for_food_cycle(cycle)
+    elif sub.kind == Subscription.Kind.KIT:
+        _generate_kit_now(cycle)
+
+
+def _generate_kit_now(cycle: Cycle) -> None:
+    """Kit entra na curadoria assim que o pagamento confirma, sem esperar a rotina horária.
+
+    Roda num savepoint: se a sugestão falhar (sem composição, catálogo incompleto), o pagamento
+    continua confirmado e a rotina diária tenta de novo.
+    """
+    from apps.curation.services import generate_kit
+
+    try:
+        with transaction.atomic():
+            generate_kit(cycle)
+    except Exception:  # noqa: BLE001 - nunca derruba a confirmação do pagamento
+        logger.exception("Sugestão imediata do kit falhou para o ciclo %s; a rotina tenta de novo", cycle.code)
 
 
 def on_cycle_overdue(payment) -> None:
