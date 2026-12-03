@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<title>{{ subject }}</title>
+</head>
+<body style="margin:0;padding:0;background:#ffe1bc;font-family:Helvetica,Arial,sans-serif;color:#301f03;">
+<span style="display:none;max-height:0;overflow:hidden;opacity:0;">{% block preheader %}{% endblock %}</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffe1bc;">
+  <tr><td align="center" style="padding:28px 16px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">
+      <tr><td style="padding:0 4px 18px;">
+        <a href="{{ site_url }}" style="text-decoration:none;color:#562a22;font-size:22px;font-weight:800;letter-spacing:-0.5px;">PetVila <span style="color:#e25d28;">Club</span></a>
+      </td></tr>
+      <tr><td style="background:#ffffff;border-radius:18px;padding:30px 28px;font-size:16px;line-height:1.55;">
+        {% block content %}{% endblock %}
+      </td></tr>
+      <tr><td style="padding:18px 6px 0;font-size:12px;line-height:1.5;color:#562a22;">
+        Você recebeu este e-mail porque tem uma conta na PetVila Club e ele trata de um pedido, assinatura ou acesso seu.
+        Dúvidas? <a href="{{ help_url }}" style="color:#562a22;">Fale com a gente</a>{% if support_email %} ou responda para {{ support_email }}{% endif %}.
+        <br>PetVila Club · <a href="{{ site_url }}" style="color:#562a22;">store.petvilaclub.com.br</a>
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>

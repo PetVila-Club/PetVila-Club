@@ -1,0 +1,8 @@
+{% autoescape off %}Bem-vindo à Vila, {{ first_name }}!
+
+Sua conta na PetVila Club está criada. Na Minha Vila você cadastra seus cães, acompanha pedidos, entregas e pagamentos.
+
+Abrir a Minha Vila: {{ url }}
+Ver os planos do Club: {{ plans_url }}
+{% include "emails/_footer.txt" %}
+{% endautoescape %}

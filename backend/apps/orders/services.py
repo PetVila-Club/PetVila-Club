@@ -22,6 +22,9 @@ MIN_PROVIDER_CHARGE_CENTS = 500  # menor cobrança aceita pelo Asaas
 STORE_TERMS_VERSION = "2026-11-01"
 
 
+CHARGE_FAILED_REASON = "Falha ao gerar cobrança"
+
+
 def checkout_store(user, *, items: list[dict], address_id: int, billing_type: str, expected_total_cents: int,
                    accept_terms: bool, idempotency_key: str, ip: str = "", subscription_key: str = "",
                    use_credit: bool = False, coupon_code: str = "") -> Order:
@@ -96,7 +99,7 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
     try:
         create_order_payment(order)
     except (AsaasError, DomainError) as exc:
-        cancel_unpaid_order(order.pk, reason="Falha ao gerar cobrança")
+        cancel_unpaid_order(order.pk, reason=CHARGE_FAILED_REASON)
         message = exc.message if isinstance(exc, DomainError) else str(exc)
         raise DomainError(f"Não conseguimos gerar a cobrança agora: {message}. Nenhum valor foi cobrado.",
                           code="payment_creation_failed", status_code=502) from exc
@@ -140,6 +143,9 @@ def mark_order_paid(order_id: int, payment) -> None:
     from apps.logistics.services import create_shipment_for_order
 
     create_shipment_for_order(order)
+    from apps.notifications import services as emails
+
+    emails.order_paid(order)
 
 
 def cancel_unpaid_order(order_id: int, *, reason: str, actor=None) -> bool:
@@ -156,6 +162,10 @@ def cancel_unpaid_order(order_id: int, *, reason: str, actor=None) -> bool:
             StoreCreditEntry.objects.create(user=order.user, kind=StoreCreditEntry.Kind.ORDER_RETURN,
                                             amount_cents=order.credit_cents, order=order, note=f"Pedido {order.number} cancelado")
     audit(actor, "order_canceled", order, reason=reason)
+    if reason != CHARGE_FAILED_REASON:  # no checkout o cliente já vê o erro na tela
+        from apps.notifications import services as emails
+
+        emails.order_canceled(order, reason)
     return True
 
 

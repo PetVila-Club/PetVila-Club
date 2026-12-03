@@ -1,0 +1,10 @@
+{% autoescape off %}Não conseguimos cobrar sua assinatura
+
+Oi, {{ first_name }}. A cobrança de {{ value }} da assinatura {{ subscription_name }} ({{ subscription_number }}) não foi aprovada pelo cartão.
+Enquanto o pagamento não for feito, o próximo envio fica parado.
+
+{% if invoice_url %}Pagar agora: {{ invoice_url }}{% else %}Ver pagamentos: {{ url }}{% endif %}
+
+Se já resolveu, pode ignorar este aviso.
+{% include "emails/_footer.txt" %}
+{% endautoescape %}
