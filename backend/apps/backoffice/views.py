@@ -422,7 +422,7 @@ def board_orders(request):
     from apps.orders.models import Order
 
     since = timezone.now() - timezone.timedelta(days=int(request.query_params.get("days") or 45))
-    qs = (Order.objects.filter(created_at__gte=since).select_related("user").prefetch_related("lines", "shipments")
+    qs = (Order.objects.filter(Q(created_at__gte=since) | Q(status__in=["paid", "fulfilling"])).select_related("user").prefetch_related("lines", "shipments")
           .order_by("-created_at")[:400])
     return Response([
         {"id": o.pk, "number": o.number, "status": o.status, "status_label": o.get_status_display(),
@@ -430,7 +430,7 @@ def board_orders(request):
          "coupon_code": o.coupon_code, "member_pricing": o.member_pricing, "created_at": o.created_at,
          "paid_at": o.paid_at, "billing_type": o.billing_type,
          "shipment": next(({"id": s.pk, "number": s.number, "status": s.status, "tracking_code": s.tracking_code}
-                           for s in o.shipments.all()), None)}
+                           for s in o.shipments.all() if s.resend_of_id is None), None)}
         for o in qs
     ])
 
@@ -518,8 +518,14 @@ def shipment_action(request, pk: int, verb: str):
     if verb == "start":
         services.start_picking(shipment, actor=request.user)
     elif verb == "check":
-        # Conferência rápida: o operador confirma que conferiu tudo como esperado.
-        services.check_shipment(shipment, services.expected_counts(shipment), actor=request.user)
+        from rest_framework import serializers
+
+        class CountSerializer(serializers.Serializer):
+            counted = serializers.DictField(child=serializers.IntegerField(min_value=0), allow_empty=False)
+
+        payload = CountSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        services.check_shipment(shipment, payload.validated_data["counted"], actor=request.user)
     elif verb == "label":
         carrier = (request.data.get("carrier") or "").strip()
         tracking = (request.data.get("tracking_code") or "").strip()

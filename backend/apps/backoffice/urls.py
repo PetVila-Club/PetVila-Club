@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import team, views
+from . import operations, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -31,6 +31,8 @@ urlpatterns = [
     path("boards/orders/", views.board_orders, name="admin-board-orders"),
     path("boards/curation/", views.board_curation, name="admin-board-curation"),
     path("boards/shipping/", views.board_shipping, name="admin-board-shipping"),
+    path("orders/<int:pk>/", operations.order_detail, name="admin-order-detail"),
+    path("shipments/<int:pk>/", operations.shipment_detail, name="admin-shipment-detail"),
     path("orders/<int:pk>/cancel/", views.order_cancel, name="admin-order-cancel"),
     path("kits/<int:pk>/<str:verb>/", views.kit_action, name="admin-kit-action"),
     path("shipments/<int:pk>/<str:verb>/", views.shipment_action, name="admin-shipment-action"),

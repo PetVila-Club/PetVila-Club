@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../lib/useLiveRefresh';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client';
@@ -10,11 +11,14 @@ import { BILLING_LABEL, cepMask, cpfMask, date, dateTime, money } from '../../li
 import { errorMessage, useApi } from '../../lib/useApi';
 
 export function Orders() {
-  const { data, loading } = useApi<Order[]>('/me/orders/');
-  if (loading) return <Spinner />;
+  const { data, loading, error, reload } = useApi<Order[]>('/me/orders/');
+  useLiveRefresh(reload);
+  if (loading && !data) return <Spinner />;
   return (
     <>
       <h2 style={{ fontSize: 'var(--step-1)' }}>Pedidos da loja</h2>
+      {error && <Alert tone="error">{error.message}</Alert>}
+      <button className="btn btn--sm btn--ghost" onClick={reload} disabled={loading}>Atualizar andamento</button>
       {!data?.length && <Empty title="Nenhum pedido"><Link to="/loja" className="btn">Ir para a loja</Link></Empty>}
       {data?.map((o) => (
         <article className="card list__item" key={o.id}>

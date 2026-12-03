@@ -94,12 +94,23 @@ def create_shipment_for_food_cycle(cycle) -> Shipment | None:
         return None
 
 
+
+def _check_fulfillable(shipment: Shipment) -> None:
+    if shipment.order_id and shipment.order.status not in ("paid", "fulfilling", "shipped", "delivered"):
+        raise DomainError("Pedido sem pagamento confirmado, cancelado ou estornado não pode ser expedido.")
+    if shipment.cycle_id and shipment.cycle.status in ("awaiting_payment", "payment_failed", "canceled"):
+        raise DomainError("O ciclo não está liberado para expedição.")
+
+@transaction.atomic
 def start_picking(shipment: Shipment, *, actor) -> Shipment:
     require_role(actor, Roles.OPERACAO, Roles.GESTOR)
+    shipment = Shipment.objects.select_for_update().get(pk=shipment.pk)
+    _check_fulfillable(shipment)
     if shipment.status not in (Shipment.Status.PENDING, Shipment.Status.DIVERGENT):
         raise DomainError("Esta expedição não está aguardando separação.")
     shipment.status = Shipment.Status.PICKING
     shipment.save(update_fields=["status", "updated_at"])
+    _propagate(shipment, "picking")
     audit(actor, "picking_started", shipment)
     return shipment
 
@@ -118,6 +129,7 @@ def check_shipment(shipment: Shipment, counted: dict[str, int], *, actor) -> lis
     shipment = Shipment.objects.select_for_update().get(pk=shipment.pk)
     if shipment.status not in (Shipment.Status.PICKING, Shipment.Status.DIVERGENT, Shipment.Status.PENDING):
         raise DomainError("Expedição fora da etapa de conferência.")
+    _check_fulfillable(shipment)
     expected = expected_counts(shipment)
     divergences = []
     for code in sorted(set(expected) | set(counted)):
@@ -135,6 +147,7 @@ def check_shipment(shipment: Shipment, counted: dict[str, int], *, actor) -> lis
     shipment.checked_by = actor
     shipment.status = Shipment.Status.DIVERGENT if divergences else Shipment.Status.CHECKED
     shipment.save(update_fields=["divergences", "checked_by", "status", "updated_at"])
+    _propagate(shipment, "picking")
     audit(actor, "shipment_checked", shipment, changes={"divergences": divergences})
     return divergences
 
@@ -149,6 +162,20 @@ def register_label(shipment: Shipment, *, carrier: str, tracking_code: str, acto
         if shipment.tracking_code != tracking_code:
             raise DomainError(f"Esta expedição já tem etiqueta ({shipment.tracking_code}). Cancele-a antes de gerar outra.")
         return shipment
+    if shipment.status != Shipment.Status.CHECKED:
+        raise DomainError("Confira os itens antes de registrar a etiqueta.")
+    _check_fulfillable(shipment)
+    carrier, tracking_code, tracking_url = carrier.strip(), tracking_code.strip(), tracking_url.strip()
+    if not carrier or not tracking_code or len(carrier) > 80 or len(tracking_code) > 80:
+        raise DomainError("Informe transportador e rastreio válidos (até 80 caracteres).")
+    if tracking_url:
+        from django.core.exceptions import ValidationError
+        from django.core.validators import URLValidator
+
+        try:
+            URLValidator(schemes=["http", "https"])(tracking_url)
+        except ValidationError as exc:
+            raise DomainError("Informe um link de rastreio HTTP ou HTTPS válido.") from exc
     shipment.carrier, shipment.tracking_code = carrier, tracking_code
     shipment.service, shipment.tracking_url = service, tracking_url
     shipment.label_registered_at = timezone.now()
@@ -176,6 +203,7 @@ def ship(shipment: Shipment, *, actor) -> Shipment:
             return shipment  # repetição não baixa estoque de novo
         if shipment.status != Shipment.Status.CHECKED:
             raise DomainError("A expedição só libera conteúdo conferido e sem divergência.", code="not_checked")
+        _check_fulfillable(shipment)
         ok, reason = fiscal_ok(shipment)
         if not ok:
             raise DomainError(reason, code="fiscal_blocked")
@@ -218,11 +246,12 @@ def _propagate(shipment: Shipment, status: str) -> None:
     if shipment.order_id:
         from apps.orders.models import Order
 
-        Order.objects.filter(pk=shipment.order_id).update(status=status)
+        Order.objects.filter(pk=shipment.order_id).update(
+            status="fulfilling" if status == "picking" else status, updated_at=timezone.now())
     if shipment.cycle_id:
         from apps.subscriptions.models import Cycle
 
-        Cycle.objects.filter(pk=shipment.cycle_id).update(status=status)
+        Cycle.objects.filter(pk=shipment.cycle_id).update(status=status, updated_at=timezone.now())
 
 
 def open_incident(shipment: Shipment, *, kind: str, source: str, description: str, actor) -> Incident:

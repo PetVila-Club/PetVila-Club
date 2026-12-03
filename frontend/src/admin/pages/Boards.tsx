@@ -1,3 +1,5 @@
+import { useLiveRefresh } from '../../lib/useLiveRefresh';
+import FulfillmentDrawer from './FulfillmentDrawer';
 import { useMemo, useState, type ReactNode } from 'react';
 import { adminApi, type KitCard, type OrderCard, type ShipmentCard, useAdminApi } from '../api';
 import { Badge, Btn, ErrorBox, fmt, Loading, PageHeader, useAction, useAdmin } from '../ui';
@@ -32,7 +34,7 @@ const COLUMNS: Record<Kind, Column[]> = {
 };
 
 const META: Record<Kind, { title: string; subtitle: string; path: string }> = {
-  orders: { title: 'Pedidos da loja', subtitle: 'Pedidos avulsos dos últimos 45 dias, por etapa. A separação e o envio andam no board de Expedição.', path: '/admin/boards/orders/' },
+  orders: { title: 'Pedidos da loja', subtitle: 'Abra um pedido para ver os itens, conferir a separação e acompanhar o envio. Pedidos pagos em andamento continuam visíveis até a conclusão.', path: '/admin/boards/orders/' },
   curation: { title: 'Curadoria dos boxes', subtitle: 'Kits sugeridos pela regra, revisão da curadoria e fechamento (reserva o estoque e libera para expedição).', path: '/admin/boards/curation/' },
   shipping: { title: 'Expedição', subtitle: 'Separação, conferência, etiqueta, envio e entrega de boxes, pedidos e ração.', path: '/admin/boards/shipping/' },
 };
@@ -41,7 +43,9 @@ type Card = OrderCard | KitCard | ShipmentCard;
 
 export default function Boards({ kind }: { kind: Kind }) {
   const { data, error, loading, reload } = useAdminApi<Card[]>(META[kind].path);
+  useLiveRefresh(reload);
   const [q, setQ] = useState('');
+  const [selected, setSelected] = useState<number | null>(null);
   const { busy, run } = useAction();
   const { me } = useAdmin();
   const canAct = me.can.operations;
@@ -58,7 +62,7 @@ export default function Boards({ kind }: { kind: Kind }) {
     if (kind === 'orders') {
       const o = c as OrderCard;
       return (
-        <article key={o.id} className="adm-tile">
+        <article key={o.id} className="adm-tile" onClick={() => setSelected(o.id)} style={{ cursor: 'pointer' }}>
           <div className="adm-tile__top"><strong>{o.number}</strong><span className="adm-num">{fmt.money(o.total_cents)}</span></div>
           <div>{o.customer}</div>
           <div className="adm-tile__meta">
@@ -67,14 +71,7 @@ export default function Boards({ kind }: { kind: Kind }) {
             {o.member_pricing && <Badge tone="info">membro</Badge>}{o.coupon_code && <Badge>{o.coupon_code}</Badge>}
           </div>
           {o.shipment && <div className="adm-tile__meta"><span>{o.shipment.number}</span>{o.shipment.tracking_code && <span>rastreio {o.shipment.tracking_code}</span>}</div>}
-          {canAct && o.status === 'pending_payment' && (
-            <div className="adm-tile__actions">
-              <Btn size="sm" variant="ghost" busy={busy} onClick={() => {
-                const reason = window.prompt('Motivo do cancelamento', 'Cliente desistiu');
-                if (reason) act(`/orders/${o.id}/cancel/`, { reason }, 'Pedido cancelado');
-              }}>Cancelar</Btn>
-            </div>
-          )}
+          <Btn size="sm" onClick={() => setSelected(o.id)}>Abrir pedido e operar</Btn>
         </article>
       );
     }
@@ -116,38 +113,22 @@ export default function Boards({ kind }: { kind: Kind }) {
     }
     const s = c as ShipmentCard;
     return (
-      <article key={s.id} className="adm-tile">
+      <article key={s.id} className="adm-tile" onClick={() => setSelected(s.id)} style={{ cursor: 'pointer' }}>
         <div className="adm-tile__top"><strong>{s.number}</strong><Badge tone={s.kind === 'kit' ? 'info' : ''}>{s.kind_label}</Badge></div>
         <div>{s.customer}</div>
         <div className="adm-tile__meta"><span>{s.reference}</span><span>{s.items} {s.items === 1 ? 'item' : 'itens'}</span>{s.city && <span>{s.city}</span>}</div>
         {s.tracking_code && <div className="adm-tile__meta"><span>{s.carrier} · {s.tracking_code}</span></div>}
         {s.status === 'divergent' && <div className="adm-callout adm-callout--warn" style={{ fontSize: '0.78rem', padding: '0.4rem 0.55rem' }}>
           Divergência: {s.divergences.map((d) => `${d.sku} ${d.kind} (${d.counted}/${d.expected})`).join(', ')}</div>}
-        {canAct && (
-          <div className="adm-tile__actions">
-            {s.status === 'pending' && <Btn size="sm" busy={busy} onClick={() => act(`/shipments/${s.id}/start/`, {}, 'Separação iniciada')}>Iniciar separação</Btn>}
-            {(s.status === 'picking' || s.status === 'divergent') && (
-              <Btn size="sm" busy={busy} onClick={() => window.confirm('Confirma que conferiu todos os itens e quantidades?') && act(`/shipments/${s.id}/check/`, {}, 'Conferência registrada')}>Conferido, tudo certo</Btn>
-            )}
-            {s.status === 'checked' && !s.tracking_code && (
-              <Btn size="sm" busy={busy} onClick={() => {
-                const carrier = window.prompt('Transportador', 'Correios');
-                if (!carrier) return;
-                const tracking = window.prompt('Código de rastreio');
-                if (tracking) act(`/shipments/${s.id}/label/`, { carrier, tracking_code: tracking }, 'Etiqueta registrada');
-              }}>Registrar etiqueta</Btn>
-            )}
-            {s.status === 'checked' && s.tracking_code && <Btn size="sm" variant="primary" busy={busy} onClick={() => act(`/shipments/${s.id}/ship/`, {}, 'Expedido')}>Expedir</Btn>}
-            {(s.status === 'shipped' || s.status === 'exception') && <Btn size="sm" busy={busy} onClick={() => act(`/shipments/${s.id}/deliver/`, {}, 'Marcado como entregue')}>Marcar entregue</Btn>}
-            <a className="adm-btn adm-btn--sm adm-btn--ghost" href={`/painel/logistics/shipment/${s.id}/change/`}>Detalhes ↗</a>
-          </div>
-        )}
+        <Btn size="sm" onClick={() => setSelected(s.id)}>Abrir expedição e conferir itens</Btn>
       </article>
     );
   };
 
   return (
     <div>
+      {selected !== null && kind !== 'curation' && <FulfillmentDrawer key={`${kind}-${selected}`} kind={kind} id={selected}
+        onClose={() => setSelected(null)} onChange={reload} />}
       <PageHeader title={META[kind].title} subtitle={META[kind].subtitle}
         actions={<><input className="adm-search" type="search" placeholder="Buscar cliente, número, cão…" value={q} onChange={(e) => setQ(e.target.value)} />
           <Btn onClick={reload} busy={loading}>Atualizar</Btn></>} />
