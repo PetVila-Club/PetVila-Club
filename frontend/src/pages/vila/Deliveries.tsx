@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '../../lib/useLiveRefresh';
 import { useState } from 'react';
 import { api } from '../../api/client';
 import type { Delivery, DeliveryLine } from '../../api/types';
@@ -118,11 +119,14 @@ function DeliveryCard({ delivery, onChange }: { delivery: Delivery; onChange: ()
 }
 
 export default function Deliveries() {
-  const { data, loading, reload } = useApi<Delivery[]>('/me/deliveries/');
-  if (loading) return <Spinner />;
+  const { data, loading, error, reload } = useApi<Delivery[]>('/me/deliveries/');
+  useLiveRefresh(reload);
+  if (loading && !data) return <Spinner />;
   return (
     <>
       <h2 style={{ fontSize: 'var(--step-1)' }}>Entregas e avaliações</h2>
+      {error && <Alert tone="error">{error.message}</Alert>}
+      <button className="btn btn--sm btn--ghost" onClick={reload} disabled={loading}>Atualizar andamento</button>
       <p className="small muted">A avaliação fica disponível para cada item depois da entrega confirmada.</p>
       {!data?.length && <Empty title="Nenhuma entrega ainda">Assim que um kit ou pedido for separado, ele aparece aqui.</Empty>}
       {data?.map((d) => <DeliveryCard key={d.id} delivery={d} onChange={reload} />)}
