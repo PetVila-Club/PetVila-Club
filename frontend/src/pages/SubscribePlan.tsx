@@ -146,7 +146,7 @@ export default function SubscribePlan() {
         <div className="stack" style={{ ['--stack' as string]: '1.75rem' }}>
           <fieldset className="stack">
             <legend>Para quais cães?</legend>
-            <p className="field__hint">Cada cão recebe o próprio kit e tem a própria assinatura. Não dividimos um kit entre cães.</p>
+            <p className="field__hint">Você pode contratar quantas assinaturas quiser, inclusive do mesmo plano para o mesmo cão. Cada assinatura tem seu próprio kit e cobrança. Não dividimos um kit entre cães.</p>
             {activeDogs.length > 0 && (
               <div className="choice-grid">
                 {activeDogs.map((d) => (
