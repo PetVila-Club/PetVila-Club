@@ -1,6 +1,6 @@
 {% autoescape off %}Cancelamento registrado
 
-Oi, {{ first_name }}. Recebemos o cancelamento da assinatura {{ subscription_name }} ({{ subscription_number }}).
+{{ intro }}
 {{ message }}
 
 Ver minhas assinaturas: {{ url }}

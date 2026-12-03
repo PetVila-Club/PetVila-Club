@@ -8,6 +8,7 @@ import Boards from './pages/Boards';
 import Campaigns from './pages/Campaigns';
 import Costs from './pages/Costs';
 import Dashboard from './pages/Dashboard';
+import Emails from './pages/Emails';
 import Finance from './pages/Finance';
 import Plans from './pages/Plans';
 import Products from './pages/Products';
@@ -38,6 +39,10 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Marketing',
     items: [{ to: '/admin/campanhas', label: 'Campanhas e cupons', icon: '✚', show: (me) => me.can.marketing_view }],
+  },
+  {
+    group: 'Comunicação',
+    items: [{ to: '/admin/emails', label: 'E-mails', icon: '✉', show: (me) => !!me.can.emails_view }],
   },
   {
     group: 'Financeiro',
@@ -153,6 +158,7 @@ export default function AdminApp() {
               <Route path="resultado" element={<Finance />} />
               <Route path="custos" element={<Costs />} />
               <Route path="projecao" element={<Projection />} />
+              <Route path="emails" element={<Emails />} />
               <Route path="equipe" element={<Team />} />
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>

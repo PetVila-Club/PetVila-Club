@@ -1,6 +1,7 @@
 {% autoescape off %}{{ what }} saiu para entrega
 
-Oi, {{ first_name }}. {% if is_resend %}O reenvio que combinamos{% else %}{{ what }}{% endif %} ({{ reference }}) já está com a transportadora{% if carrier %} ({{ carrier }}){% endif %}.
+{{ intro }}{% if carrier %}
+Transportadora: {{ carrier }}{% endif %}
 {% if tracking_code %}Código de rastreio: {{ tracking_code }}{% endif %}
 {% if address %}Entrega: {{ address }}{% endif %}
 
