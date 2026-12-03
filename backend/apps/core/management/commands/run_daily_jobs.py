@@ -30,8 +30,12 @@ class Command(BaseCommand):
         renewed = renew_commitments()
         changes = apply_due_changes()
         kits = generate_pending_kits()
+        from apps.notifications.services import send_pending
+
+        mails = send_pending()
         self.stdout.write(
             f"pedidos expirados={expired} cancelamentos aplicados={canceled} fidelidades renovadas={renewed} "
             f"trocas de box aplicadas={changes['applied']} pendentes no provedor={changes['pending']} "
-            f"sugestões geradas={kits['created']} falhas={len(kits['failed'])}"
+            f"sugestões geradas={kits['created']} falhas={len(kits['failed'])} "
+            f"e-mails reenviados={mails['sent']} com falha={mails['failed']}"
         )

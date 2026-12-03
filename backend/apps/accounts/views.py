@@ -1,5 +1,11 @@
+from django.contrib.auth import password_validation
+from django.contrib.auth.tokens import default_token_generator
 from django.db import transaction
-from rest_framework import generics, permissions, viewsets
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from rest_framework import generics, permissions, serializers, status, viewsets
+from rest_framework.response import Response
+from rest_framework.views import APIView
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.exceptions import InvalidToken
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
@@ -8,7 +14,10 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from apps.core.services import audit
 
-from .models import Address
+from apps.notifications import services as emails
+from apps.notifications.models import OutboundEmail
+
+from .models import Address, User
 from .serializers import AddressSerializer, MeSerializer, RegisterSerializer
 
 
@@ -38,6 +47,65 @@ class RegisterView(AuthThrottleMixin, generics.CreateAPIView):
     serializer_class = RegisterSerializer
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
+
+    def perform_create(self, serializer):
+        user = serializer.save()
+        emails.notify(OutboundEmail.Kind.WELCOME, user, dedupe_key=f"welcome:{user.pk}",
+                      url=emails.site_url("/minha-vila"), plans_url=emails.site_url("/planos"))
+
+
+class ForgotPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class ForgotPasswordView(AuthThrottleMixin, APIView):
+    """Sempre responde igual, exista a conta ou não (não revela quais e-mails estão cadastrados)."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        data = ForgotPasswordSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        user = User.objects.filter(email__iexact=data.validated_data["email"].strip(), is_active=True).first()
+        if user and user.has_usable_password():
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+            link = emails.site_url(f"/redefinir-senha?uid={uid}&token={token}")
+            emails.notify(OutboundEmail.Kind.PASSWORD_RESET, user, secret_context={"reset_url": link},
+                          valid_hours=2)
+            audit(user, "password_reset_requested", user)
+        return Response({"detail": "Se houver uma conta com este e-mail, enviamos um link para criar uma nova senha."})
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    password = serializers.CharField(min_length=8)
+
+
+class ResetPasswordView(AuthThrottleMixin, APIView):
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        data = ResetPasswordSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            pk = force_str(urlsafe_base64_decode(data.validated_data["uid"]))
+            user = User.objects.get(pk=pk, is_active=True)
+        except (ValueError, TypeError, OverflowError, User.DoesNotExist):
+            user = None
+        if user is None or not default_token_generator.check_token(user, data.validated_data["token"]):
+            return Response({"detail": "Este link expirou ou já foi usado. Peça um novo."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            password_validation.validate_password(data.validated_data["password"], user)
+        except Exception as exc:  # ValidationError do Django
+            return Response({"password": list(getattr(exc, "messages", [str(exc)]))}, status=status.HTTP_400_BAD_REQUEST)
+        user.set_password(data.validated_data["password"])
+        user.save(update_fields=["password"])
+        audit(user, "password_reset_done", user)
+        return Response({"detail": "Senha alterada. Entre com a nova senha."})
 
 
 class MeView(generics.RetrieveUpdateAPIView):

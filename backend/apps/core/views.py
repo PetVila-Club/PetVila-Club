@@ -11,6 +11,7 @@ def health(request):
     except Exception:  # pragma: no cover - depende do ambiente
         db = "error"
     return JsonResponse(
-        {"status": "ok" if db == "ok" else "degraded", "database": db, "payments_fake_mode": settings.PAYMENTS_FAKE_MODE},
+        {"status": "ok" if db == "ok" else "degraded", "database": db, "payments_fake_mode": settings.PAYMENTS_FAKE_MODE,
+         "email_provider": settings.EMAIL_BACKEND.rsplit(".", 1)[-1].replace("EmailBackend", "").lower() or "smtp"},
         status=200 if db == "ok" else 503,
     )

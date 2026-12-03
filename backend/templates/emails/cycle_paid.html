@@ -1,0 +1,9 @@
+{% extends "emails/base.html" %}
+{% block preheader %}Pagamento de {{ value }} aprovado.{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 12px;font-size:24px;color:#562a22;">Pagamento confirmado</h1>
+<p style="margin:0 0 12px;">Oi, {{ first_name }}. Recebemos o pagamento de {{ value }} da assinatura {{ subscription_name }} ({{ subscription_number }}).</p>
+<p style="margin:0 0 12px;">{% if is_food %}A próxima entrega já está sendo preparada.{% else %}O próximo box{% if dog_name %} do {{ dog_name }}{% endif %} já está em curadoria.{% endif %} Avisamos quando sair.</p>
+{% if next_billing %}<p style="margin:0;font-size:14px;color:#562a22;">Próxima cobrança: {{ next_billing }}.</p>{% endif %}
+{% include "emails/_button.html" with href=url label="Ver minha assinatura" %}
+{% endblock %}

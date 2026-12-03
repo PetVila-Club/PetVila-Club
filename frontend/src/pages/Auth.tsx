@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { DogArt } from '../components/Brand';
 import { Alert, Field } from '../components/common';
+import { api } from '../api/client';
 import { useAuth } from '../lib/auth';
 import { cpfMask } from '../lib/format';
 import { errorMessage } from '../lib/useApi';
@@ -59,7 +60,7 @@ export function Login() {
         {error && <Alert tone="error">{error}</Alert>}
         <button className="btn btn--brand btn--block" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
         <p className="small">Ainda não tem conta? <Link to={`/cadastro?next=${encodeURIComponent(next)}`}>Criar conta</Link></p>
-        <p className="small muted">Esqueceu a senha? Fale com o <Link to="/ajuda">atendimento</Link>.</p>
+        <p className="small"><Link to="/esqueci-senha">Esqueci minha senha</Link></p>
       </form>
     </AuthShell>
   );
@@ -110,6 +111,109 @@ export function Register() {
         <button className="btn btn--brand btn--block" disabled={busy}>{busy ? 'Criando…' : 'Criar conta'}</button>
         <p className="small">Já tem conta? <Link to={`/entrar?next=${encodeURIComponent(next)}`}>Entrar</Link></p>
       </form>
+    </AuthShell>
+  );
+}
+
+export function ForgotPassword() {
+  const [email, setEmail] = useState('');
+  const [done, setDone] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api<{ detail: string }>('/auth/password/forgot/', { body: { email }, auth: false });
+      setDone(res.detail);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthShell title="Esqueci minha senha">
+      {done ? (
+        <div className="form">
+          <Alert tone="ok">{done}</Alert>
+          <p className="small muted">Confira também a caixa de spam. O link vale por 2 horas.</p>
+          <p className="small"><Link to="/entrar">Voltar para entrar</Link></p>
+        </div>
+      ) : (
+        <form className="form" onSubmit={submit}>
+          <p className="small muted">Informe o e-mail da sua conta. Enviaremos um link para você criar uma nova senha.</p>
+          <Field label="E-mail"><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" /></Field>
+          {error && <Alert tone="error">{error}</Alert>}
+          <button className="btn btn--brand btn--block" disabled={busy}>{busy ? 'Enviando…' : 'Enviar link'}</button>
+          <p className="small"><Link to="/entrar">Voltar para entrar</Link></p>
+        </form>
+      )}
+    </AuthShell>
+  );
+}
+
+export function ResetPassword() {
+  const [params] = useSearchParams();
+  const uid = params.get('uid') || '';
+  const token = params.get('token') || '';
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (password !== confirm) {
+      setError('As senhas não são iguais.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await api('/auth/password/reset/', { body: { uid, token, password }, auth: false });
+      setDone(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!uid || !token) {
+    return (
+      <AuthShell title="Nova senha">
+        <div className="form">
+          <Alert tone="error">Link incompleto. Abra o link do e-mail de novo ou peça outro.</Alert>
+          <Link to="/esqueci-senha" className="btn btn--brand btn--block">Pedir novo link</Link>
+        </div>
+      </AuthShell>
+    );
+  }
+
+  return (
+    <AuthShell title="Nova senha">
+      {done ? (
+        <div className="form">
+          <Alert tone="ok">Senha alterada. Agora é só entrar com a nova senha.</Alert>
+          <Link to="/entrar" className="btn btn--brand btn--block">Entrar</Link>
+        </div>
+      ) : (
+        <form className="form" onSubmit={submit}>
+          <Field label="Nova senha" hint="Mínimo de 8 caracteres, sem ser só números."><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} autoComplete="new-password" /></Field>
+          <Field label="Repita a nova senha"><input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required minLength={8} autoComplete="new-password" /></Field>
+          {error && (
+            <Alert tone="error">
+              {error} {/expirou|usado/.test(error) && <Link to="/esqueci-senha">Pedir novo link</Link>}
+            </Alert>
+          )}
+          <button className="btn btn--brand btn--block" disabled={busy}>{busy ? 'Salvando…' : 'Salvar nova senha'}</button>
+        </form>
+      )}
     </AuthShell>
   );
 }

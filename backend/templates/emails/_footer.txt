@@ -1,0 +1,4 @@
+
+--
+PetVila Club · {{ site_url }}
+Dúvidas: {{ help_url }}{% if support_email %} ou {{ support_email }}{% endif %}

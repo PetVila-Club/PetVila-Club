@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     "apps.fiscal",
     "apps.reviews",
     "apps.support",
+    "apps.notifications",
     "apps.backoffice",
 ]
 
@@ -171,6 +172,28 @@ if PAYMENTS_FAKE_MODE and not DEBUG and not env_bool("ALLOW_FAKE_PAYMENTS", Fals
     raise RuntimeError("ASAAS_API_KEY é obrigatório fora do modo DEBUG.")
 
 FRONTEND_URL = env("FRONTEND_URL", "http://localhost:8080")
+
+# ---------- E-mails transacionais ----------
+# RESEND_API_KEY preenchida → envia pela API do Resend (HTTPS, sem depender de SMTP na VPS).
+# EMAIL_HOST preenchido → SMTP de qualquer provedor (Brevo, SES, Mailgun...).
+# Nenhum dos dois → os e-mails só aparecem no log do backend (desenvolvimento).
+RESEND_API_KEY = env("RESEND_API_KEY")
+EMAIL_HOST = env("EMAIL_HOST")
+EMAIL_PORT = int(env("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = env("EMAIL_HOST_USER")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+EMAIL_TIMEOUT = int(env("EMAIL_TIMEOUT", "10"))
+if RESEND_API_KEY:
+    EMAIL_BACKEND = "apps.notifications.backends.ResendEmailBackend"
+elif EMAIL_HOST:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+DEFAULT_FROM_EMAIL = env("EMAIL_FROM", "PetVila Club <nao-responda@petvilaclub.com.br>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+EMAIL_REPLY_TO = env("EMAIL_REPLY_TO")
+PASSWORD_RESET_TIMEOUT = int(env("PASSWORD_RESET_TIMEOUT", str(2 * 60 * 60)))  # link vale 2 horas
 
 # ---------- Segurança em produção ----------
 SESSION_COOKIE_SECURE = not DEBUG

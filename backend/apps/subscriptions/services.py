@@ -274,6 +274,9 @@ def on_cycle_paid(payment) -> None:
         sub.next_billing_date = next_billing_after(sub, cycle.billing_date or date.today())
         sub.save(update_fields=["status", "started_at", "next_billing_date", "commitment_ends_on", "updated_at"])
         log_event(sub, "cycle_paid", cycle=cycle.code)
+        from apps.notifications import services as emails
+
+        emails.cycle_paid(cycle, payment)
     if sub.kind == Subscription.Kind.FOOD:
         from apps.logistics.services import create_shipment_for_food_cycle
 
@@ -307,6 +310,9 @@ def on_cycle_overdue(payment) -> None:
             sub.status = Subscription.Status.PAST_DUE
             sub.save(update_fields=["status", "updated_at"])
         log_event(sub, "payment_overdue", payment=payment.external_id)
+        from apps.notifications import services as emails
+
+        emails.payment_failed(sub, payment)
     raise_alert(OperationalAlert.Kind.PAYMENT, f"Cobrança vencida da assinatura {sub.number}", obj=sub,
                 dedupe_key=f"overdue:{payment.external_id}")
 
@@ -349,11 +355,15 @@ def _schedule_end_of_commitment(sub: Subscription, *, actor, reason: str) -> dic
             status="canceled", note="Cancelada: a assinatura termina antes da troca.")
         log_event(sub, "cancel_scheduled_end_of_commitment", actor=actor, reason=reason, effective=str(sub.cancel_effective_date))
     audit(actor, "subscription_cancel_scheduled", sub, reason=reason, changes={"commitment_ends_on": str(end)})
-    return {
+    result = {
         "effective_date": sub.cancel_effective_date,
         "message": (f"Sua assinatura tem fidelidade até {end:%d/%m/%Y}. O cancelamento foi registrado e vale ao fim "
                     "desse período: as cobranças mensais e as entregas seguem até lá, e ela não será renovada."),
     }
+    from apps.notifications import services as emails
+
+    emails.subscription_canceled(sub, result["message"])
+    return result
 
 
 def cancel_subscription(sub: Subscription, *, actor, reason: str = "", override: bool = False) -> dict:
@@ -407,6 +417,9 @@ def cancel_subscription(sub: Subscription, *, actor, reason: str = "", override:
         sub.save()
         log_event(sub, "canceled", actor=actor, reason=reason, effective=str(sub.cancel_effective_date))
     audit(actor, "subscription_canceled", sub, reason=reason, changes={"effective_date": str(sub.cancel_effective_date)})
+    from apps.notifications import services as emails
+
+    emails.subscription_canceled(sub, message)
     return {"effective_date": sub.cancel_effective_date, "message": message}
 
 

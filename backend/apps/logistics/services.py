@@ -192,6 +192,9 @@ def ship(shipment: Shipment, *, actor) -> Shipment:
         shipment.save(update_fields=["status", "shipped_at", "updated_at"])
         _propagate(shipment, "shipped")
     audit(actor, "shipment_shipped", shipment)
+    from apps.notifications import services as emails
+
+    emails.shipped(shipment)
     return shipment
 
 

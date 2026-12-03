@@ -1,0 +1,131 @@
+"""E-mails transacionais: fila, envio após o commit, dedupe, reenvio e recuperação de senha."""
+
+import re
+
+import pytest
+from django.core import mail
+
+from apps.curation.models import CycleKit
+from apps.notifications import services as emails
+from apps.notifications.models import OutboundEmail
+from apps.orders.models import Order
+from apps.orders.services import expire_unpaid_orders
+
+from .conftest import webhook
+from .test_store_checkout import checkout, sku
+from .test_subscription_flow import contract, pay_first_cycle, run_until_shipped
+
+
+def kinds():
+    return list(OutboundEmail.objects.order_by("created_at").values_list("kind", flat=True))
+
+
+def test_register_sends_welcome(api, seeded, django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        response = api.post("/api/v1/auth/register/", {
+            "full_name": "Ana Tutora", "email": "ana@exemplo.com", "password": "senha-forte-123", "accept_terms": True,
+        }, format="json")
+    assert response.status_code == 201, response.json()
+    assert len(mail.outbox) == 1
+    msg = mail.outbox[0]
+    assert msg.to == ["ana@exemplo.com"]
+    assert "Ana" in msg.subject
+    assert "/minha-vila" in msg.body
+    assert msg.alternatives and "Bem-vindo" in msg.alternatives[0][0]
+    assert OutboundEmail.objects.get().status == "sent"
+
+
+def test_password_reset_flow(api, tutor, django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        unknown = api.post("/api/v1/auth/password/forgot/", {"email": "ninguem@exemplo.com"}, format="json")
+        known = api.post("/api/v1/auth/password/forgot/", {"email": tutor.email.upper()}, format="json")
+    assert unknown.status_code == known.status_code == 200
+    assert unknown.json() == known.json()  # não revela se a conta existe
+    assert len(mail.outbox) == 1
+    link = re.search(r"https?://\S+/redefinir-senha\?uid=(\S+)&token=(\S+)", mail.outbox[0].body)
+    assert link
+    uid, token = link.groups()
+    record = OutboundEmail.objects.get(kind="password_reset")
+    assert token not in str(record.context) and not record.retryable  # link não fica salvo no banco
+
+    weak = api.post("/api/v1/auth/password/reset/", {"uid": uid, "token": token, "password": "12345678"}, format="json")
+    assert weak.status_code == 400
+    ok = api.post("/api/v1/auth/password/reset/", {"uid": uid, "token": token, "password": "nova-senha-forte-9"}, format="json")
+    assert ok.status_code == 200
+    tutor.refresh_from_db()
+    assert tutor.check_password("nova-senha-forte-9")
+    reused = api.post("/api/v1/auth/password/reset/", {"uid": uid, "token": token, "password": "outra-senha-forte-9"},
+                      format="json")
+    assert reused.status_code == 400  # link de uso único
+
+
+def test_order_paid_email_once(auth, api, tutor, django_capture_on_commit_callbacks):
+    client = auth(tutor)
+    order = checkout(client, tutor, [{"sku_id": sku("bolinha-vila").pk, "quantity": 1}], 3990 + 1490).json()
+    pid = order["payment"]["external_id"]
+    with django_capture_on_commit_callbacks(execute=True):
+        webhook(api, "PAYMENT_CONFIRMED", pid, "CONFIRMED", event_id="e1")
+        webhook(api, "PAYMENT_RECEIVED", pid, "RECEIVED", event_id="e2")
+    assert kinds() == ["order_paid"]
+    msg = mail.outbox[0]
+    assert Order.objects.get(pk=order["id"]).number in msg.subject
+    assert "R$ 54,80" in msg.body
+
+
+def test_expired_order_email(auth, tutor, django_capture_on_commit_callbacks):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    client = auth(tutor)
+    order = checkout(client, tutor, [{"sku_id": sku("bolinha-vila").pk, "quantity": 1}], 3990 + 1490).json()
+    Order.objects.filter(pk=order["id"]).update(expires_at=timezone.now() - timedelta(minutes=1))
+    with django_capture_on_commit_callbacks(execute=True):
+        assert expire_unpaid_orders() == 1
+    assert kinds() == ["order_canceled"]
+
+
+def test_subscription_lifecycle_emails(auth, api, tutor, staff, django_capture_on_commit_callbacks):
+    client = auth(tutor)
+    sub = contract(client, tutor, [tutor.dogs.get(name="Thor")]).json()["subscriptions"][0]
+    pid = sub["pending_payment"]["external_id"]
+    with django_capture_on_commit_callbacks(execute=True):
+        webhook(api, "PAYMENT_OVERDUE", pid, "OVERDUE", event_id="o1")
+        pay_first_cycle(api, sub)
+        kit = CycleKit.objects.get(cycle__subscription_id=sub["id"])
+        run_until_shipped(kit, staff)
+        client.post(f"/api/v1/me/subscriptions/{sub['id']}/cancel/", {"reason": "teste"}, format="json")
+    assert kinds() == ["payment_failed", "subscription_started", "shipped", "subscription_canceled"]
+    shipped = next(m for m in mail.outbox if "saiu para entrega" in m.subject)
+    assert "Thor" in shipped.subject and "BR123" in shipped.body
+
+
+def test_provider_failure_never_breaks_flow_and_is_retried(auth, api, tutor, settings, monkeypatch,
+                                                           django_capture_on_commit_callbacks):
+    def boom(self, messages):
+        raise ConnectionError("provedor fora do ar")
+
+    monkeypatch.setattr("django.core.mail.backends.locmem.EmailBackend.send_messages", boom)
+    client = auth(tutor)
+    order = checkout(client, tutor, [{"sku_id": sku("bolinha-vila").pk, "quantity": 1}], 3990 + 1490).json()
+    with django_capture_on_commit_callbacks(execute=True):
+        result = webhook(api, "PAYMENT_CONFIRMED", order["payment"]["external_id"], "CONFIRMED", event_id="f1")
+    assert result.json()["result"] == "paid"
+    assert Order.objects.get(pk=order["id"]).status == "paid"
+    email = OutboundEmail.objects.get()
+    assert email.status == "pending" and email.attempts == 1 and "fora do ar" in email.error
+
+    monkeypatch.undo()
+    assert emails.send_pending() == {"sent": 1, "failed": 0, "expired": 0}
+    email.refresh_from_db()
+    assert email.status == "sent" and len(mail.outbox) == 1
+
+
+@pytest.mark.parametrize("kind", [k for k, _ in OutboundEmail.Kind.choices])
+def test_every_template_renders(kind, db):
+    email = OutboundEmail(kind=kind, to_email="a@b.com", subject="x", context={
+        "first_name": "Ana", "lines": [{"name": "Bolinha", "quantity": 1, "total": "R$ 1,00"}], "order_number": "P1",
+        "what": "Seu pedido", "message": "ok", "valid_hours": 2})
+    html, text = emails.render(email, {"reset_url": "https://x/r"})
+    assert "Ana" in html and "Ana" in text
+    assert "&lt;" not in text

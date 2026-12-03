@@ -1,0 +1,8 @@
+{% autoescape off %}Cancelamento registrado
+
+Oi, {{ first_name }}. Recebemos o cancelamento da assinatura {{ subscription_name }} ({{ subscription_number }}).
+{{ message }}
+
+Ver minhas assinaturas: {{ url }}
+{% include "emails/_footer.txt" %}
+{% endautoescape %}
