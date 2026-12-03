@@ -9,6 +9,15 @@ admin.site.site_header = "PetVila Club · Painel"
 admin.site.site_title = "PetVila Club"
 admin.site.index_title = "Operação da Vila"
 
+
+def _superuser_only(request) -> bool:
+    """Decisão do Felipe (03/12/2026): a gestão é toda no /admin. O /painel/ (Django Admin) fica só como acesso de
+    emergência do superusuário até ser removido; a equipe usa o /admin."""
+    return request.user.is_active and request.user.is_superuser
+
+
+admin.site.has_permission = _superuser_only
+
 urlpatterns = [
     path("api/health/", health, name="health"),
     path("api/v1/", include("config.api_urls")),

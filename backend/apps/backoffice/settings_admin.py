@@ -1,0 +1,398 @@
+"""Configurações, alertas, auditoria, integrações, categorias, frete e vagas do box no painel de gestão.
+
+Fase 4 da migração do /painel/ para o /admin.
+"""
+from __future__ import annotations
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.text import slugify
+from rest_framework import serializers
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+from apps.catalog.models import Category, StoreCategory, Tag
+from apps.core.exceptions import DomainError
+from apps.core.models import AuditLog, OperationalAlert, OperationalSetting
+from apps.core.services import DEFAULT_SETTINGS, Roles, audit, has_role, require_role
+
+CONFIG_EDIT = (Roles.GESTOR,)
+CATALOG_EDIT = (Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR)
+
+
+def _name(user) -> str:
+    return (user.full_name or user.email) if user else "Sistema"
+
+
+# ---------------------------------------------------------------- parâmetros operacionais
+
+
+@api_view(["GET"])
+def settings_list(request):
+    require_role(request.user, *Roles.ALL)
+    stored = {s.key: s for s in OperationalSetting.objects.all()}
+    keys = list(DEFAULT_SETTINGS) + [k for k in stored if k not in DEFAULT_SETTINGS]
+    rows = []
+    for key in keys:
+        default, description = DEFAULT_SETTINGS.get(key, (None, ""))
+        s = stored.get(key)
+        rows.append({"key": key, "value": s.value if s else default, "default": default,
+                     "description": (s.description if s and s.description else description),
+                     "customized": s is not None, "updated_at": s.updated_at if s else None,
+                     "type": type(default if default is not None else (s.value if s else "")).__name__})
+    return Response({"settings": rows, "can_edit": has_role(request.user, *CONFIG_EDIT)})
+
+
+@api_view(["PATCH"])
+def setting_detail(request, key: str):
+    require_role(request.user, *CONFIG_EDIT)
+    if "value" not in request.data:
+        raise DomainError("Informe o valor.")
+    value = request.data["value"]
+    default = DEFAULT_SETTINGS.get(key, (None, ""))[0]
+    current = OperationalSetting.objects.filter(key=key).first()
+    if default is None and current is None:
+        raise DomainError("Parâmetro desconhecido.")
+    ref = default if default is not None else current.value
+    # o tipo do valor precisa casar com o padrão (número, sim/não, lista)
+    if isinstance(ref, bool):
+        ok = isinstance(value, bool)
+    elif isinstance(ref, (int, float)):
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+        if ok and isinstance(ref, int) and not isinstance(ref, bool):
+            ok = float(value).is_integer()
+            value = int(value) if ok else value
+    elif isinstance(ref, list):
+        ok = isinstance(value, list) and all(isinstance(v, str) for v in value)
+    else:
+        ok = isinstance(value, str)
+    if not ok:
+        raise DomainError("Valor em formato inválido para este parâmetro.")
+    obj, _ = OperationalSetting.objects.update_or_create(
+        key=key, defaults={"value": value, "description": DEFAULT_SETTINGS.get(key, (None, ""))[1] or (current.description if current else "")})
+    audit(request.user, "setting_changed", obj, changes={"value": value})
+    return Response({"key": key, "value": obj.value})
+
+
+# ---------------------------------------------------------------- alertas
+
+
+def _alert_row(a: OperationalAlert) -> dict:
+    return {"id": a.pk, "kind": a.kind, "kind_label": a.get_kind_display(), "status": a.status,
+            "status_label": a.get_status_display(), "title": a.title, "detail": a.detail,
+            "object_type": a.object_type, "object_id": a.object_id,
+            "assigned_to": a.assigned_to_id, "assigned_name": _name(a.assigned_to) if a.assigned_to_id else None,
+            "due_at": a.due_at, "resolution": a.resolution, "created_at": a.created_at, "updated_at": a.updated_at}
+
+
+@api_view(["GET"])
+def alerts_admin(request):
+    require_role(request.user, *Roles.ALL)
+    from django.contrib.auth import get_user_model
+
+    qs = OperationalAlert.objects.select_related("assigned_to").order_by("-created_at")
+    status = request.query_params.get("status") or "open"
+    if status == "open":
+        qs = qs.exclude(status=OperationalAlert.Status.RESOLVED)
+    elif status != "all":
+        qs = qs.filter(status=status)
+    if request.query_params.get("kind"):
+        qs = qs.filter(kind=request.query_params["kind"])
+    team = get_user_model().objects.filter(Q(is_superuser=True) | Q(groups__name__in=Roles.ALL), is_active=True).distinct()
+    return Response({"alerts": [_alert_row(a) for a in qs[:300]],
+                     "kinds": [{"value": v, "label": label} for v, label in OperationalAlert.Kind.choices],
+                     "statuses": [{"value": v, "label": label} for v, label in OperationalAlert.Status.choices],
+                     "team": [{"id": u.pk, "name": _name(u)} for u in team.order_by("full_name")]})
+
+
+class AlertEdit(serializers.Serializer):
+    status = serializers.ChoiceField(choices=OperationalAlert.Status.choices, required=False)
+    assigned_to = serializers.IntegerField(required=False, allow_null=True)
+    resolution = serializers.CharField(required=False, allow_blank=True)
+
+
+@api_view(["PATCH"])
+def alert_detail(request, pk: int):
+    require_role(request.user, *Roles.ALL)
+    a = get_object_or_404(OperationalAlert, pk=pk)
+    data = AlertEdit(data=request.data, partial=True)
+    data.is_valid(raise_exception=True)
+    v = data.validated_data
+    if v.get("status") == OperationalAlert.Status.RESOLVED and not (v.get("resolution", a.resolution) or "").strip():
+        raise DomainError("Registre a solução antes de resolver o alerta.")
+    fields = []
+    for k in ("status", "resolution"):
+        if k in v:
+            setattr(a, k, v[k].strip() if isinstance(v[k], str) else v[k])
+            fields.append(k)
+    if "assigned_to" in v:
+        a.assigned_to_id = v["assigned_to"] or None
+        fields.append("assigned_to")
+    if fields:
+        a.save(update_fields=[*fields, "updated_at"])
+        audit(request.user, "alert_updated", a, reason=a.resolution, changes={"status": a.status})
+    a = OperationalAlert.objects.select_related("assigned_to").get(pk=a.pk)
+    return Response(_alert_row(a))
+
+
+# ---------------------------------------------------------------- auditoria
+
+
+@api_view(["GET"])
+def audit_log(request):
+    require_role(request.user, Roles.GESTOR, Roles.FINANCEIRO)
+    qs = AuditLog.objects.select_related("actor").order_by("-created_at")
+    q = (request.query_params.get("q") or "").strip()
+    if q:
+        qs = qs.filter(Q(action__icontains=q) | Q(object_repr__icontains=q) | Q(reason__icontains=q)
+                       | Q(actor__email__icontains=q) | Q(actor__full_name__icontains=q) | Q(object_id=q))
+    if request.query_params.get("action"):
+        qs = qs.filter(action=request.query_params["action"])
+    page = max(1, int(request.query_params.get("page") or 1))
+    total = qs.count()
+    rows = qs[(page - 1) * 100: page * 100]
+    return Response({"total": total, "page": page, "pages": max(1, (total + 99) // 100),
+                     "actions": sorted(AuditLog.objects.values_list("action", flat=True).distinct()),
+                     "entries": [{"id": e.pk, "created_at": e.created_at, "actor": _name(e.actor), "action": e.action,
+                                  "object_type": e.object_type, "object_id": e.object_id, "object_repr": e.object_repr,
+                                  "reason": e.reason, "changes": e.changes} for e in rows]})
+
+
+# ---------------------------------------------------------------- integrações
+
+
+@api_view(["GET"])
+def integrations(request):
+    require_role(request.user, Roles.GESTOR, Roles.FINANCEIRO)
+    from apps.notifications.models import OutboundEmail
+    from apps.notifications.services import provider_name
+    from apps.payments.models import PaymentEvent
+
+    last_event = PaymentEvent.objects.order_by("-received_at").first()
+    since = timezone.now() - timezone.timedelta(days=7)
+    if settings.PAYMENTS_FAKE_MODE:
+        asaas_mode, asaas_label = "fake", "Simulado (sem chave do Asaas)"
+    elif settings.ASAAS_ENV == "production":
+        asaas_mode, asaas_label = "production", "Produção (cobranças reais)"
+    else:
+        asaas_mode, asaas_label = "sandbox", "Sandbox (teste, sem dinheiro real)"
+    email = OutboundEmail.objects
+    last_sent = email.filter(status="sent").exclude(sent_at=None).order_by("-sent_at").first()
+    return Response({
+        "asaas": {"mode": asaas_mode, "label": asaas_label, "base_url": settings.ASAAS_BASE_URL,
+                  "webhook_token_set": bool(settings.ASAAS_WEBHOOK_TOKEN),
+                  "webhook_url": "/api/v1/payments/asaas/webhook/",
+                  "last_event_at": last_event.received_at if last_event else None,
+                  "last_event_type": last_event.event_type if last_event else None,
+                  "events_7d": PaymentEvent.objects.filter(received_at__gte=since).count(),
+                  "errors": PaymentEvent.objects.exclude(error="").count()},
+        "email": {"provider": provider_name(), "from": getattr(settings, "DEFAULT_FROM_EMAIL", ""),
+                  "reply_to": getattr(settings, "EMAIL_REPLY_TO", ""),
+                  "sent_7d": email.filter(status="sent", created_at__gte=since).count(),
+                  "failed_7d": email.filter(status="failed", created_at__gte=since).count(),
+                  "pending": email.filter(status="pending").count(),
+                  "last_sent_at": last_sent.sent_at if last_sent else None},
+        "app": {"debug": settings.DEBUG, "site_url": getattr(settings, "SITE_URL", "")},
+    })
+
+
+# ---------------------------------------------------------------- categorias, departamentos e atributos
+
+
+class KitCategoryInput(serializers.Serializer):
+    name = serializers.CharField(max_length=80)
+    description = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    is_kit_category = serializers.BooleanField(required=False)
+    shared_between_boxes = serializers.BooleanField(required=False)
+    show_in_store = serializers.BooleanField(required=False)
+    sort = serializers.IntegerField(min_value=0, required=False)
+
+
+class StoreCategoryInput(serializers.Serializer):
+    name = serializers.CharField(max_length=80)
+    parent = serializers.IntegerField(required=False, allow_null=True)
+    sort = serializers.IntegerField(min_value=0, required=False)
+    is_active = serializers.BooleanField(required=False)
+
+
+class TagInput(serializers.Serializer):
+    name = serializers.CharField(max_length=80)
+    kind = serializers.ChoiceField(choices=Tag.Kind.choices)
+
+
+def _unique_slug(model, name: str, exclude_pk=None, field="slug") -> str:
+    base = slugify(name)[:45] or "item"
+    slug, n = base, 2
+    while model.objects.filter(**{field: slug}).exclude(pk=exclude_pk).exists():
+        slug, n = f"{base}-{n}", n + 1
+    return slug
+
+
+def _taxonomy_payload(user) -> dict:
+    cats = Category.objects.prefetch_related("box_plans").order_by("sort", "name")
+    return {
+        "can_edit": has_role(user, *CATALOG_EDIT),
+        "kit_categories": [{"id": c.pk, "name": c.name, "slug": c.slug, "description": c.description,
+                            "is_kit_category": c.is_kit_category, "shared_between_boxes": c.shared_between_boxes,
+                            "show_in_store": c.show_in_store, "sort": c.sort,
+                            "boxes": [p.name for p in c.box_plans.all()], "products": c.products.count()} for c in cats],
+        "store_categories": [{"id": c.pk, "name": c.name, "slug": c.slug, "parent": c.parent_id, "sort": c.sort,
+                              "is_active": c.is_active} for c in StoreCategory.objects.order_by("parent_id", "sort", "name")],
+        "tags": [{"id": t.pk, "name": t.name, "code": t.code, "kind": t.kind, "kind_label": t.get_kind_display()}
+                 for t in Tag.objects.order_by("kind", "name")],
+        "tag_kinds": [{"value": v, "label": label} for v, label in Tag.Kind.choices],
+    }
+
+
+@api_view(["GET"])
+def taxonomy(request):
+    require_role(request.user, *Roles.ALL)
+    return Response(_taxonomy_payload(request.user))
+
+
+@api_view(["POST", "PATCH"])
+def taxonomy_item(request, kind: str, pk: int | None = None):
+    require_role(request.user, *CATALOG_EDIT)
+    model, ser = {"kit-category": (Category, KitCategoryInput), "store-category": (StoreCategory, StoreCategoryInput),
+                  "tag": (Tag, TagInput)}.get(kind, (None, None))
+    if model is None:
+        raise DomainError("Tipo desconhecido.")
+    obj = get_object_or_404(model, pk=pk) if pk else None
+    data = ser(data=request.data, partial=obj is not None)
+    data.is_valid(raise_exception=True)
+    v = dict(data.validated_data)
+    if "name" in v:
+        v["name"] = v["name"].strip()
+        if not v["name"]:
+            raise DomainError("Informe o nome.")
+    if model is StoreCategory and "parent" in v:
+        parent = v.pop("parent")
+        if parent:
+            p = get_object_or_404(StoreCategory, pk=parent)
+            if p.parent_id or (obj and p.pk == obj.pk):
+                raise DomainError("A subcategoria precisa ficar dentro de um departamento (primeiro nível).")
+            if obj and obj.children.exists():
+                raise DomainError("Este departamento tem subcategorias e não pode virar subcategoria.")
+        v["parent_id"] = parent or None
+    if obj is None:
+        if model is Tag:
+            v["code"] = _unique_slug(Tag, v["name"], field="code")
+        else:
+            v["slug"] = _unique_slug(model, v["name"])
+        obj = model.objects.create(**v)
+        audit(request.user, f"{kind}_created", obj, changes={"name": obj.name})
+    else:
+        for k, val in v.items():
+            setattr(obj, k, val)
+        obj.save()
+        audit(request.user, f"{kind}_updated", obj, changes={k: str(val) for k, val in v.items()})
+    return Response(_taxonomy_payload(request.user))
+
+
+# ---------------------------------------------------------------- zonas de frete
+
+
+class ZoneInput(serializers.Serializer):
+    name = serializers.CharField(max_length=80)
+    cep_start = serializers.RegexField(r"^\d{8}$")
+    cep_end = serializers.RegexField(r"^\d{8}$")
+    price_cents = serializers.IntegerField(min_value=0)
+    eta_days = serializers.IntegerField(min_value=0, max_value=60)
+    free_above_cents = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    is_active = serializers.BooleanField(required=False)
+
+
+def _zones():
+    from apps.orders.models import ShippingZone
+
+    return [{"id": z.pk, "name": z.name, "cep_start": z.cep_start, "cep_end": z.cep_end, "price_cents": z.price_cents,
+             "eta_days": z.eta_days, "free_above_cents": z.free_above_cents, "is_active": z.is_active}
+            for z in ShippingZone.objects.order_by("cep_start")]
+
+
+@api_view(["GET", "POST"])
+def shipping_zones(request):
+    from apps.orders.models import ShippingZone
+
+    require_role(request.user, *Roles.ALL)
+    if request.method == "POST":
+        require_role(request.user, Roles.GESTOR, Roles.OPERACAO)
+        data = ZoneInput(data=request.data)
+        data.is_valid(raise_exception=True)
+        v = data.validated_data
+        if v["cep_start"] > v["cep_end"]:
+            raise DomainError("O CEP inicial precisa ser menor ou igual ao final.")
+        z = ShippingZone.objects.create(**v)
+        audit(request.user, "shipping_zone_created", z, changes={"name": z.name})
+    return Response({"zones": _zones(), "can_edit": has_role(request.user, Roles.GESTOR, Roles.OPERACAO)})
+
+
+@api_view(["PATCH"])
+def shipping_zone_detail(request, pk: int):
+    from apps.orders.models import ShippingZone
+
+    require_role(request.user, Roles.GESTOR, Roles.OPERACAO)
+    z = get_object_or_404(ShippingZone, pk=pk)
+    data = ZoneInput(data=request.data, partial=True)
+    data.is_valid(raise_exception=True)
+    for k, val in data.validated_data.items():
+        setattr(z, k, val)
+    if z.cep_start > z.cep_end:
+        raise DomainError("O CEP inicial precisa ser menor ou igual ao final.")
+    z.save()
+    audit(request.user, "shipping_zone_updated", z, changes={k: str(v) for k, v in data.validated_data.items()})
+    return Response({"zones": _zones(), "can_edit": True})
+
+
+# ---------------------------------------------------------------- vagas da composição do box
+
+
+def _composition_payload(comp) -> dict:
+    from apps.plans import services
+
+    errors, warnings = services.validate_composition(comp)
+    return {"id": comp.pk, "plan": comp.plan.name, "version": comp.version, "status": comp.status,
+            "status_label": comp.get_status_display(), "editable": comp.status == "draft",
+            "lines": [{"id": line.pk, "label": line.label, "quantity": line.quantity,
+                       "counts_toward_total": line.counts_toward_total, "sort": line.sort,
+                       "categories": [c.pk for c in line.categories()]} for line in comp.lines.order_by("sort", "pk")],
+            "total": comp.total_items, "errors": errors, "warnings": warnings,
+            "kit_categories": [{"id": c.pk, "name": c.name} for c in Category.objects.filter(is_kit_category=True).order_by("sort", "name")]}
+
+
+class SlotInput(serializers.Serializer):
+    label = serializers.CharField(max_length=120)
+    quantity = serializers.IntegerField(min_value=1, max_value=50)
+    counts_toward_total = serializers.BooleanField(default=True)
+    categories = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
+
+
+@api_view(["GET", "PUT"])
+def composition_slots(request, pk: int):
+    from apps.plans.models import CompositionLine, CompositionVersion
+
+    require_role(request.user, Roles.GESTOR, Roles.CURADOR)
+    comp = get_object_or_404(CompositionVersion.objects.select_related("plan"), pk=pk)
+    if request.method == "PUT":
+        if comp.status != CompositionVersion.Status.DRAFT:
+            raise DomainError("Só rascunhos podem ser editados. Crie um rascunho a partir da versão vigente.")
+        slots = SlotInput(data=request.data.get("lines") or [], many=True)
+        slots.is_valid(raise_exception=True)
+        valid = set(Category.objects.filter(is_kit_category=True).values_list("pk", flat=True))
+        with transaction.atomic():
+            comp.lines.all().delete()
+            for i, s in enumerate(slots.validated_data):
+                cats = [c for c in s["categories"] if c in valid]
+                if not cats:
+                    raise DomainError(f"A vaga “{s['label']}” precisa de ao menos uma categoria de kit.")
+                line = CompositionLine.objects.create(composition=comp, label=s["label"].strip(), quantity=s["quantity"],
+                                                      counts_toward_total=s["counts_toward_total"], sort=(i + 1) * 10,
+                                                      category_id=cats[0] if len(cats) == 1 else None)
+                if len(cats) > 1:
+                    line.eligible_categories.set(cats)
+        audit(request.user, "composition_slots_updated", comp, changes={"slots": len(slots.validated_data)})
+        comp.refresh_from_db()
+    return Response(_composition_payload(comp))

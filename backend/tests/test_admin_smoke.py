@@ -33,3 +33,13 @@ def test_form_action_intermediate_page(admin_client, seeded):
     offer.refresh_from_db()
     assert offer.status == "draft"  # sem preço: bloqueado
     assert "sem preço" in response.content.decode()
+
+
+def test_painel_is_superuser_only(client, staff):
+    """O /painel/ virou acesso de emergência: equipe usa o /admin."""
+    gestor = staff["gestor"]
+    gestor.is_staff = True
+    gestor.save(update_fields=["is_staff"])
+    client.force_login(gestor)
+    response = client.get("/painel/")
+    assert response.status_code == 302 and "/painel/login/" in response["Location"]
