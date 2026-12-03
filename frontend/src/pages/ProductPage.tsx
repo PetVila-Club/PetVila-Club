@@ -4,6 +4,7 @@ import type { Product, ProductSummary } from '../api/types';
 import { ProductPicture, ProductRow } from '../components/Cards';
 import { ClubNote } from '../components/Club';
 import { Alert, Spinner } from '../components/common';
+import { useAuth } from '../lib/auth';
 import { pct, RecurringChoiceDialog } from '../components/Recurring';
 import { useCart } from '../lib/cart';
 import { money, SIZE_LABEL } from '../lib/format';
@@ -16,7 +17,8 @@ export default function ProductPage() {
   const [skuId, setSkuId] = useState<number | null>(null);
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState<null | 'once' | 'monthly'>(null);
-  const [choosing, setChoosing] = useState(false);
+  const [choosing, setChoosing] = useState<null | 'cart' | 'buy'>(null);
+  const { user } = useAuth();
   const cart = useCart();
   const navigate = useNavigate();
   const sc = product?.store_category;
@@ -36,13 +38,15 @@ export default function ProductPage() {
   const rate = product.recurring_discount_rate ?? 0;
   // Ração: antes de ir ao carrinho, pergunta se é para receber todo mês.
   const canRecur = Boolean(product.is_recurring_food && sku?.recurring_price_cents);
-  const put = (recurring: boolean) => {
+  // "Comprar" leva direto ao checkout; "Adicionar ao carrinho" deixa a pessoa seguir comprando.
+  const put = (recurring: boolean, mode: 'cart' | 'buy' = choosing ?? 'cart') => {
     if (!sku) return;
     cart.add({ sku_id: sku.id, quantity: recurring ? Math.min(qty, 10) : qty, name: itemName, recurring });
-    setChoosing(false);
+    setChoosing(null);
+    if (mode === 'buy') { navigate('/checkout'); return; }
     setAdded(recurring ? 'monthly' : 'once');
   };
-  const add = () => (canRecur ? setChoosing(true) : put(false));
+  const start = (mode: 'cart' | 'buy') => (canRecur ? setChoosing(mode) : put(false, mode));
 
   return (
     <div className="wrap pdp">
@@ -91,7 +95,8 @@ export default function ProductPage() {
                 <span aria-live="polite">{qty}</span>
                 <button type="button" onClick={() => setQty((q) => Math.min(sku.available, q + 1))} aria-label="Aumentar">+</button>
               </div>
-              <button type="button" className="btn btn--brand pdp__add" onClick={add}>Adicionar ao carrinho</button>
+              <button type="button" className="btn btn--brand pdp__buy" onClick={() => start('buy')}>Comprar</button>
+              <button type="button" className="btn pdp__add" onClick={() => start('cart')}>Adicionar ao carrinho</button>
             </div>
           ) : (
             <Alert tone="warn">Indisponível para venda no momento.</Alert>
@@ -99,7 +104,7 @@ export default function ProductPage() {
           {canRecur && !added && (
             <p className="rec-note">
               <span aria-hidden="true">↻</span>
-              <span>Ao adicionar, você pode escolher receber esta ração <strong>todo mês</strong>{rate > 0 ? <> com <strong>{pct(rate)} de desconto</strong></> : null}.</span>
+              <span>Ao comprar ou adicionar, você pode escolher receber esta ração <strong>todo mês</strong>{rate > 0 ? <> com <strong>{pct(rate)} de desconto</strong></> : null}.</span>
             </p>
           )}
           {added && (
@@ -109,9 +114,10 @@ export default function ProductPage() {
             </Alert>
           )}
           {canRecur && sku && sku.price_cents !== null && (
-            <RecurringChoiceDialog open={choosing} name={itemName} quantity={Math.min(qty, 10)} unitCents={sku.price_cents}
+            <RecurringChoiceDialog open={choosing !== null} name={itemName} next={choosing === 'buy' ? 'direto para o checkout' : undefined}
+              clubUnitCents={user?.is_member ? null : sku.recurring_member_price_cents} quantity={Math.min(qty, 10)} unitCents={sku.price_cents}
               recurringUnitCents={sku.recurring_price_cents ?? sku.price_cents} rate={rate}
-              onChoose={put} onClose={() => setChoosing(false)} />
+              onChoose={(r) => put(r)} onClose={() => setChoosing(null)} />
           )}
           <div className="stack pdp__about">
             <h2>Sobre o produto</h2>

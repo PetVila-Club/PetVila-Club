@@ -7,7 +7,7 @@
 .pdp__name { font-size: var(--step-2); margin-top: -0.6rem; }
 .pdp__price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; }
 .pdp__price .price { font-size: var(--step-2); }
-.pdp__add { flex: 1; min-width: 12rem; }
+.pdp__add { flex: 1 1 12rem; white-space: nowrap; }
 .pdp__about { border-top: 1px solid var(--line); padding-top: 1.25rem; }
 .pdp__about h2 { font-size: var(--step-1); }
 .pdp__related { margin-top: clamp(2.5rem, 1.5rem + 3vw, 4rem); }
@@ -24,3 +24,4 @@
 .pdp-gallery__thumb:hover, .pdp-gallery__thumb.is-active { opacity: 1; }
 .pdp-gallery__thumb.is-active { border-color: var(--ink, currentColor); }
 .pdp-gallery__thumb:focus-visible { outline: 2px solid var(--ink, currentColor); outline-offset: 2px; }
+.pdp__buy { flex: 1 1 9rem; white-space: nowrap; }

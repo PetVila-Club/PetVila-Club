@@ -147,11 +147,11 @@ export default function Checkout() {
     <div className="wrap page">
       <header className="page__head">
         <h1>Checkout</h1>
-        <p>{hasRecurring ? 'Ração todo mês e compra única. Confira cada parte, o frete e o total antes de confirmar.' : 'Compra avulsa da loja. Confira produtos, frete, prazo e total antes de confirmar.'}</p>
+        <p>{hasRecurring ? (hasOnce ? 'Ração todo mês e compra única. Confira cada parte, o frete e o total antes de confirmar.' : 'Ração todo mês. Confira o valor por entrega, o frete e as condições antes de confirmar.') : 'Compra avulsa da loja. Confira produtos, frete, prazo e total antes de confirmar.'}</p>
       </header>
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
         <div className="stack" style={{ ['--stack' as string]: '1.75rem' }}>
-          {quote && <ClubCartOffer quote={quote} compact />}
+          {(quote || food) && <ClubCartOffer quote={quote} food={food} compact />}
           <CpfGate />
           <AddressPicker value={addressId} onChange={(id, a) => { setAddressId(id); setAddress(a); }} />
           <BillingPicker value={billing} onChange={setBilling} recurring={hasRecurring} />

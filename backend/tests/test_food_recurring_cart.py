@@ -127,3 +127,15 @@ def test_new_food_product_in_admin_can_be_recurring_by_default(auth, staff, seed
         "is_recurring_food": False}, format="json")
     assert res.status_code == 201, res.json()
     assert Product.objects.get(pk=res.json()["id"]).is_recurring_food
+
+
+def test_food_quote_offers_club_with_bigger_discount(auth, tutor, foods):
+    """Funil: quem leva só a ração todo mês vê que, no Club, a mesma ração sai ainda mais barata."""
+    _set("food_recurring_discount_rate", 0.10)
+    sku = next(s for s in SKU.objects.filter(product__is_recurring_food=True)
+               if s.member_price_cents and s.member_price_cents < s.price_cents)
+    data = auth(tutor).post("/api/v1/checkout/food/quote/", {"items": [{"sku_id": sku.pk, "quantity": 1}]}, format="json").json()
+    assert data["subscriber"] is False
+    assert data["club_offer"] and data["club_offer"]["plan_code"]
+    assert data["member_merchandise_cents"] < data["merchandise_cents"]
+    assert data["club_savings_cents"] == data["merchandise_cents"] - data["member_merchandise_cents"]
