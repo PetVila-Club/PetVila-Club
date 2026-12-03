@@ -1,5 +1,6 @@
 import { useLiveRefresh } from '../../lib/useLiveRefresh';
 import FulfillmentDrawer from './FulfillmentDrawer';
+import KitDrawer from './KitDrawer';
 import { useMemo, useState, type ReactNode } from 'react';
 import { adminApi, type KitCard, type OrderCard, type ShipmentCard, useAdminApi } from '../api';
 import { Badge, Btn, ErrorBox, fmt, Loading, PageHeader, useAction, useAdmin } from '../ui';
@@ -105,7 +106,7 @@ export default function Boards({ kind }: { kind: Kind }) {
                 }}>Rejeitar</Btn>
               )}
               {k.status === 'rejected' && <Btn size="sm" busy={busy} onClick={() => act(`/kits/${k.id}/regenerate/`, {}, 'Nova sugestão gerada')}>Gerar nova sugestão</Btn>}
-              <a className="adm-btn adm-btn--sm adm-btn--ghost" href={`/painel/curation/cyclekit/${k.id}/change/`}>Trocar itens ↗</a>
+              <Btn size="sm" variant="ghost" onClick={() => setSelected(k.id)}>Ver e trocar itens</Btn>
             </div>
           )}
         </article>
@@ -129,6 +130,7 @@ export default function Boards({ kind }: { kind: Kind }) {
     <div>
       {selected !== null && kind !== 'curation' && <FulfillmentDrawer key={`${kind}-${selected}`} kind={kind} id={selected}
         onClose={() => setSelected(null)} onChange={reload} />}
+      {selected !== null && kind === 'curation' && <KitDrawer key={`kit-${selected}`} id={selected} onClose={() => setSelected(null)} onChange={reload} />}
       <PageHeader title={META[kind].title} subtitle={META[kind].subtitle}
         actions={<><input className="adm-search" type="search" placeholder="Buscar cliente, número, cão…" value={q} onChange={(e) => setQ(e.target.value)} />
           <Btn onClick={reload} busy={loading}>Atualizar</Btn></>} />

@@ -11,11 +11,13 @@ import Customers from './pages/Customers';
 import Dashboard from './pages/Dashboard';
 import Emails from './pages/Emails';
 import Finance from './pages/Finance';
+import Incidents from './pages/Incidents';
 import Payments from './pages/Payments';
 import Plans from './pages/Plans';
 import Products from './pages/Products';
 import Projection from './pages/Projection';
 import Reviews from './pages/Reviews';
+import Stock from './pages/Stock';
 import Subscriptions from './pages/Subscriptions';
 import Support from './pages/Support';
 import Team from './pages/Team';
@@ -30,6 +32,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/admin/pedidos', label: 'Pedidos', icon: '▤' },
       { to: '/admin/curadoria', label: 'Curadoria', icon: '✦' },
       { to: '/admin/expedicao', label: 'Expedição', icon: '➜' },
+      { to: '/admin/ocorrencias', label: 'Ocorrências', icon: '!', show: (me) => !!me.can.incidents_view },
       { to: '/admin/assinantes', label: 'Assinantes', icon: '♥' },
     ],
   },
@@ -45,6 +48,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: 'Catálogo',
     items: [
       { to: '/admin/produtos', label: 'Produtos e estoque', icon: '▦' },
+      { to: '/admin/estoque', label: 'Estoque e lotes', icon: '▥', show: (me) => !!me.can.stock_view },
       { to: '/admin/planos', label: 'Boxes e preços', icon: '▣' },
     ],
   },
@@ -166,6 +170,8 @@ export default function AdminApp() {
               <Route path="expedicao" element={<Boards kind="shipping" />} />
               <Route path="assinantes" element={<Subscriptions />} />
               <Route path="clientes" element={<Customers />} />
+              <Route path="ocorrencias" element={<Incidents />} />
+              <Route path="estoque" element={<Stock />} />
               <Route path="atendimento" element={<Support />} />
               <Route path="avaliacoes" element={<Reviews />} />
               <Route path="produtos" element={<Products />} />
