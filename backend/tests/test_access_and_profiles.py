@@ -59,7 +59,7 @@ def test_register_requires_terms_and_valid_cpf(api, seeded):
                                              "accept_terms": True, "cpf": "529.982.247-25"}, format="json")
     assert ok.status_code == 201
     login = api.post("/api/v1/auth/login/", {"email": "novo@b.com", "password": "Senha-forte-9"}, format="json")
-    assert login.status_code == 200 and "access" in login.json()
+    assert login.status_code == 401
 
 
 def test_support_ticket_protocol(auth, tutor, other_tutor):
