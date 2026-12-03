@@ -79,7 +79,7 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
         carrier, tracking_code: tracking, tracking_url: trackingUrl,
       }, 'Etiqueta registrada')}>Registrar etiqueta</Btn></section>}
     {s.tracking_code && <p><strong>{s.carrier}</strong> · {s.tracking_code}
-      {s.tracking_url && <> · <a href={s.tracking_url} target="_blank" rel="noreferrer">Acompanhar entrega ↗</a>}</p>}
+      {s.tracking_url && <> · <a href={s.tracking_url} target="_blank" rel="noreferrer">Acompanhar entrega ↗</a></>}</p>}
     {can('ship') && <Btn variant="primary" busy={busy} onClick={() => window.confirm('Confirma a saída deste envio para a transportadora?') && act('ship', {}, 'Envio confirmado e Minha Vila atualizada')}>Confirmar envio</Btn>}
     {can('deliver') && <Btn variant="primary" busy={busy} onClick={() => window.confirm('Confirma que o cliente recebeu esta entrega?') && act('deliver', {}, 'Entrega confirmada e Minha Vila atualizada')}>Confirmar entrega</Btn>}
     <section><h4>Histórico</h4><ul><li>{dateTime(s.created_at)} · Expedição criada</li>
