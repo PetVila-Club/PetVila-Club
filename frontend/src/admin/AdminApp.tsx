@@ -9,6 +9,7 @@ import Campaigns from './pages/Campaigns';
 import Costs from './pages/Costs';
 import Dashboard from './pages/Dashboard';
 import Finance from './pages/Finance';
+import Payments from './pages/Payments';
 import Plans from './pages/Plans';
 import Products from './pages/Products';
 import Projection from './pages/Projection';
@@ -42,6 +43,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Financeiro',
     items: [
+      { to: '/admin/cobrancas', label: 'Cobranças e estornos', icon: '$', show: (me) => !!me.can.payments_view },
       { to: '/admin/resultado', label: 'Resultado e margem', icon: '≋', show: (me) => me.can.finance },
       { to: '/admin/custos', label: 'Custos', icon: '−', show: (me) => me.can.finance },
       { to: '/admin/projecao', label: 'Projeção', icon: '↗', show: (me) => me.can.finance },
@@ -150,6 +152,7 @@ export default function AdminApp() {
               <Route path="produtos" element={<Products />} />
               <Route path="planos" element={<Plans />} />
               <Route path="campanhas" element={<Campaigns />} />
+              <Route path="cobrancas" element={<Payments />} />
               <Route path="resultado" element={<Finance />} />
               <Route path="custos" element={<Costs />} />
               <Route path="projecao" element={<Projection />} />

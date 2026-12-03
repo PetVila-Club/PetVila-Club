@@ -44,7 +44,7 @@ export interface AdminMe {
   email: string;
   roles: string[];
   is_superuser: boolean;
-  can: { finance: boolean; catalog_edit: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean };
+  can: { finance: boolean; catalog_edit: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean };
 }
 
 export interface Option { value: string; label: string }
@@ -244,3 +244,39 @@ export interface TeamMember {
   last_login: string | null; date_joined: string; roles: string[];
 }
 export interface RoleInfo { code: string; label: string; description: string }
+
+/* ---------------------------------------------------------------- cobranças e assinaturas */
+
+export interface PersonRef { name: string; email: string; phone: string }
+export interface PaymentRow {
+  id: number; external_id: string; purpose: string; purpose_label: string; reference: string; customer: PersonRef;
+  billing_type: string; status: string; status_label: string; is_paid: boolean; value_cents: number;
+  net_value_cents: number | null; refunded_cents: number; due_date: string | null; confirmed_at: string | null;
+  created_at: string; order_id: number | null; subscription_id: number | null;
+}
+export interface RefundRow { id: number; value_cents: number; reason: string; status: string; status_label: string; error: string; requested_by: string; created_at: string }
+export interface PaymentEventRow {
+  id: number; external_event_id: string; event_type: string; payment_external_id: string; received_at: string;
+  processed_at: string | null; result: string; error: string;
+}
+export interface PaymentDetail extends PaymentRow {
+  invoice_url: string; external_subscription_id: string; refunds: RefundRow[]; events: PaymentEventRow[];
+  refundable_cents: number; can_refund: boolean; can_reprocess: boolean;
+}
+export interface SubscriptionDetail {
+  id: number; number: string; kind: string; kind_label: string; status: string; status_label: string; customer: PersonRef;
+  dog: string | null; plan: string; quantity: number; frequency_days: number; commitment_months: number | null;
+  commitment_ends_on: string | null; in_commitment: boolean; in_regret_window: boolean; price_cents: number;
+  shipping_cents: number; billing_type: string; shipping_address: Record<string, string>; started_at: string | null;
+  created_at: string; next_billing_date: string | null; cancel_requested_at: string | null;
+  cancel_effective_date: string | null; paused_at: string | null; asaas_subscription_id: string | null;
+  allowed_actions: string[];
+  cycles: { id: number; number: number; code: string; status: string; status_label: string; plan: string | null;
+    billing_date: string | null; cutoff_date: string | null; price_cents: number; paid_at: string | null;
+    kit: { id: number; status_label: string } | null; can_generate_kit: boolean }[];
+  events: { kind: string; label: string; at: string; actor: string; detail: Record<string, unknown> }[];
+  box_changes: { id: number; status_label: string; from_plan: string; to_plan: string; effective_on: string;
+    effective_cycle_number: number; from_price_cents: number; to_price_cents: number; adjustment_label: string;
+    adjustment_cents: number }[];
+  payments: PaymentRow[] | null;
+}

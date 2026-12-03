@@ -63,6 +63,8 @@ def me(request):
                          "marketing_view": has_role(request.user, *MARKETING_VIEW),
                          "operations": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR),
                          "team_manage": request.user.is_superuser,
+                         "payments_view": has_role(request.user, Roles.GESTOR, Roles.FINANCEIRO, Roles.ATENDIMENTO),
+                         "subscriptions_manage": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO),
                      }})
 
 

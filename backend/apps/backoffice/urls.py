@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import operations, team, views
+from . import billing, operations, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -37,6 +37,14 @@ urlpatterns = [
     path("kits/<int:pk>/<str:verb>/", views.kit_action, name="admin-kit-action"),
     path("shipments/<int:pk>/<str:verb>/", views.shipment_action, name="admin-shipment-action"),
     path("subscriptions/", views.subscriptions_list, name="admin-subscriptions"),
+    path("subscriptions/<int:pk>/", billing.subscription_detail, name="admin-subscription-detail"),
+    path("subscriptions/<int:pk>/<str:verb>/", billing.subscription_action, name="admin-subscription-action"),
+    path("cycles/<int:pk>/generate-kit/", billing.cycle_generate_kit, name="admin-cycle-generate-kit"),
+    path("payments/", billing.payments_list, name="admin-payments"),
+    path("payments/<int:pk>/", billing.payment_detail, name="admin-payment-detail"),
+    path("payments/<int:pk>/refund/", billing.payment_refund, name="admin-payment-refund"),
+    path("payment-events/", billing.payment_events, name="admin-payment-events"),
+    path("payment-events/<int:pk>/reprocess/", billing.payment_event_reprocess, name="admin-payment-event-reprocess"),
     path("alerts/", views.alerts_list, name="admin-alerts"),
     path("", include(router.urls)),
 ]
