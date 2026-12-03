@@ -21,7 +21,7 @@ export default function Team() {
 
   const save = () => draft && run(async () => {
     if (draft.id) {
-      await adminApi.patch(`/team/${draft.id}/`, { full_name: draft.full_name, roles: draft.roles, is_active: draft.is_active });
+      await adminApi.patch(`/team/${draft.id}/`, { full_name: draft.full_name, email: draft.email, roles: draft.roles, is_active: draft.is_active });
     } else {
       const r = await adminApi.post<{ member: TeamMember; temp_password: string | null; existing_account: boolean }>('/team/',
         { full_name: draft.full_name, email: draft.email, roles: draft.roles });
@@ -103,8 +103,8 @@ export default function Team() {
         {draft && (
           <div className="adm-form">
             <Field label="Nome" wide><input value={draft.full_name} onChange={(e) => setDraft({ ...draft, full_name: e.target.value })} /></Field>
-            <Field label="E-mail" wide hint={draft.id ? undefined : 'De preferência o e-mail da PetVila. É o login no painel.'}>
-              <input type="email" value={draft.email} disabled={!!draft.id} onChange={(e) => setDraft({ ...draft, email: e.target.value })} />
+            <Field label="E-mail" wide hint={draft.id ? 'É o login no painel e para onde vão os testes de e-mail. Ao trocar, a pessoa entra com o e-mail novo e a mesma senha.' : 'De preferência o e-mail da PetVila. É o login no painel.'}>
+              <input type="email" value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} />
             </Field>
             {draft.is_principal ? (
               <p className="adm-note adm-field--wide">Você é o administrador principal: tem acesso a tudo, inclusive a esta tela.</p>
