@@ -323,8 +323,58 @@ def test_contract_is_idempotent(auth, tutor):
     second = contract(client, tutor, [tutor.dogs.get(name="Thor")], key=key)
     assert first.status_code == 201 and second.status_code == 201
     assert Subscription.objects.filter(user=tutor).count() == 1
+    assert first.json()["subscriptions"][0]["id"] == second.json()["subscriptions"][0]["id"]
+    assert (first.json()["subscriptions"][0]["pending_payment"]["external_id"]
+            == second.json()["subscriptions"][0]["pending_payment"]["external_id"])
     third = contract(client, tutor, [tutor.dogs.get(name="Thor")])
-    assert third.json()["code"] == "dog_already_subscribed"
+    assert third.status_code == 201, third.json()
+    assert Subscription.objects.filter(user=tutor).count() == 2
+    assert third.json()["subscriptions"][0]["id"] != first.json()["subscriptions"][0]["id"]
+
+
+@pytest.mark.parametrize("status", ["pending", "active", "past_due", "paused"])
+def test_existing_subscription_does_not_limit_new_plans(auth, tutor, status):
+    client = auth(tutor)
+    dog = tutor.dogs.get(name="Thor")
+    first = contract(client, tutor, [dog], plan="happy")
+    assert first.status_code == 201, first.json()
+    first_id = first.json()["subscriptions"][0]["id"]
+    Subscription.objects.filter(pk=first_id).update(status=status)
+
+    # Mais de três assinaturas, incluindo repetições do mesmo plano para o mesmo cão.
+    for plan in ["essential", "care", "happy", "happy"]:
+        response = contract(client, tutor, [dog], plan=plan)
+        assert response.status_code == 201, response.json()
+
+    subs = list(Subscription.objects.filter(user=tutor, dog=dog))
+    assert len(subs) == 5
+    assert len({sub.asaas_subscription_id for sub in subs}) == 5
+    assert all(sub.asaas_subscription_id for sub in subs)
+    assert Subscription.objects.get(pk=first_id).status == status
+    listed = client.get("/api/v1/me/subscriptions/")
+    assert listed.status_code == 200
+    assert {sub["id"] for sub in listed.json()} == {sub.pk for sub in subs}
+
+
+def test_same_dog_subscriptions_have_independent_payments_and_cancellation(auth, api, tutor):
+    client = auth(tutor)
+    dog = tutor.dogs.get(name="Thor")
+    subs = []
+    for plan in ["happy", "happy", "care"]:
+        response = contract(client, tutor, [dog], plan=plan)
+        assert response.status_code == 201, response.json()
+        subs.append(response.json()["subscriptions"][0])
+
+    assert len({sub["pending_payment"]["external_id"] for sub in subs}) == 3
+    for sub in subs:
+        assert pay_first_cycle(api, sub).json()["result"] == "paid"
+    assert Cycle.objects.filter(subscription__user=tutor).count() == 3
+    assert Subscription.objects.filter(user=tutor, status="active").count() == 3
+
+    response = client.post(f"/api/v1/me/subscriptions/{subs[0]['id']}/cancel/", {}, format="json")
+    assert response.status_code == 200, response.json()
+    assert Subscription.objects.get(pk=subs[0]["id"]).status == "canceled"
+    assert Subscription.objects.filter(pk__in=[s["id"] for s in subs[1:]], status="active").count() == 2
 
 
 def test_metrics_and_export_restricted(auth, tutor, staff):
