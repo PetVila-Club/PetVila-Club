@@ -1,0 +1,6 @@
+{{ intro }}
+
+Confirme em até 24 horas:
+{{ confirm_url }}
+
+{% include "emails/_footer.txt" %}
