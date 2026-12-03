@@ -8,6 +8,7 @@ class OutboundEmail(TimeStampedModel):
     """Fila de e-mails transacionais: cada aviso vira uma linha, enviada logo após o commit e reenviada pela rotina."""
 
     class Kind(models.TextChoices):
+        EMAIL_CONFIRMATION = "email_confirmation", "Confirmação de e-mail"
         WELCOME = "welcome", "Boas-vindas"
         PASSWORD_RESET = "password_reset", "Recuperação de senha"
         ORDER_PAID = "order_paid", "Pedido confirmado"
