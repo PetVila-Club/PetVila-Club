@@ -41,7 +41,7 @@ def test_cost_cap_prefers_cheaper_skus_and_blocks_approval_above_cap(auth, api, 
     cycle = _paid_cycle(auth, api, tutor)
     care.max_cost_cents = 1  # teto impossível: força revisão
     care.save()
-    kit = curation.generate_kit(cycle)
+    kit = curation.generate_kit(cycle, regenerate=True)  # o pagamento já sugeriu um kit com o teto antigo
     assert any("teto interno" in r for r in kit.review_reasons)
     with pytest.raises(DomainError) as exc:
         curation.approve_kit(kit, actor=staff["curador"], note="ok")
