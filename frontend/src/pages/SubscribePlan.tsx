@@ -13,11 +13,12 @@ import './subscribe.css';
 
 interface FoodOption { product: Product; sku: SKU; list: number; member: number }
 
-/** Preço de assinante da ração: o servidor aplica o menor entre preço de membro e preço cheio. */
+/** Preço de assinante da ração todo mês: preço de membro com o desconto de recorrência (o servidor confere). */
 function foodOptions(products: Product[]): FoodOption[] {
   return products.flatMap((product) => product.skus.filter((s) => s.sellable && s.list_price_cents !== null).map((sku) => {
     const list = sku.list_price_cents as number;
-    const member = sku.member_price_cents && sku.member_price_cents < list ? sku.member_price_cents : list;
+    const member = sku.recurring_member_price_cents
+      ?? (sku.member_price_cents && sku.member_price_cents < list ? sku.member_price_cents : list);
     return { product, sku, list, member };
   }));
 }
@@ -43,12 +44,13 @@ export default function SubscribePlan() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [foodDetails, setFoodDetails] = useState<Product[]>([]);
-  const [foodSku, setFoodSku] = useState<number | null>(null);
-  const [foodQty, setFoodQty] = useState(1);
+  // Ração marcada "todo mês" no carrinho já vem escolhida aqui, com preço de assinante.
+  const [foodSku, setFoodSku] = useState<number | null>(cart.recurring[0]?.sku_id ?? null);
+  const [foodQty, setFoodQty] = useState(cart.recurring[0]?.quantity ?? 1);
   const [takeCart, setTakeCart] = useState(params.get('carrinho') === '1');
   const [cartQuote, setCartQuote] = useState<Quote | null>(null);
 
-  const cartItems = cart.items.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
+  const cartItems = cart.oneTime.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
 
   useEffect(() => {
     const list = (foods.data || []).filter((p) => p.sellable);
@@ -109,6 +111,7 @@ export default function SubscribePlan() {
         headers: { 'Idempotency-Key': key.current },
       });
       const next = new URLSearchParams({ ids: res.subscriptions.map((s) => s.id).join(',') });
+      if (food) cart.remove(food.sku.id);
       if (withCart) {
         try {
           const body = { items: cartItems, cep: address?.cep, subscription_key: key.current };
@@ -118,7 +121,7 @@ export default function SubscribePlan() {
               body: { items: cartItems, address_id: addressId, billing_type: billing, expected_total_cents: q.total_cents, accept_terms: accept, subscription_key: key.current },
               headers: { 'Idempotency-Key': orderKey.current },
             });
-            cart.clear();
+            cart.clearKind(false);
             next.set('pedido', String(order.id));
           } else {
             next.set('carrinho', 'revisar');
@@ -193,7 +196,7 @@ export default function SubscribePlan() {
             <fieldset className="sub-food">
               <legend>Quer incluir ração na assinatura?</legend>
               <p className="field__hint">
-                A ração chega todo mês junto com o Club, com <strong>preço exclusivo de assinante</strong>. Mantemos marca, fórmula e
+                A ração chega todo mês junto com o Club, com <strong>preço de assinante e desconto de recorrência</strong>. Mantemos marca, fórmula e
                 quantidade escolhidas; nunca trocamos sem falar com você. Dá para pausar a ração sem mexer no kit.
               </p>
               <div className="choice-grid">
@@ -225,7 +228,7 @@ export default function SubscribePlan() {
             </fieldset>
           )}
 
-          {cart.items.length > 0 && cartQuote && !cartQuote.member_pricing && (
+          {cart.oneTime.length > 0 && cartQuote && !cartQuote.member_pricing && (
             <fieldset className="sub-cart">
               <legend>Itens do seu carrinho</legend>
               <label className="check">

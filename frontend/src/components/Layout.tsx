@@ -46,7 +46,6 @@ function MegaPanel({ department, products, onPick }: { department: Department; p
             {department.children.map((c) => (
               <li key={c.slug}><Link to={`/loja?section=${c.slug}`} onClick={onPick}>{c.name}</Link></li>
             ))}
-            {department.slug === 'alimentos' && <li><Link to="/loja?food=1" onClick={onPick}>Ração recorrente</Link></li>}
           </ul>
           <Link to={`/loja?section=${department.slug}`} className="mega__all" onClick={onPick}>Ver tudo em {department.name}</Link>
         </div>
@@ -82,7 +81,7 @@ export function Layout() {
   const products = useApi<ProductSummary[]>('/catalog/products/');
   const section = location.pathname === '/loja' ? params.get('section') || '' : '';
   const activeDept = findSection(departments.data, section).department?.slug
-    ?? (location.pathname === '/loja' && params.get('food') === '1' ? 'alimentos' : null);
+    ?? null;
 
   useEffect(() => {
     setOpen(false);
@@ -156,7 +155,6 @@ export function Layout() {
                 <summary>{d.name}</summary>
                 <ul>
                   {d.children.map((c) => <li key={c.slug}><Link to={`/loja?section=${c.slug}`}>{c.name}</Link></li>)}
-                  {d.slug === 'alimentos' && <li><Link to="/loja?food=1">Ração recorrente</Link></li>}
                   <li><Link to={`/loja?section=${d.slug}`} className="mmenu__all">Ver tudo em {d.name}</Link></li>
                 </ul>
               </details>
@@ -180,7 +178,6 @@ export function Layout() {
             <p className="ftr__title">Loja</p>
             <Link to="/loja">Todos os produtos</Link>
             {departments.data?.map((d) => <Link key={d.slug} to={`/loja?section=${d.slug}`}>{d.name}</Link>)}
-            <Link to="/loja?food=1">Ração recorrente</Link>
           </nav>
           <nav aria-label="Club" className="ftr__col">
             <p className="ftr__title">Club</p>

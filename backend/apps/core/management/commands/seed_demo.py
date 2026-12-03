@@ -15,7 +15,7 @@ from django.db import transaction
 
 from apps.accounts.models import Address, User
 from apps.catalog.models import SKU, Category, Product, StoreCategory, Tag
-from apps.catalog.store_tree import build_tree
+from apps.catalog.store_tree import FOOD_SECTIONS, build_tree
 from apps.core.services import Roles
 from apps.inventory import services as stock
 from apps.inventory.models import StockLevel
@@ -160,7 +160,7 @@ class Command(BaseCommand):
             product, _ = Product.objects.update_or_create(
                 slug=slug,
                 defaults={
-                    "name": name, "category": categories[cat], "is_recurring_food": recurring,
+                    "name": name, "category": categories[cat], "is_recurring_food": recurring or STORE_OF.get(slug) in FOOD_SECTIONS,
                     "store_category": store.get(STORE_OF.get(slug, "")),
                     "is_originals": cat == "originals",
                     "short_description": f"{categories[cat].name} escolhido pela curadoria PetVila.",

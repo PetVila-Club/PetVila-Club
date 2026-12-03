@@ -16,6 +16,7 @@ from apps.logistics import services as logistics
 from apps.logistics.models import Shipment
 from apps.payments.asaas import get_client
 from apps.plans import services as plan_services
+from apps.orders.pricing import recurring_unit_price
 from apps.plans.models import Plan
 from apps.subscriptions.models import Cycle, Subscription
 
@@ -288,7 +289,7 @@ def test_food_subscription_is_independent_from_kit(auth, api, tutor):
     # Assinante ativo paga preço de membro também na recorrência de ração
     response = client.post("/api/v1/checkout/food/", {
         "sku_id": food_sku.pk, "quantity": 1, "frequency_days": 30, "address_id": tutor.addresses.first().pk,
-        "billing_type": "CREDIT_CARD", "dog_id": thor.pk, "expected_price_cents": food_sku.member_price_cents, "accept_terms": True,
+        "billing_type": "CREDIT_CARD", "dog_id": thor.pk, "expected_price_cents": recurring_unit_price(food_sku, True), "accept_terms": True,
     }, format="json", HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex)
     assert response.status_code == 201, response.json()
     food = response.json()["subscriptions"][0]
@@ -310,7 +311,7 @@ def test_food_stockout_never_swaps_brand(auth, api, tutor):
     level.save()
     response = client.post("/api/v1/checkout/food/", {
         "sku_id": food_sku.pk, "quantity": 1, "frequency_days": 30, "address_id": tutor.addresses.first().pk,
-        "billing_type": "CREDIT_CARD", "expected_price_cents": food_sku.price_cents, "accept_terms": True,
+        "billing_type": "CREDIT_CARD", "expected_price_cents": recurring_unit_price(food_sku, False), "accept_terms": True,
     }, format="json", HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex)
     food = response.json()["subscriptions"][0]
     pay_first_cycle(api, food)
@@ -398,13 +399,14 @@ def test_plan_checkout_with_food_cross_sell_at_member_price(auth, tutor):
     key = uuid.uuid4().hex
     payload = {"plan": "care", "dog_ids": [thor.pk], "address_id": tutor.addresses.first().pk, "billing_type": "CREDIT_CARD",
                "commitment_months": 3, "offer_id": plan.current_offer().pk, "accept_terms": True,
-               "food": {"sku_id": food_sku.pk, "quantity": 2, "expected_price_cents": 2 * food_sku.member_price_cents}}
+               "food": {"sku_id": food_sku.pk, "quantity": 2, "expected_price_cents": 2 * recurring_unit_price(food_sku, True)}}
     response = client.post("/api/v1/checkout/subscription/", payload, format="json", HTTP_IDEMPOTENCY_KEY=key)
     assert response.status_code == 201, response.json()
     kinds = sorted(s["kind"] for s in response.json()["subscriptions"])
     assert kinds == ["food", "kit"]
     food = Subscription.objects.get(user=tutor, kind="food")
-    assert food.price_cents == 2 * food_sku.member_price_cents
+    # preço de membro com o desconto de recorrência por cima
+    assert food.price_cents == 2 * recurring_unit_price(food_sku, True) < 2 * food_sku.member_price_cents
     assert food.checkout_key == f"{key}:racao"
     assert food.dog == thor
     # Retomada idempotente devolve kit e ração, sem duplicar

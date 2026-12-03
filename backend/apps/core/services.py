@@ -21,6 +21,11 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
     "subscriber_price_enabled": (True, "LOJ-02: aplicar preço de assinante para assinatura ativa e adimplente"),
     "payment_fee_rate": (0.035, "Gestão: taxa média do provedor de pagamento usada enquanto não há valor líquido real"),
     "low_stock_threshold": (5, "Gestão: unidades disponíveis abaixo das quais o SKU aparece como estoque baixo"),
+    "food_recurring_discount_rate": (0.10, "Ração recorrente: desconto sobre o preço da ração quando o cliente escolhe "
+                                           "receber todo mês (0,10 = 10%). Vale para novas recorrências; as já "
+                                           "contratadas mantêm o valor aceito."),
+    "food_recurring_discount_with_member_price": (True, "Ração recorrente: somar o desconto de recorrência ao preço de "
+                                                        "membro do Club. Desligado, o membro paga o menor dos dois."),
     "originals_enabled": (False, "PetVila Originals: exibir, vender e usar na curadoria. Desligado até haver produto "
                                  "próprio disponível; o cadastro dos Originals é preservado."),
 }

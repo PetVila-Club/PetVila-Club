@@ -24,6 +24,8 @@ const LABELS: Record<string, string> = {
   payment_fee_rate: 'Taxa média do meio de pagamento',
   low_stock_threshold: 'Estoque baixo abaixo de (unidades)',
   originals_enabled: 'PetVila Originals ligados',
+  food_recurring_discount_rate: 'Desconto da ração todo mês',
+  food_recurring_discount_with_member_price: 'Desconto da ração todo mês soma com preço de membro',
 };
 const isMoney = (k: string) => k.endsWith('_cents');
 const isRate = (k: string) => k.endsWith('_rate');

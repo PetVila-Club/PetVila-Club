@@ -52,3 +52,7 @@ def build_tree(StoreCategory):
         for j, (child_slug, child_name) in enumerate(children, start=1):
             StoreCategory.objects.update_or_create(
                 slug=child_slug, defaults={"name": child_name, "sort": i * 10 + j, "parent": parent})
+
+
+# Subcategorias de Alimentos cujos produtos podem virar pedido recorrente mensal no carrinho.
+FOOD_SECTIONS = ("racao-seca", "racao-umida", "refeicao-natural")

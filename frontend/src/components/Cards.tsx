@@ -31,7 +31,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
         <div className="pcard__media">
           <ProductPicture product={product} />
           <div className="pcard__flags">
-            {product.is_recurring_food && <span className="flag">Recorrência</span>}
+            {product.is_recurring_food && <span className="flag">Receba todo mês</span>}
             {!product.sellable && <span className="flag flag--off">Esgotado</span>}
           </div>
         </div>

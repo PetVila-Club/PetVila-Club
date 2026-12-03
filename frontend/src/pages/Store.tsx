@@ -12,15 +12,14 @@ type Sort = 'relevance' | 'price-asc' | 'price-desc' | 'member';
 
 export default function Store() {
   const [params, setParams] = useSearchParams();
-  const section = params.get('section') || '';
-  const food = params.get('food') === '1';
+  // Links antigos de "Ração recorrente" (?food=1) caem em Alimentos: a recorrência agora é escolhida no carrinho.
+  const section = params.get('section') || (params.get('food') === '1' ? 'alimentos' : '');
   const q = params.get('q') || '';
   const { user } = useAuth();
   const [sort, setSort] = useState<Sort>('relevance');
   const [onlyMember, setOnlyMember] = useState(false);
   const query = new URLSearchParams();
   if (section) query.set('section', section);
-  if (food) query.set('food', '1');
   if (q) query.set('q', q);
   const products = useApi<ProductSummary[]>(`/catalog/products/?${query.toString()}`);
   const departments = useApi<Department[]>('/catalog/departments/');
@@ -36,9 +35,9 @@ export default function Store() {
     return Number(hasMember(b)) - Number(hasMember(a));
   });
 
-  const title = q ? `Resultados para “${q}”` : food ? 'Ração recorrente' : sub?.name || department?.name || 'Todos os produtos';
+  const title = q ? `Resultados para “${q}”` : sub?.name || department?.name || 'Todos os produtos';
   const go = (next: Record<string, string>) => setParams(next, { replace: true });
-  const openDept = department?.slug ?? (food ? 'alimentos' : null);
+  const openDept = department?.slug ?? null;
 
   return (
     <div className="wrap shop">
@@ -46,11 +45,9 @@ export default function Store() {
         <Link to="/">Início</Link> / <Link to="/loja">Loja</Link>
         {department && <> / {sub ? <Link to={`/loja?section=${department.slug}`}>{department.name}</Link> : <span>{department.name}</span>}</>}
         {sub && <> / <span>{sub.name}</span></>}
-        {food && <> / <Link to="/loja?section=alimentos">Alimentos</Link> / <span>Ração recorrente</span></>}
       </nav>
       <header className="shop__head">
         <h1>{title}</h1>
-        {food && <p className="muted">Escolha a ração e a frequência. A recorrência mantém SKU e quantidade, com calendário próprio. Nunca trocamos marca ou fórmula automaticamente.</p>}
       </header>
 
       {department && !sub && department.children.length > 0 && (
@@ -72,16 +69,15 @@ export default function Store() {
         <aside className="shop__side" aria-label="Filtros">
           <p className="shop__side-title">Categorias</p>
           <ul className="shop__tree">
-            <li><button type="button" className={!section && !food ? 'is-on' : ''} onClick={() => go(q ? { q } : {})}>Todos os produtos</button></li>
+            <li><button type="button" className={!section ? 'is-on' : ''} onClick={() => go(q ? { q } : {})}>Todos os produtos</button></li>
             {departments.data?.map((d) => (
               <li key={d.slug}>
                 <button type="button" className={`shop__dept ${section === d.slug ? 'is-on' : ''}`} onClick={() => go({ section: d.slug })}>{d.name}</button>
-                {openDept === d.slug && (d.children.length > 0 || d.slug === 'alimentos') && (
+                {openDept === d.slug && d.children.length > 0 && (
                   <ul className="shop__subtree">
                     {d.children.map((c) => (
                       <li key={c.slug}><button type="button" className={section === c.slug ? 'is-on' : ''} onClick={() => go({ section: c.slug })}>{c.name}</button></li>
                     ))}
-                    {d.slug === 'alimentos' && <li><button type="button" className={food ? 'is-on' : ''} onClick={() => go({ food: '1' })}>Ração recorrente</button></li>}
                   </ul>
                 )}
               </li>

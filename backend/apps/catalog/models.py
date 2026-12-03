@@ -117,7 +117,9 @@ class Product(TimeStampedModel):
     image = models.ImageField("foto", upload_to="products/", blank=True)
     image_url = models.CharField("URL da foto (alternativa)", max_length=400, blank=True)
     is_active = models.BooleanField("ativo", default=True)
-    is_recurring_food = models.BooleanField("disponível como ração recorrente", default=False)
+    is_recurring_food = models.BooleanField(
+        "pode virar pedido recorrente", default=False,
+        help_text="Ração: ao pôr no carrinho, o cliente escolhe receber todo mês com o desconto de recorrência.")
     is_originals = models.BooleanField("PetVila Originals", default=False)
 
     class Meta:

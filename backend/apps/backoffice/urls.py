@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from apps.notifications import admin_api as emails
 
-from . import billing, customers, fulfillment, operations, settings_admin, team, views
+from . import billing, customers, fulfillment, operations, recurring, settings_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -60,6 +60,7 @@ urlpatterns = [
     path("fiscal/<int:pk>/", fulfillment.fiscal_detail, name="admin-fiscal-detail"),
     path("kits/<int:pk>/", fulfillment.kit_detail, name="admin-kit-detail"),
     path("kit-lines/<int:pk>/swap/", fulfillment.kit_line_swap, name="admin-kit-line-swap"),
+    path("recurring-food/", recurring.recurring_food, name="admin-recurring-food"),
     path("settings/", settings_admin.settings_list, name="admin-settings"),
     path("settings/<slug:key>/", settings_admin.setting_detail, name="admin-setting-detail"),
     path("alerts/manage/", settings_admin.alerts_admin, name="admin-alerts-manage"),

@@ -235,7 +235,7 @@ function ProductDrawer({ product, onClose, onChanged }: { product: Partial<Admin
               </div>
             </Field>
             <label className="adm-check"><input type="checkbox" checked={cur.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} disabled={!canEdit} /> Produto ativo</label>
-            <label className="adm-check"><input type="checkbox" checked={!!cur.is_recurring_food} onChange={(e) => set({ is_recurring_food: e.target.checked })} disabled={!canEdit} /> Disponível como ração recorrente</label>
+            <label className="adm-check"><input type="checkbox" checked={!!cur.is_recurring_food} onChange={(e) => set({ is_recurring_food: e.target.checked })} disabled={!canEdit} /> Pode virar pedido recorrente (ração: o cliente escolhe “todo mês” ao pôr no carrinho)</label>
           </div>
 
           {cur.id && (
