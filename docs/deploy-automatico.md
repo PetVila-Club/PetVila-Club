@@ -42,3 +42,5 @@ em `/root/.ssh/authorized_keys`).
 ```bash
 ssh root@179.66.132.64 'cd /opt/petvila && git fetch -q origin main && ./deploy/deploy.sh $(git rev-parse origin/main)'
 ```
+
+Na VPS compartilhada com o Paperclip, use o [procedimento do proxy](../infra/caddy/README.md) e /opt/petvila-infra/deploy.sh para operações manuais, inclusive em revisões antigas.

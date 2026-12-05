@@ -11,6 +11,11 @@ set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 HOST="${1:-179.66.132.64}"
 COMMENT="petvila-github-deploy"
+DEPLOY_COMMAND="$APP_DIR/deploy/deploy.sh"
+if [[ "$APP_DIR" == /opt/petvila && "$(hostname -s)" == srv2125659 ]]; then
+  DEPLOY_COMMAND=/opt/petvila-infra/deploy.sh
+  [[ -x "$DEPLOY_COMMAND" ]] || { echo "Executor persistente ausente" >&2; exit 1; }
+fi
 AUTH=/root/.ssh/authorized_keys
 
 [ "$(id -u)" = 0 ] || { echo "Rode como root." >&2; exit 1; }
@@ -25,7 +30,7 @@ mkdir -p /root/.ssh && chmod 700 /root/.ssh
 touch "$AUTH" && chmod 600 "$AUTH"
 # Tira a chave de deploy anterior, se houver, e grava a nova com restrições.
 grep -v " $COMMENT\$" "$AUTH" > "$TMP/auth" || true
-printf 'restrict,command="%s/deploy/deploy.sh" %s\n' "$APP_DIR" "$(cat "$TMP/key.pub")" >> "$TMP/auth"
+printf 'restrict,command="%s" %s\n' "$DEPLOY_COMMAND" "$(cat "$TMP/key.pub")" >> "$TMP/auth"
 cat "$TMP/auth" > "$AUTH"
 
 HOSTKEY="$(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"

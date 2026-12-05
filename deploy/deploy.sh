@@ -11,6 +11,9 @@
 set -Eeuo pipefail
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ "$APP_DIR" == /opt/petvila && "$(hostname -s)" == srv2125659 ]]; then
+  exec /opt/petvila-infra/deploy.sh "$@"
+fi
 COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.prod.yml)
 
 log() { printf '[deploy %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
