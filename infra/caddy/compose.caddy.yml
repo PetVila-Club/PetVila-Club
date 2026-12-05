@@ -1,0 +1,27 @@
+# Instalado em /opt/petvila-infra/compose.caddy.yml; sempre usar por último.
+services:
+  caddy:
+    volumes: !override
+      - type: bind
+        source: /opt/petvila-infra/caddy
+        target: /etc/caddy
+        read_only: true
+        bind:
+          create_host_path: false
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: !override
+      default: {}
+      paperclip_proxy:
+        ipv4_address: 172.19.0.2
+networks:
+  paperclip_proxy:
+    external: true
+    name: paperclip_proxy
+volumes:
+  caddy_data:
+    external: true
+    name: petvila_caddy_data
+  caddy_config:
+    external: true
+    name: petvila_caddy_config
