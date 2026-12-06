@@ -121,7 +121,7 @@ def lookups(request):
     from apps.plans.models import Plan
 
     return Response({
-        "kit_categories": [{"id": c.pk, "name": c.name} for c in Category.objects.order_by("sort", "name")],
+        "kit_categories": [{"id": c.pk, "name": c.name} for c in Category.objects.filter(is_archived=False).order_by("sort", "name")],
         "store_categories": [{"id": c.pk, "name": str(c), "parent": c.parent_id}
                              for c in StoreCategory.objects.select_related("parent").filter(is_active=True)
                              .order_by("parent__sort", "sort")],
