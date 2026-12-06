@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type RemoveResult, useAdminApi } from '../api';
+import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
 
 type Filter = 'all' | 'active' | 'low' | 'blocked' | 'inactive';
@@ -11,6 +11,8 @@ export default function Products() {
   const [filter, setFilter] = useState<Filter>('active');
   const { data, error, reload } = useAdminApi<AdminProduct[]>('/admin/products/');
   const [editing, setEditing] = useState<Partial<AdminProduct> | null>(null);
+  const [purging, setPurging] = useState<number[] | null>(null);
+  const archived = useMemo(() => (data || []).filter((p) => !p.is_active), [data]);
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -56,6 +58,10 @@ export default function Products() {
         <Tabs value={filter} onChange={setFilter} items={[
           { value: 'active', label: 'Ativos' }, { value: 'low', label: 'Estoque baixo' }, { value: 'blocked', label: 'Bloqueados' },
           { value: 'inactive', label: 'Arquivados' }, { value: 'all', label: 'Todos' }]} />
+        {me.can.products_purge && filter === 'inactive' && archived.length > 0 && <>
+          <span className="adm-spacer" />
+          <Btn size="sm" variant="danger" onClick={() => setPurging([])}>Excluir definitivamente…</Btn>
+        </>}
       </div>
 
       <Card className="adm-section" flush>
@@ -85,7 +91,9 @@ export default function Products() {
         )}
       </Card>
 
-      <ProductDrawer product={editing} onClose={() => setEditing(null)} onChanged={reload} />
+      <ProductDrawer product={editing} onClose={() => setEditing(null)} onChanged={reload}
+        onPurge={me.can.products_purge ? (id) => { setEditing(null); setPurging([id]); } : undefined} />
+      <PurgeDrawer open={purging !== null} initial={purging || []} archived={archived} onClose={() => setPurging(null)} onDone={reload} />
     </div>
   );
 }
@@ -132,7 +140,9 @@ function ConfirmDelete({ label, onConfirm, busy }: { label: string; onConfirm: (
   );
 }
 
-function ProductDrawer({ product, onClose, onChanged }: { product: Partial<AdminProduct> | null; onClose: () => void; onChanged: () => void }) {
+function ProductDrawer({ product, onClose, onChanged, onPurge }: {
+  product: Partial<AdminProduct> | null; onClose: () => void; onChanged: () => void; onPurge?: (id: number) => void;
+}) {
   const { lookups, me, toast } = useAdmin();
   const [d, setD] = useState<Partial<AdminProduct> | null>(null);
   const [skus, setSkus] = useState<AdminSKU[] | null>(null);
@@ -187,7 +197,9 @@ function ProductDrawer({ product, onClose, onChanged }: { product: Partial<Admin
   return (
     <Drawer open={!!product} wide title={cur?.id ? cur.name || 'Produto' : 'Novo produto'} onClose={close}
       footer={canEdit ? <>
-        {cur?.id ? <ConfirmDelete label="Excluir produto" busy={busy} onConfirm={remove} /> : null}
+        {cur?.id ? (cur.is_active === false && product?.is_active === false
+          ? onPurge && <Btn size="sm" variant="danger" onClick={() => onPurge(cur.id!)}>Excluir definitivamente…</Btn>
+          : <ConfirmDelete label="Excluir produto" busy={busy} onConfirm={remove} />) : null}
         <span className="adm-spacer" />
         <Btn onClick={close}>Fechar</Btn><Btn variant="primary" busy={busy} onClick={save}>{cur?.id ? 'Salvar produto' : 'Criar produto'}</Btn></> : undefined}>
       {cur && (
@@ -329,5 +341,88 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
           : <Btn size="sm" variant="ghost" onClick={onDiscard}>Descartar</Btn>)}
       </div>
     </div>
+  );
+}
+
+/**
+ * Exclusão definitiva de produtos de teste já arquivados. Mostra antes tudo o que sai junto (pedidos, boxes, envios,
+ * cobranças de teste) e só apaga depois de digitar a palavra de confirmação. Só gestor.
+ */
+function PurgeDrawer({ open, initial, archived, onClose, onDone }: {
+  open: boolean; initial: number[]; archived: AdminProduct[]; onClose: () => void; onDone: () => void;
+}) {
+  const { toast } = useAdmin();
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [preview, setPreview] = useState<PurgePreview | null>(null);
+  const [word, setWord] = useState('');
+  const { busy, run } = useAction();
+  const key = initial.join(',');
+  const [openedWith, setOpenedWith] = useState<string | null>(null);
+  if (open && openedWith !== key) { setOpenedWith(key); setSel(new Set(initial)); setPreview(null); setWord(''); }
+  if (!open && openedWith !== null) setOpenedWith(null);
+
+  const toggle = (id: number) => { const n = new Set(sel); if (n.has(id)) n.delete(id); else n.add(id); setSel(n); setPreview(null); setWord(''); };
+  const all = archived.length > 0 && archived.every((p) => sel.has(p.id));
+  const toggleAll = () => { setSel(all ? new Set() : new Set(archived.map((p) => p.id))); setPreview(null); setWord(''); };
+  const ids = [...sel].sort((a, b) => a - b);
+
+  const check = () => run(async () => setPreview(await adminApi.get<PurgePreview>(`/products/purge-preview/?ids=${ids.join(',')}`)));
+  const confirm = () => run(async () => {
+    const r = await adminApi.post<PurgeResult>('/products/purge/', { ids, confirm: word });
+    toast(r.message);
+    onDone();
+    onClose();
+  });
+  const ready = !!preview && preview.blockers.length === 0 && word.trim().toUpperCase() === preview.confirm_word;
+
+  return (
+    <Drawer open={open} wide title="Excluir produtos de teste definitivamente" onClose={onClose}
+      footer={<>
+        <span className="adm-spacer" />
+        <Btn onClick={onClose}>Cancelar</Btn>
+        {!preview
+          ? <Btn variant="primary" busy={busy} disabled={ids.length === 0} onClick={check}>Ver o que sai junto</Btn>
+          : <Btn variant="danger" busy={busy} disabled={!ready} onClick={confirm}>Excluir {ids.length} produto(s) de vez</Btn>}
+      </>}>
+      <div className="adm-callout adm-callout--warn">
+        Use só para produtos fictícios. Além do produto, saem os SKUs, o estoque e os lotes dele e, inteiros, os pedidos,
+        boxes, envios e cobranças de teste em que ele aparece. Clientes, cães, boxes do Club, cupons e categorias ficam.
+        Uma cópia do que foi apagado fica guardada e a ação vai para a auditoria. Não dá para desfazer pelo painel.
+      </div>
+
+      <div className="adm-section">
+        <label className="adm-check"><input type="checkbox" checked={all} onChange={toggleAll} /> <strong>Marcar todos os arquivados ({archived.length})</strong></label>
+        <div style={{ display: 'grid', gap: '0.35rem', marginTop: '0.6rem' }}>
+          {archived.map((p) => (
+            <label key={p.id} className="adm-check">
+              <input type="checkbox" checked={sel.has(p.id)} onChange={() => toggle(p.id)} />
+              <span>{p.name} <span className="adm-muted">· {p.skus.map((s) => s.code).join(', ') || 'sem SKU'}</span></span>
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {preview && (
+        <div className="adm-section">
+          <h3 style={{ margin: '0 0 0.5rem' }}>O que vai ser apagado</h3>
+          {preview.blockers.map((b) => <div key={b} className="adm-callout adm-callout--danger" style={{ marginBottom: '0.5rem' }}>{b}</div>)}
+          <table className="adm-table">
+            <tbody>
+              {preview.groups.map((g) => (
+                <tr key={g.key}>
+                  <td>{g.label}{g.examples.length > 0 && <div className="adm-cell-sub">{g.examples.join(' · ')}{g.count > g.examples.length ? ' …' : ''}</div>}</td>
+                  <td className="r"><strong>{g.count}</strong></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {preview.blockers.length === 0 && (
+            <Field label={`Para confirmar, digite ${preview.confirm_word}`} wide>
+              <input value={word} onChange={(e) => setWord(e.target.value)} autoComplete="off" placeholder={preview.confirm_word} />
+            </Field>
+          )}
+        </div>
+      )}
+    </Drawer>
   );
 }

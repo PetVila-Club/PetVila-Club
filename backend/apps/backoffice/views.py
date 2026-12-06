@@ -16,7 +16,7 @@ from apps.core.services import Roles, audit, has_role, require_role
 from apps.catalog.store_tree import FOOD_SECTIONS
 from apps.inventory.models import StockLevel
 
-from . import catalog, finance
+from . import catalog, finance, purge
 from .models import Campaign, CostItem, Coupon, ProjectionScenario
 from .serializers import (AdminProductSerializer, AdminSKUSerializer, CampaignSerializer, CostItemSerializer,
                           CouponSerializer, ScenarioSerializer)
@@ -60,6 +60,7 @@ def me(request):
                          "finance": has_role(request.user, *FINANCE),
                          "catalog_edit": has_role(request.user, *CATALOG_EDIT),
                          "plans_edit": has_role(request.user, Roles.GESTOR),
+                         "products_purge": has_role(request.user, Roles.GESTOR),
                          "marketing_edit": has_role(request.user, Roles.GESTOR),
                          "marketing_view": has_role(request.user, *MARKETING_VIEW),
                          "operations": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR),
@@ -247,6 +248,31 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
         product = self.get_object()
         catalog.reorder_product_images(product, request.data.get("ids") or [], request.user)
         return self._fresh(product.pk)
+
+    def _purge_targets(self, raw):
+        if isinstance(raw, str):
+            raw = [x for x in raw.split(",") if x.strip()]
+        try:
+            ids = sorted({int(x) for x in raw or []})
+        except (TypeError, ValueError):
+            raise DomainError("Lista de produtos inválida.")
+        products = list(Product.objects.filter(pk__in=ids).prefetch_related("skus"))
+        if not ids or len(products) != len(ids):
+            raise DomainError("Escolha produtos que existam.")
+        return products
+
+    @action(detail=False, methods=["get"], url_path="purge-preview")
+    def purge_preview(self, request):
+        """Prévia da exclusão definitiva: ?ids=1,2,3 (produtos arquivados). Só gestor."""
+        require_role(request.user, Roles.GESTOR)
+        return Response(purge.preview(self._purge_targets(request.query_params.get("ids", ""))))
+
+    @action(detail=False, methods=["post"], url_path="purge")
+    def purge(self, request):
+        """Exclusão definitiva de produtos de teste arquivados: {"ids": [...], "confirm": "EXCLUIR"}. Só gestor."""
+        require_role(request.user, Roles.GESTOR)
+        products = self._purge_targets(request.data.get("ids"))
+        return Response(purge.purge_products(products, request.user, request.data.get("confirm", "")))
 
     def destroy(self, request, *args, **kwargs):
         # Sem histórico: apaga. Com histórico (LOJ-01): arquiva, para não quebrar pedidos e kits antigos.

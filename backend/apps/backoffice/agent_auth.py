@@ -31,7 +31,7 @@ WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 # Áreas que uma chave nunca acessa, nem para ler.
 _BLOCKED_READ = re.compile(r"^(auth/|team/|api-keys/)")
 # Áreas em que uma chave nunca pede escrita (a aprovação é de uma pessoa).
-_BLOCKED_WRITE = re.compile(r"^(auth/|team/|api-keys/|change-requests/)")
+_BLOCKED_WRITE = re.compile(r"^(auth/|team/|api-keys/|change-requests/|products/purge)")
 MAX_REASON = 500
 
 

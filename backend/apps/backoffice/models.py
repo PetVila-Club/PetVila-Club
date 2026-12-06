@@ -282,3 +282,21 @@ class AgentChangeFile(models.Model):
     field = models.CharField("campo", max_length=60)
     file = models.FileField("arquivo", upload_to="agent-requests/")
     original_name = models.CharField("nome original", max_length=200, blank=True)
+
+
+class PurgeSnapshot(TimeStampedModel):
+    """Cópia completa (JSON no formato do loaddata) do que a exclusão definitiva de produtos de teste apagou."""
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name="+", verbose_name="quem excluiu")
+    products = models.JSONField("produtos", default=list)
+    summary = models.JSONField("resumo", default=dict)
+    data = models.TextField("registros apagados (JSON)")
+
+    class Meta:
+        verbose_name = "cópia de exclusão definitiva"
+        verbose_name_plural = "cópias de exclusões definitivas"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Exclusão definitiva nº {self.pk}"
