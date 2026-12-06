@@ -20,9 +20,18 @@ function Editor({ editing, data, onClose, onSaved }: { editing: Editing; data: T
     const res = id ? await adminApi.patch<Taxonomy>(`/taxonomy/${editing.kind}/${id}/`, body) : await adminApi.post<Taxonomy>(`/taxonomy/${editing.kind}/`, body);
     onSaved(res); onClose();
   }, 'Salvo');
+  const [armed, setArmed] = useState(false);
+  const remove = () => run(async () => {
+    onSaved(await adminApi.del<Taxonomy>(`/taxonomy/${editing.kind}/${id}/`)); onClose();
+  }, 'Excluído');
   const title = { 'store-category': 'Departamento ou subcategoria da loja', 'kit-category': 'Categoria de produto', tag: 'Atributo' }[editing.kind];
   return (
-    <Drawer open title={id ? `${title}: ${String(editing.item.name)}` : `Novo: ${title.toLowerCase()}`} onClose={onClose} footer={<Btn variant="primary" busy={busy} disabled={!String(f.name || '').trim()} onClick={save}>Salvar</Btn>}>
+    <Drawer open title={id ? `${title}: ${String(editing.item.name)}` : `Novo: ${title.toLowerCase()}`} onClose={onClose} footer={<>
+      {id ? (armed
+        ? <span className="adm-row"><Btn size="sm" variant="danger" busy={busy} onClick={remove}>Confirmar exclusão</Btn><Btn size="sm" variant="ghost" onClick={() => setArmed(false)}>Cancelar</Btn></span>
+        : <Btn size="sm" variant="danger" onClick={() => setArmed(true)}>Excluir</Btn>) : null}
+      <span className="adm-spacer" />
+      <Btn variant="primary" busy={busy} disabled={!String(f.name || '').trim()} onClick={save}>Salvar</Btn></>}>
       <div className="adm-form">
         <Field label="Nome" wide><input value={String(f.name || '')} onChange={(e) => set('name', e.target.value)} autoFocus /></Field>
         {editing.kind === 'store-category' && <>

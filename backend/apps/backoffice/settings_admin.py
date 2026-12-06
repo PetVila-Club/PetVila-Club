@@ -253,7 +253,38 @@ def taxonomy(request):
     return Response(_taxonomy_payload(request.user))
 
 
-@api_view(["POST", "PATCH"])
+def _delete_taxonomy(obj, actor, kind: str) -> None:
+    """Exclui categoria/atributo sem uso. Com uso, explica o que precisa mudar antes (nada é movido sozinho)."""
+    from django.db.models.deletion import ProtectedError, RestrictedError
+
+    from apps.plans.models import CompositionLine, CompositionVersion
+
+    if isinstance(obj, Category):
+        names = list(obj.products.order_by("name").values_list("name", flat=True)[:6])
+        if names:
+            total = obj.products.count()
+            raise DomainError(f"{total} produto(s) usam esta categoria ({', '.join(names)}{'…' if total > 6 else ''}). "
+                              "Troque a categoria deles em Produtos (ou exclua os de teste) e tente de novo.")
+        boxes = [p.name for p in obj.box_plans.all()]
+        live = (CompositionLine.objects.filter(Q(category=obj) | Q(eligible_categories=obj))
+                .exclude(composition__status=CompositionVersion.Status.ARCHIVED)
+                .select_related("composition__plan").distinct())
+        boxes += [f"{line.composition.plan.name} (vaga {line.label})" for line in live]
+        if boxes:
+            raise DomainError("Esta categoria está nos boxes: " + ", ".join(sorted(set(boxes)))
+                              + ". Tire-a das vagas do box antes de excluir.")
+    if isinstance(obj, StoreCategory) and obj.children.exists():
+        raise DomainError("Este departamento tem subcategorias. Exclua ou mova as subcategorias antes.")
+    try:
+        with transaction.atomic():
+            audit(actor, f"{kind}_deleted", obj, changes={"name": obj.name})
+            obj.delete()
+    except (ProtectedError, RestrictedError):
+        raise DomainError("Está em uso em boxes montados ou composições antigas, então não pode ser excluída. "
+                          "Se não usar mais, desmarque \"Usada nas vagas dos boxes\" e \"Exibir na loja\".")
+
+
+@api_view(["POST", "PATCH", "DELETE"])
 def taxonomy_item(request, kind: str, pk: int | None = None):
     require_role(request.user, *CATALOG_EDIT)
     model, ser = {"kit-category": (Category, KitCategoryInput), "store-category": (StoreCategory, StoreCategoryInput),
@@ -261,6 +292,11 @@ def taxonomy_item(request, kind: str, pk: int | None = None):
     if model is None:
         raise DomainError("Tipo desconhecido.")
     obj = get_object_or_404(model, pk=pk) if pk else None
+    if request.method == "DELETE":
+        if obj is None:
+            raise DomainError("Escolha o item.")
+        _delete_taxonomy(obj, request.user, kind)
+        return Response(_taxonomy_payload(request.user))
     data = ser(data=request.data, partial=obj is not None)
     data.is_valid(raise_exception=True)
     v = dict(data.validated_data)
