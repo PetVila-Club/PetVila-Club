@@ -48,6 +48,11 @@ class MemberSerializer(serializers.Serializer):
     is_active = serializers.BooleanField(required=False)
 
 
+def _not_service_account(user: User) -> None:
+    if user is not None and hasattr(user, "agent_api_key"):
+        raise DomainError("Esta é a conta de uma chave de agente. Gerencie em Chaves de API.")
+
+
 def _set_roles(user: User, roles: list[str]) -> None:
     keep = user.groups.exclude(name__in=Roles.ALL)
     user.groups.set(list(keep) + list(Group.objects.filter(name__in=roles)))
@@ -57,7 +62,8 @@ def _set_roles(user: User, roles: list[str]) -> None:
 def team(request):
     require_principal(request.user)
     if request.method == "GET":
-        users = (User.objects.filter(Q(is_superuser=True) | Q(groups__name__in=Roles.ALL)).distinct()
+        users = (User.objects.filter(Q(is_superuser=True) | Q(groups__name__in=Roles.ALL))
+                 .filter(agent_api_key__isnull=True).distinct()
                  .prefetch_related("groups").order_by("-is_superuser", "-is_active", "full_name"))
         return Response({"members": [payload(u) for u in users], "roles": ROLE_INFO})
 
@@ -72,6 +78,7 @@ def team(request):
     password = temp_password()
     with transaction.atomic():
         user = User.objects.filter(email__iexact=email).first()
+        _not_service_account(user)
         existed = user is not None
         if existed:
             if user.is_superuser or user.groups.filter(name__in=Roles.ALL).exists():
@@ -95,6 +102,7 @@ def team_member(request, pk: int):
     user = User.objects.filter(pk=pk).first()
     if user is None:
         raise DomainError("Pessoa não encontrada.")
+    _not_service_account(user)
     ser = MemberSerializer(data={**request.data, "full_name": request.data.get("full_name", user.full_name),
                                  "roles": request.data.get("roles", payload(user)["roles"])}, partial=False)
     ser.is_valid(raise_exception=True)
@@ -128,6 +136,7 @@ def team_reset_password(request, pk: int):
     user = User.objects.filter(pk=pk).first()
     if user is None or not (user.is_superuser or user.groups.filter(name__in=Roles.ALL).exists()):
         raise DomainError("Pessoa não encontrada na equipe.")
+    _not_service_account(user)
     if user.is_superuser and user.pk != request.user.pk:
         raise DomainError("Outro administrador principal só pode trocar a própria senha.")
     password = temp_password()

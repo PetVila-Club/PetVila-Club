@@ -202,3 +202,35 @@ class ProjectionScenario(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+
+class AgentApiKey(TimeStampedModel):
+    """Chave de API de um agente de IA (Paperclip) para a API do painel (/api/v1/admin/).
+
+    Cada chave tem a própria conta de serviço, sem senha, com os papéis da equipe escolhidos pelo administrador
+    principal: o que ela lê segue as mesmas regras de papel do painel. Por padrão a chave só lê. Com escrita
+    liberada, ela só cadastra e edita produtos e SKUs ocultos da loja; publicar continua sendo de uma pessoa.
+    Guardamos só o hash da chave: o valor aparece uma única vez, na criação.
+    """
+
+    PREFIX = "pvk"
+
+    name = models.CharField("nome", max_length=80)
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="agent_api_key",
+                                verbose_name="conta de serviço")
+    key_id = models.CharField("identificador", max_length=16, unique=True)
+    key_hash = models.CharField("hash da chave", max_length=64)
+    can_write_catalog = models.BooleanField("pode cadastrar produtos ocultos", default=False)
+    is_active = models.BooleanField("ativa", default=True)
+    last_used_at = models.DateTimeField("último uso", null=True, blank=True)
+    revoked_at = models.DateTimeField("revogada em", null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+
+    class Meta:
+        verbose_name = "chave de API de agente"
+        verbose_name_plural = "chaves de API de agentes"
+        ordering = ["-is_active", "name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.PREFIX}_{self.key_id}…)"

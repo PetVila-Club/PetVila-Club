@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from apps.notifications import admin_api as emails
 
-from . import billing, customers, fulfillment, operations, recurring, settings_admin, team, views
+from . import api_keys, billing, customers, fulfillment, operations, recurring, settings_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -21,6 +21,8 @@ urlpatterns = [
     path("me/", views.me, name="admin-me"),
     path("team/", team.team, name="admin-team"),
     path("team/<int:pk>/", team.team_member, name="admin-team-member"),
+    path("api-keys/", api_keys.api_keys, name="admin-api-keys"),
+    path("api-keys/<int:pk>/revoke/", api_keys.api_key_revoke, name="admin-api-key-revoke"),
     path("team/<int:pk>/reset-password/", team.team_reset_password, name="admin-team-reset"),
     path("dashboard/", views.dashboard, name="admin-dashboard"),
     path("finance/result/", views.finance_result, name="admin-finance-result"),

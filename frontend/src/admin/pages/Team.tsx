@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { adminApi, type RoleInfo, type TeamMember, useAdminApi } from '../api';
+import AgentKeys from './AgentKeys';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, Loading, PageHeader, useAction, useAdmin } from '../ui';
 
 type Draft = { id?: number; full_name: string; email: string; roles: string[]; is_active: boolean; is_principal?: boolean };
@@ -92,6 +93,8 @@ export default function Team() {
           </div>
         )}
       </Card>
+
+      <AgentKeys />
 
       <Drawer open={!!draft} title={draft?.id ? draft.full_name || draft.email : 'Adicionar pessoa à equipe'} onClose={() => setDraft(null)}
         footer={<>
