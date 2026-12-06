@@ -77,6 +77,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Escrita com chave de agente vira pedido de alteração (aprovação no /admin), antes de chegar à view.
+    "apps.backoffice.agent_auth.AgentChangeRequestMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"

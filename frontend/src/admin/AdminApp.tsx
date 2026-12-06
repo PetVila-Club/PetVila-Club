@@ -4,6 +4,7 @@ import { ApiError } from '../api/client';
 import { Logo } from '../components/Brand';
 import { adminApi, adminSession, type AdminMe, type Lookups } from './api';
 import './admin.css';
+import AgentApprovals from './pages/AgentApprovals';
 import Alerts from './pages/Alerts';
 import Audit from './pages/Audit';
 import Boards from './pages/Boards';
@@ -81,6 +82,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/admin/configuracoes', label: 'Operação e integrações', icon: '⚙' },
       { to: '/admin/auditoria', label: 'Auditoria', icon: '⌕', show: (me) => me.can.finance },
       { to: '/admin/equipe', label: 'Equipe e acessos', icon: '☺', show: (me) => !!me.can.team_manage },
+      { to: '/admin/aprovacoes', label: 'Aprovações dos agentes', icon: '✓', show: (me) => !!me.can.team_manage },
     ],
   },
 ];
@@ -197,6 +199,7 @@ export default function AdminApp() {
               <Route path="projecao" element={<Projection />} />
               <Route path="emails" element={<Emails />} />
               <Route path="equipe" element={<Team />} />
+              <Route path="aprovacoes" element={<AgentApprovals />} />
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>
           </main>

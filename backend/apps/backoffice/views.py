@@ -17,7 +17,6 @@ from apps.catalog.store_tree import FOOD_SECTIONS
 from apps.inventory.models import StockLevel
 
 from . import catalog, finance
-from .agent_auth import request_agent_key
 from .models import Campaign, CostItem, Coupon, ProjectionScenario
 from .serializers import (AdminProductSerializer, AdminSKUSerializer, CampaignSerializer, CostItemSerializer,
                           CouponSerializer, ScenarioSerializer)
@@ -209,16 +208,8 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
             qs = qs.filter(Q(name__icontains=q) | Q(skus__code__icontains=q)).distinct()
         return qs
 
-    def _agent_hidden_only(self, product):
-        """Chave de agente só mexe em produto oculto (publicar é de uma pessoa)."""
-        if request_agent_key(self.request) and product.is_active:
-            raise DomainError("Chave de agente só altera produtos ocultos. Publicar é com a equipe.")
-
     def perform_create(self, serializer):
-        if request_agent_key(self.request):
-            product = serializer.save(is_active=False)
-        else:
-            product = serializer.save()
+        product = serializer.save()
         # Ração nova já nasce podendo virar pedido recorrente (dá para desmarcar depois no cadastro).
         if not product.is_recurring_food and product.store_category_id and product.store_category.slug in FOOD_SECTIONS:
             product.is_recurring_food = True
@@ -226,12 +217,6 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
         audit(self.request.user, "product_created", product)
 
     def perform_update(self, serializer):
-        if request_agent_key(self.request):
-            self._agent_hidden_only(serializer.instance)
-            if serializer.validated_data.get("is_active"):
-                raise DomainError("Chave de agente não publica produtos. Publicar é com a equipe.")
-            audit(self.request.user, "product_changed", serializer.save(is_active=False))
-            return
         audit(self.request.user, "product_changed", serializer.save())
 
     def _fresh(self, pk):
@@ -242,7 +227,6 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
         """Envia uma ou mais fotos (campo `images` ou `image`). Até MAX_PRODUCT_IMAGES por produto."""
         require_role(request.user, *CATALOG_EDIT)
         product = self.get_object()
-        self._agent_hidden_only(product)
         files = request.FILES.getlist("images") or request.FILES.getlist("image")
         if not files:
             raise DomainError("Escolha pelo menos uma foto.")
@@ -253,7 +237,6 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
     def remove_image(self, request, pk=None, image_id=None):
         require_role(request.user, *CATALOG_EDIT)
         product = self.get_object()
-        self._agent_hidden_only(product)
         catalog.remove_product_image(product, int(image_id), request.user)
         return self._fresh(product.pk)
 
@@ -262,7 +245,6 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
         """Nova ordem das fotos: {"ids": [...]}; a primeira vira a principal."""
         require_role(request.user, *CATALOG_EDIT)
         product = self.get_object()
-        self._agent_hidden_only(product)
         catalog.reorder_product_images(product, request.data.get("ids") or [], request.user)
         return self._fresh(product.pk)
 
@@ -281,17 +263,11 @@ class SKUAdminViewSet(RoleViewSetMixin, mixins.CreateModelMixin, mixins.UpdateMo
     def perform_create(self, serializer):
         if not serializer.validated_data.get("product"):
             raise DomainError("Informe o produto do SKU.")
-        if request_agent_key(self.request) and serializer.validated_data["product"].is_active:
-            raise DomainError("Chave de agente só cria SKU em produto oculto.")
         sku = serializer.save()
         StockLevel.objects.get_or_create(sku=sku)
         audit(self.request.user, "sku_created", sku)
 
     def perform_update(self, serializer):
-        if request_agent_key(self.request):
-            target = serializer.validated_data.get("product") or serializer.instance.product
-            if serializer.instance.product.is_active or target.is_active:
-                raise DomainError("Chave de agente só altera SKU de produto oculto.")
         before = {k: getattr(serializer.instance, k) for k in ("price_cents", "member_price_cents", "cost_cents")}
         sku = serializer.save()
         diff = {k: [v, getattr(sku, k)] for k, v in before.items() if getattr(sku, k) != v}

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { adminApi, type AgentApiKey, type RoleInfo, useAdminApi } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, Loading, useAction } from '../ui';
 
-type Draft = { name: string; roles: string[]; can_write_catalog: boolean };
+type Draft = { name: string; roles: string[]; can_request_changes: boolean };
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Nunca');
 
@@ -33,8 +33,8 @@ export default function AgentKeys() {
   return (
     <>
       <Card className="adm-section" flush title="Chaves de API dos agentes"
-        subtitle="Acesso dos agentes de IA (Paperclip) à API deste painel. A chave lê o que os papéis permitem. Escrita só se marcada, e apenas para cadastrar produtos ocultos: publicar continua com a equipe."
-        actions={<Btn variant="primary" onClick={() => setDraft({ name: '', roles: [], can_write_catalog: false })}>Nova chave</Btn>}>
+        subtitle="Acesso dos agentes de IA (Paperclip) à API deste painel. A chave lê o que os papéis permitem. Se puder propor alterações, cada escrita vira um pedido que só é aplicado depois da sua aprovação em Aprovações dos agentes."
+        actions={<Btn variant="primary" onClick={() => setDraft({ name: '', roles: [], can_request_changes: false })}>Nova chave</Btn>}>
         {created && (
           <div className="adm-callout adm-team-created" role="status">
             <p><strong>Chave de {created.name} criada.</strong> Copie agora: ela não aparece de novo. Grave como segredo no Paperclip
@@ -55,7 +55,7 @@ export default function AgentKeys() {
                   <tr key={k.id}>
                     <td><div className="adm-cell-title">{k.name}</div><div className="adm-cell-sub"><code>{k.key_hint}</code></div></td>
                     <td><div className="adm-row adm-team-roles">{k.roles.map((r) => <Badge key={r}>{roleLabel(r)}</Badge>)}</div></td>
-                    <td>{k.can_write_catalog ? <Badge tone="warn">Produtos ocultos</Badge> : <span className="adm-muted">Só leitura</span>}</td>
+                    <td>{k.can_request_changes ? <Badge tone="warn">Com aprovação</Badge> : <span className="adm-muted">Só leitura</span>}</td>
                     <td>{when(k.last_used_at)}</td>
                     <td>{k.is_active ? <Badge tone="ok">Ativa</Badge> : <Badge>Revogada</Badge>}</td>
                     <td>{k.is_active && <Btn size="sm" variant="ghost" busy={busy} onClick={() => revoke(k)}>Revogar</Btn>}</td>
@@ -88,8 +88,8 @@ export default function AgentKeys() {
               ))}
             </fieldset>
             <label className="adm-check adm-field--wide">
-              <input type="checkbox" checked={draft.can_write_catalog} onChange={(e) => setDraft({ ...draft, can_write_catalog: e.target.checked })} />
-              Pode cadastrar produtos ocultos (criar e editar produto, SKU e fotos enquanto o produto estiver oculto; exige papel Curadoria, Operação ou Gestor)
+              <input type="checkbox" checked={draft.can_request_changes} onChange={(e) => setDraft({ ...draft, can_request_changes: e.target.checked })} />
+              Pode propor alterações (cadastrar, editar etc. dentro dos papéis). Nada é aplicado sem a sua aprovação.
             </label>
           </div>
         )}
