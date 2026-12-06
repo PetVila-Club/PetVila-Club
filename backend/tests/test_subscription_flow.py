@@ -280,6 +280,42 @@ def test_cancel_before_and_after_cutoff(auth, api, tutor):
     assert any(c[0] == "update_subscription" and c[1].get("endDate") for c in get_client().calls)
 
 
+def test_cancel_when_provider_no_longer_has_subscription(auth, api, tutor, monkeypatch):
+    """Asaas respondeu 404 (assinatura removida no provedor ou criada em modo simulado): cancela só aqui e registra."""
+    from apps.core.models import AuditLog
+    from apps.payments.asaas import AsaasError
+
+    client = auth(tutor)
+    pacoca, thor = tutor.dogs.order_by("name")
+    subs = contract(client, tutor, [pacoca, thor]).json()["subscriptions"]
+    for sub in subs:
+        pay_first_cycle(api, sub)
+    missing, failing = (Subscription.objects.get(pk=s["id"]) for s in subs)
+    Subscription.objects.filter(pk__in=[missing.pk, failing.pk]).update(next_billing_date=date.today() + timedelta(days=20))
+
+    def not_found(_id):
+        raise AsaasError("HTTP 404", status=404)
+
+    monkeypatch.setattr(get_client(), "cancel_subscription", not_found)
+    response = client.post(f"/api/v1/me/subscriptions/{missing.pk}/cancel/", {}, format="json")
+    assert response.status_code == 200, response.content
+    missing.refresh_from_db()
+    assert missing.status == "canceled"
+    assert missing.cancel_effective_date == date.today()
+    assert missing.events.filter(kind="canceled", detail__provider_missing=True).exists()
+    log = AuditLog.objects.filter(action="subscription_canceled", object_id=str(missing.pk)).latest("pk")
+    assert "404" in log.changes["provider"]
+
+    def server_error(_id):
+        raise AsaasError("HTTP 500", status=500)
+
+    monkeypatch.setattr(get_client(), "cancel_subscription", server_error)
+    response = client.post(f"/api/v1/me/subscriptions/{failing.pk}/cancel/", {}, format="json")
+    assert response.status_code == 502
+    failing.refresh_from_db()
+    assert failing.status == "active"
+
+
 def test_food_subscription_is_independent_from_kit(auth, api, tutor):
     client = auth(tutor)
     thor = tutor.dogs.get(name="Thor")
