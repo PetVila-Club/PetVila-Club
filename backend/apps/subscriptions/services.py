@@ -486,6 +486,11 @@ def _schedule_end_of_commitment(sub: Subscription, *, actor, reason: str) -> dic
     return result
 
 
+def _provider_missing(exc: AsaasError) -> bool:
+    """404 do Asaas: o id não existe (ou não pertence a esta conta), então não há cobrança futura a interromper lá."""
+    return exc.status == 404
+
+
 def cancel_subscription(sub: Subscription, *, actor, reason: str = "", override: bool = False) -> dict:
     """H07: antes do corte, nenhuma cobrança futura; depois do corte, o ciclo já processado é entregue.
 
@@ -509,6 +514,7 @@ def cancel_subscription(sub: Subscription, *, actor, reason: str = "", override:
     client = get_client()
     before_cutoff = sub.next_billing_date is None or today < cutoff_for(sub.next_billing_date) or sub.status == Subscription.Status.PENDING
 
+    provider_missing = False
     with transaction.atomic():
         sub = Subscription.objects.select_for_update().get(pk=sub.pk)
         sub.cancel_requested_at = timezone.now()
@@ -517,7 +523,9 @@ def cancel_subscription(sub: Subscription, *, actor, reason: str = "", override:
                 try:
                     client.cancel_subscription(sub.asaas_subscription_id)
                 except AsaasError as exc:
-                    raise DomainError(f"O provedor não confirmou o cancelamento: {exc}. Tente novamente.", status_code=502) from exc
+                    if not _provider_missing(exc):
+                        raise DomainError(f"O provedor não confirmou o cancelamento: {exc}. Tente novamente.", status_code=502) from exc
+                    provider_missing = True
             sub.status = Subscription.Status.CANCELED
             sub.cancel_effective_date = today
             sub.cycles.filter(status=Cycle.Status.AWAITING_PAYMENT).update(status=Cycle.Status.CANCELED)
@@ -528,15 +536,24 @@ def cancel_subscription(sub: Subscription, *, actor, reason: str = "", override:
                 try:
                     client.update_subscription(sub.asaas_subscription_id, endDate=effective.isoformat())
                 except AsaasError as exc:
-                    raise DomainError(f"O provedor não confirmou o cancelamento: {exc}. Tente novamente.", status_code=502) from exc
+                    if not _provider_missing(exc):
+                        raise DomainError(f"O provedor não confirmou o cancelamento: {exc}. Tente novamente.", status_code=502) from exc
+                    provider_missing = True
             sub.cancel_effective_date = effective
             message = (
                 f"Cancelamento registrado. O ciclo de {effective:%d/%m/%Y} já passou da data de corte e será cobrado e "
                 "entregue normalmente; depois dele, nenhuma nova cobrança."
             )
         sub.save()
-        log_event(sub, "canceled", actor=actor, reason=reason, effective=str(sub.cancel_effective_date))
-    audit(actor, "subscription_canceled", sub, reason=reason, changes={"effective_date": str(sub.cancel_effective_date)})
+        extra = {"provider_missing": True, "asaas_subscription_id": sub.asaas_subscription_id} if provider_missing else {}
+        log_event(sub, "canceled", actor=actor, reason=reason, effective=str(sub.cancel_effective_date), **extra)
+    changes = {"effective_date": str(sub.cancel_effective_date)}
+    if provider_missing:
+        # O Asaas respondeu 404: a assinatura não existe mais lá (removida no provedor ou criada em modo simulado).
+        # Sem nada para cancelar no provedor, o cancelamento vale só aqui e fica registrado na auditoria.
+        changes["provider"] = f"assinatura {sub.asaas_subscription_id} não encontrada no Asaas (HTTP 404); cancelada só na PetVila"
+        logger.warning("Assinatura %s sem correspondente no Asaas (404); cancelada localmente", sub.number)
+    audit(actor, "subscription_canceled", sub, reason=reason, changes=changes)
     from apps.notifications import services as emails
 
     emails.subscription_canceled(sub, message)
