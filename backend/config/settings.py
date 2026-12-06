@@ -77,6 +77,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Escrita com chave de agente vira pedido de alteração (aprovação no /admin), antes de chegar à view.
+    "apps.backoffice.agent_auth.AgentChangeRequestMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -132,6 +134,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "apps.core.jwt.ScopedJWTAuthentication",
+        "apps.backoffice.agent_auth.AgentApiKeyAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_PAGINATION_CLASS": None,

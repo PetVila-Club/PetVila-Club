@@ -297,3 +297,15 @@ export interface EmailList {
   summary: { sent_30d: number; failed_30d: number; pending: number };
 }
 export interface EmailPreview { subject: string; html: string }
+
+export interface AgentApiKey {
+  id: number; name: string; key_hint: string; roles: string[]; can_request_changes: boolean; is_active: boolean;
+  created_at: string; last_used_at: string | null; revoked_at: string | null; created_by: string | null;
+}
+
+export interface AgentChangeRequest {
+  id: number; agent: string; method: string; path: string; query_string: string; content_type: string;
+  payload: unknown; files: { field: string; name: string; url: string }[]; reason: string;
+  status: 'pending' | 'applied' | 'failed' | 'rejected'; status_label: string; created_at: string;
+  decided_at: string | null; decided_by: string | null; decision_note: string; result_status: number | null; result: unknown;
+}

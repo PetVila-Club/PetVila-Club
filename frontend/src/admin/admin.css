@@ -373,3 +373,6 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-mail-frame--tall { height: 640px; }
 .adm-mail-meta { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; font-size: 0.88rem; align-items: center; }
 @media (max-width: 900px) { .adm-mail-editor { grid-template-columns: 1fr; } .adm-mail-preview { position: static; } }
+
+/* Aprovações dos agentes */
+.adm-code { margin: 0 0 0.75rem; padding: 0.75rem; max-height: 18rem; overflow: auto; font-size: 0.78rem; background: var(--a-bg); border-radius: 8px; white-space: pre-wrap; word-break: break-word; }

@@ -202,3 +202,83 @@ class ProjectionScenario(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+
+
+class AgentApiKey(TimeStampedModel):
+    """Chave de API de um agente de IA (Paperclip) para a API do painel (/api/v1/admin/).
+
+    Cada chave tem a própria conta de serviço, sem senha, com os papéis da equipe escolhidos pelo administrador
+    principal: o que ela lê segue as mesmas regras de papel do painel. Nenhuma escrita é aplicada direto: com
+    `can_request_changes`, cada escrita vira um pedido de alteração que só é aplicado depois da aprovação do
+    administrador principal. Guardamos só o hash da chave: o valor aparece uma única vez, na criação.
+    """
+
+    PREFIX = "pvk"
+
+    name = models.CharField("nome", max_length=80)
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="agent_api_key",
+                                verbose_name="conta de serviço")
+    key_id = models.CharField("identificador", max_length=16, unique=True)
+    key_hash = models.CharField("hash da chave", max_length=64)
+    can_request_changes = models.BooleanField("pode propor alterações", default=False)
+    is_active = models.BooleanField("ativa", default=True)
+    last_used_at = models.DateTimeField("último uso", null=True, blank=True)
+    revoked_at = models.DateTimeField("revogada em", null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+
+    class Meta:
+        verbose_name = "chave de API de agente"
+        verbose_name_plural = "chaves de API de agentes"
+        ordering = ["-is_active", "name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.PREFIX}_{self.key_id}…)"
+
+
+class AgentChangeRequest(TimeStampedModel):
+    """Escrita pedida por uma chave de agente, guardada até o administrador principal aprovar ou recusar.
+
+    Ao aprovar, a mesma chamada é executada na API do painel em nome da conta de serviço do agente (com os papéis
+    dela) e o resultado fica registrado aqui.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Aguardando aprovação"
+        APPLIED = "applied", "Aprovada e aplicada"
+        FAILED = "failed", "Aprovada, mas falhou"
+        REJECTED = "rejected", "Recusada"
+
+    key = models.ForeignKey(AgentApiKey, on_delete=models.PROTECT, related_name="change_requests",
+                            verbose_name="chave")
+    method = models.CharField("método", max_length=8)
+    path = models.CharField("caminho", max_length=300)
+    query_string = models.CharField("parâmetros", max_length=500, blank=True)
+    content_type = models.CharField("formato", max_length=20, default="json")
+    payload = models.JSONField("dados", default=dict, blank=True)
+    reason = models.CharField("motivo informado pelo agente", max_length=500, blank=True)
+    status = models.CharField("situação", max_length=10, choices=Status.choices, default=Status.PENDING)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+    decided_at = models.DateTimeField("decidida em", null=True, blank=True)
+    decision_note = models.CharField("observação da decisão", max_length=500, blank=True)
+    result_status = models.PositiveSmallIntegerField("código do resultado", null=True, blank=True)
+    result = models.JSONField("resultado", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "pedido de alteração de agente"
+        verbose_name_plural = "pedidos de alteração de agentes"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"#{self.pk} {self.method} {self.path}"
+
+
+class AgentChangeFile(models.Model):
+    """Arquivo (ex.: foto de produto) enviado junto de um pedido de alteração."""
+
+    change_request = models.ForeignKey(AgentChangeRequest, on_delete=models.CASCADE, related_name="files")
+    field = models.CharField("campo", max_length=60)
+    file = models.FileField("arquivo", upload_to="agent-requests/")
+    original_name = models.CharField("nome original", max_length=200, blank=True)
