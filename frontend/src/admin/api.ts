@@ -44,7 +44,7 @@ export interface AdminMe {
   email: string;
   roles: string[];
   is_superuser: boolean;
-  can: { finance: boolean; catalog_edit: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean; customers_view?: boolean; support_view?: boolean; reviews_view?: boolean; stock_view?: boolean; incidents_view?: boolean };
+  can: { finance: boolean; catalog_edit: boolean; products_purge?: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean; customers_view?: boolean; support_view?: boolean; reviews_view?: boolean; stock_view?: boolean; incidents_view?: boolean };
 }
 
 export interface Option { value: string; label: string }
@@ -238,6 +238,14 @@ export interface ProjectionInputs {
 export interface Scenario { id: number; name: string; inputs: ProjectionInputs; notes: string; created_by_name: string | null; updated_at: string }
 
 export type RemoveResult = { result: 'deleted' | 'archived'; message: string };
+export type PurgePreview = {
+  products: { id: number; name: string; skus: string[] }[];
+  groups: { key: string; label: string; count: number; examples: string[] }[];
+  blockers: string[];
+  confirm_word: string;
+  asaas_env: string;
+};
+export type PurgeResult = { result: 'purged'; message: string; snapshot_id: number; removed: Record<string, number> };
 
 export interface TeamMember {
   id: number; full_name: string; email: string; is_active: boolean; is_principal: boolean;
