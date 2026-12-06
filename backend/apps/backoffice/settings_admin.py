@@ -255,11 +255,8 @@ def taxonomy(request):
 
 
 def _delete_taxonomy(obj, actor, kind: str) -> str:
-    """Exclui categoria/atributo sem uso. Com uso vigente, explica o que mudar antes (nada é movido sozinho).
-
-    Categoria de produto presa só a histórico (composições substituídas ou boxes montados antigos) não pode sumir do
-    banco; ela é arquivada: sai das listas do painel e das vagas, e o histórico continua de pé.
-    """
+    """Exclui categoria/atributo. Com uso vigente (produtos, box atual, versão em rascunho, box montado), explica o
+    que mudar antes; nada é movido sozinho. Composições antigas, já substituídas, não seguram a exclusão."""
     from django.db.models.deletion import ProtectedError, RestrictedError
 
     from apps.plans.models import CompositionLine, CompositionVersion, Plan
@@ -285,24 +282,28 @@ def _delete_taxonomy(obj, actor, kind: str) -> str:
     if isinstance(obj, StoreCategory) and obj.children.exists():
         raise DomainError("Este departamento tem subcategorias. Exclua ou mova as subcategorias antes.")
     name = obj.name
-    in_history = isinstance(obj, Category) and CompositionLine.objects.filter(
-        Q(category=obj) | Q(eligible_categories=obj)).exists()
+    if isinstance(obj, Category):
+        from apps.curation.models import KitLine
+
+        kits = (KitLine.objects.filter(category=obj).select_related("kit__cycle__subscription")
+                .values_list("kit_id", flat=True).distinct())
+        if kits:
+            raise DomainError(f"{len(kits)} box(es) já montado(s) usam esta categoria. Exclua de vez os produtos de "
+                              "teste desses boxes (Produtos → Arquivados → Excluir definitivamente) e tente de novo.")
     try:
-        if in_history:
-            raise ProtectedError("composições antigas", set())
         with transaction.atomic():
-            audit(actor, f"{kind}_deleted", obj, changes={"name": name})
+            detached = []
+            if isinstance(obj, Category):
+                # Composições antigas (substituídas ou arquivadas) não seguram a categoria: a vaga antiga fica sem ela.
+                old = CompositionLine.objects.filter(Q(category=obj) | Q(eligible_categories=obj)).distinct()
+                detached = sorted({f"{line.composition.plan.name} v{line.composition.version}"
+                                   for line in old.select_related("composition__plan")})
+                CompositionLine.objects.filter(category=obj).update(category=None)
+            audit(actor, f"{kind}_deleted", obj, changes={"name": name, "old_compositions": detached})
             obj.delete()
-        return f"{name} excluída."
     except (ProtectedError, RestrictedError):
-        if not isinstance(obj, Category):
-            raise DomainError("Está em uso e não pode ser excluído.")
-    obj.is_archived, obj.is_kit_category, obj.show_in_store = True, False, False
-    obj.save(update_fields=["is_archived", "is_kit_category", "show_in_store", "updated_at"])
-    obj.box_plans.clear()
-    audit(actor, f"{kind}_archived", obj, changes={"name": name})
-    return (f"{name} aparece em composições antigas ou boxes já montados, então foi arquivada: saiu das listas do "
-            "painel e das vagas, e o histórico continua intacto.")
+        raise DomainError("Está em uso e não pode ser excluído.")
+    return f"{name} excluída." + (f" Saiu também das composições antigas ({', '.join(detached)})." if detached else "")
 
 
 @api_view(["POST", "PATCH", "DELETE"])

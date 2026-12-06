@@ -95,7 +95,7 @@ def test_delete_kit_category_only_when_unused(auth, staff):
     assert r.status_code in (400, 409) and "box" in r.json()["detail"].lower()
 
 
-def test_legacy_category_in_old_composition_is_archived_not_blocked(auth, staff):
+def test_legacy_category_in_old_composition_is_deleted(auth, staff):
     from datetime import datetime, timezone as tz
 
     from apps.catalog.models import Category
@@ -110,11 +110,9 @@ def test_legacy_category_in_old_composition_is_archived_not_blocked(auth, staff)
     assert care.current_composition().pk != old.pk
     r = op.delete(f"/api/v1/admin/taxonomy/kit-category/{legacy.pk}/")
     assert r.status_code == 200, r.json()
-    assert "arquivada" in r.json()["message"]
-    legacy.refresh_from_db()
-    assert legacy.is_archived and not legacy.is_kit_category
-    lookups = op.get("/api/v1/admin/lookups/").json()
-    assert legacy.pk not in [c["id"] for c in lookups["kit_categories"]]
+    assert "composições antigas" in r.json()["message"]
+    assert not Category.objects.filter(pk=legacy.pk).exists()
+    assert old.lines.get().category is None
     # na versão vigente bloqueia
     CompositionLine.objects.create(composition=care.current_composition(), category=Category.objects.get(slug="loja"),
                                    quantity=1)
