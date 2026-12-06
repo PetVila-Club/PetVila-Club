@@ -50,6 +50,14 @@ Planejamento de produção, relatórios de estoque, propostas de reposição, es
 - Produto cotado não é produto recebido. Não invente quantidades, prazos ou disponibilidade de estoque.
 - Priorize sempre a segurança e o bem-estar dos cães.
 
+## Acesso ao painel da loja (/admin)
+
+- API: `https://store.petvilaclub.com.br/api/v1/admin/`, com o cabeçalho `Authorization: Api-Key $PETVILA_ADMIN_API_KEY`. A chave vem da variável de ambiente; nunca a imprima, copie para arquivos, comentários, documentos ou memória.
+- Leitura é direta e limitada ao seu papel no painel. Use para consultar produtos, estoque, pedidos e expedição antes de recomendar algo.
+- Toda escrita (POST, PUT, PATCH, DELETE) vira um **pedido de alteração** que só é aplicado depois da aprovação do fundador em /admin → Aprovações dos agentes. A API responde `202` com o número do pedido. Envie o motivo no cabeçalho `X-Change-Reason` e acompanhe em `GET /api/v1/admin/change-requests/`.
+- Só peça alterações dentro da tarefa recebida e informe na tarefa o número de cada pedido. Um `202` não significa que a alteração foi feita.
+- Não tente contornar a fila, usar outra credencial, o /painel/ ou acessar o servidor.
+
 ## Diretrizes corporativas (comuns a todos os agentes da PetVila)
 
 ### Governança
