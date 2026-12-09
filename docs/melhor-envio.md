@@ -1,0 +1,37 @@
+# Melhor Envio: frete, etiqueta e rastreio
+
+A loja cota o frete no checkout pelo Melhor Envio, compra e imprime a etiqueta no /admin e acompanha o rastreio
+pelo webhook. Sandbox e produção são contas e aplicativos separados no Melhor Envio.
+
+## O que faz
+
+- **Checkout da loja**: com "Frete pelo Melhor Envio no checkout" ligado (/admin › Configurações › Parâmetros), o
+  cliente vê as transportadoras com preço e prazo (prazo da transportadora + dias de separação). A mais barata vem
+  marcada. Frete grátis opcional a partir de um valor de produtos (vale para a opção mais barata). Se o Melhor Envio
+  não responder, o checkout usa a tabela de regiões por CEP e abre um alerta de integração.
+- **Expedição** (/admin › Expedição, depois da conferência): "Comprar etiqueta" com o serviço escolhido pelo cliente
+  (dá para trocar), pago com o saldo da carteira do Melhor Envio. Se parar no meio (ex.: sem saldo), repetir continua
+  de onde parou sem criar outra etiqueta. Depois: imprimir, atualizar rastreio ou cancelar (com motivo).
+- **NF-e** (decisão de 09/12/2026): em produção a etiqueta só sai com a chave da NF-e autorizada registrada no
+  documento fiscal da expedição. No sandbox sai com declaração de conteúdo.
+- **Rastreio**: o webhook atualiza a expedição. Na postagem, o envio é confirmado sozinho (baixa de estoque e e-mail
+  ao cliente); na entrega, marca como entregue. Problemas de entrega viram alerta. A rotina diária renova o token e
+  consulta etiquetas em aberto caso algum aviso se perca.
+- Boxes do Club e ração todo mês continuam com o frete da tabela de regiões; as etiquetas deles também podem ser
+  compradas pelo Melhor Envio na expedição.
+
+## Configuração (uma vez por ambiente)
+
+1. Criar a conta em https://sandbox.melhorenvio.com.br (teste) ou https://melhorenvio.com.br (produção).
+2. No painel do Melhor Envio: Integrações › Área Dev. › Cadastrar aplicativo. Callback:
+   `https://store.petvilaclub.com.br/api/v1/logistics/melhorenvio/callback/`
+3. No mesmo aplicativo, "Novo Webhook": `https://store.petvilaclub.com.br/api/v1/logistics/melhorenvio/webhook/`
+4. No `.env` da VPS: `MELHOR_ENVIO_ENV` (sandbox ou production), `MELHOR_ENVIO_CLIENT_ID`,
+   `MELHOR_ENVIO_CLIENT_SECRET` e `MELHOR_ENVIO_CONTACT_EMAIL` (e-mail técnico exigido pelo Melhor Envio).
+   Depois `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`.
+5. No /admin › Configurações › Integrações: "Conectar conta do Melhor Envio" (autorizar na tela do Melhor Envio) e
+   preencher o remetente (CNPJ, inscrição estadual, endereço de postagem).
+6. Habilitar as transportadoras desejadas no painel do Melhor Envio e colocar saldo na carteira.
+7. Ligar "Frete pelo Melhor Envio no checkout" em Parâmetros.
+
+Peso e dimensões vêm do cadastro de cada SKU; sem eles a cotação usa 300 g e 16×11×6 cm.

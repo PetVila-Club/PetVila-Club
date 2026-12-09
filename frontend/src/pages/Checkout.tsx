@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError, newIdempotencyKey } from '../api/client';
 import type { Address, FoodQuote, Order, Quote, Subscription } from '../api/types';
-import { AddressPicker, BillingPicker, CpfGate } from '../components/CheckoutParts';
+import { AddressPicker, BillingPicker, CpfGate, ShippingOptions } from '../components/CheckoutParts';
 import { ClubCartOffer } from '../components/Club';
 import { Alert, Empty, Spinner } from '../components/common';
 import { pct } from '../components/Recurring';
@@ -32,6 +32,7 @@ export default function Checkout() {
   const [busy, setBusy] = useState(false);
   const [couponInput, setCouponInput] = useState('');
   const [coupon, setCoupon] = useState('');
+  const [service, setService] = useState<number | null>(null);
 
   const items = cart.oneTime.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
   const foodItems = cart.recurring.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
@@ -42,11 +43,11 @@ export default function Checkout() {
 
   useEffect(() => {
     if (!address || !items.length) { setQuote(null); return; }
-    api<Quote>('/checkout/quote/', { body: { items, cep: address.cep, coupon_code: coupon || undefined } })
+    api<Quote>('/checkout/quote/', { body: { items, cep: address.cep, coupon_code: coupon || undefined, shipping_service_id: service ?? undefined } })
       .then((q) => { setQuote(q); setError(''); })
       .catch((err) => setError(errorMessage(err)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, cart.items, coupon]);
+  }, [address, cart.items, coupon, service]);
 
   useEffect(() => {
     if (!address || !foodItems.length) { setFood(null); return; }
@@ -111,7 +112,7 @@ export default function Checkout() {
         try {
           const order = await api<Order>('/checkout/store/', {
             body: { items, address_id: addressId, billing_type: billing, expected_total_cents: quote.total_cents, accept_terms: accept,
-              use_credit: useCredit && creditCents > 0, coupon_code: quote.coupon?.valid ? quote.coupon.code : '' },
+              use_credit: useCredit && creditCents > 0, coupon_code: quote.coupon?.valid ? quote.coupon.code : '', shipping_service_id: quote.shipping_service_id ?? undefined },
             headers: { 'Idempotency-Key': key.current },
           });
           cart.clearKind(false);
@@ -124,7 +125,7 @@ export default function Checkout() {
       }
       const order = await api<Order>('/checkout/store/', {
         body: { items, address_id: addressId, billing_type: billing, expected_total_cents: quote.total_cents, accept_terms: accept,
-          use_credit: useCredit && creditCents > 0, coupon_code: quote.coupon?.valid ? quote.coupon.code : '' },
+          use_credit: useCredit && creditCents > 0, coupon_code: quote.coupon?.valid ? quote.coupon.code : '', shipping_service_id: quote.shipping_service_id ?? undefined },
         headers: { 'Idempotency-Key': key.current },
       });
       cart.clear();
@@ -195,6 +196,10 @@ export default function Checkout() {
                 <div className="summary__row"><span>Produtos</span><span>{money(quote.subtotal_cents)}</span></div>
                 {(quote.member_discount_cents ?? quote.discount_cents) > 0 && <div className="summary__row"><span>Preço de membro</span><span>− {money(quote.member_discount_cents ?? quote.discount_cents)}</span></div>}
                 {quote.coupon?.valid && (quote.coupon_discount_cents ?? 0) > 0 && <div className="summary__row"><span>Cupom {quote.coupon.code}</span><span>− {money(quote.coupon_discount_cents ?? 0)}</span></div>}
+                {(quote.shipping_options?.length ?? 0) > 0 && (
+                  <ShippingOptions options={quote.shipping_options!} value={quote.shipping_service_id ?? null}
+                    onChange={setService} />
+                )}
                 <div className="summary__row"><span>Frete{quote.zone ? ` (${quote.zone})` : ''}</span><span>{quote.coupon?.valid && quote.coupon.shipping_discount_cents > 0 ? 'Grátis (cupom)' : money(quote.shipping_cents)}</span></div>
                 <form className="coupon-row" onSubmit={(e) => { e.preventDefault(); setCoupon(couponInput.trim().toUpperCase()); }}>
                   <input aria-label="Cupom de desconto" placeholder="Cupom de desconto" value={couponInput}

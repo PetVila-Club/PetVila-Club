@@ -3,6 +3,7 @@ import type { Order } from '../../api/types';
 import { BILLING_LABEL, dateTime } from '../../lib/format';
 import { adminApi, useAdminApi } from '../api';
 import { Badge, Btn, Drawer, ErrorBox, Field, fmt, Loading, statusTone, useAction } from '../ui';
+import { MelhorEnvioLabel, type LabelInfo } from './MelhorEnvio';
 import { FiscalEditor, IncidentsPanel, ReturnForm, type IncidentRow } from './ShipmentExtras';
 
 type Customer = { name: string; email: string; phone: string };
@@ -13,7 +14,7 @@ type ShipmentDetail = {
   created_at: string; shipped_at: string | null; delivered_at: string | null;
   lines: { id: number; sku_code: string; product_name: string; quantity: number; dog: string | null; lot: string | null }[];
   divergences: { sku: string; expected: number; counted: number; kind: string }[];
-  allowed_actions: string[]; blocked_reason: string; fiscal_ready: boolean; fiscal_reason: string;
+  allowed_actions: string[]; label: LabelInfo; blocked_reason: string; fiscal_ready: boolean; fiscal_reason: string;
   fiscal_documents: { id: number; type: string; number: string; status_label: string; rejection_reason: string }[];
   history: { action: string; label: string; at: string; actor: string; reason: string }[];
   incidents: IncidentRow[]; can_incident: boolean; can_resend: boolean; can_return: boolean; can_fiscal: boolean;
@@ -72,7 +73,8 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
       {s.fiscal_documents.map((d) => <FiscalEditor key={d.id} doc={d} canEdit={s.can_fiscal} onChange={onChange} />)}
       {!s.fiscal_ready && !s.can_fiscal && <p className="adm-muted">O financeiro registra a autorização da nota antes da expedição.</p>}
     </section>
-    {can('label') && <section className="adm-grid"><h4>Etiqueta e rastreio</h4><div className="adm-form">
+    <MelhorEnvioLabel shipmentId={s.id} label={s.label} actions={s.allowed_actions} onChange={onChange} />
+    {can('label') && !s.label.pending_purchase && <section className="adm-grid"><h4>{can('buy_label') ? 'Ou registre uma etiqueta feita fora do Melhor Envio' : 'Etiqueta e rastreio'}</h4><div className="adm-form">
       <Field label="Transportadora"><input value={carrier} maxLength={80} onChange={(e) => setCarrier(e.target.value)} /></Field>
       <Field label="Código de rastreio ou registro de entrega"><input value={tracking} maxLength={80} onChange={(e) => setTracking(e.target.value)} /></Field>
       <Field label="Link de rastreio (opcional)" wide><input type="url" placeholder="https://" value={trackingUrl} onChange={(e) => setTrackingUrl(e.target.value)} /></Field>
