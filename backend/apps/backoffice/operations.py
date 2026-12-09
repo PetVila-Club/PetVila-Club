@@ -35,6 +35,11 @@ def shipment_data(shipment, user):
     operational = has_role(user, Roles.GESTOR, Roles.OPERACAO)
     fulfillable = not (s.order_id and s.order.status in ("pending_payment", "canceled", "refunded"))
     fulfillable = fulfillable and not (s.cycle_id and s.cycle.status in ("awaiting_payment", "payment_failed", "canceled"))
+    from apps.logistics.melhorenvio import is_connected
+
+    from .shipping_admin import label_data
+
+    me_connected = is_connected()
     actions = []
     if operational and fulfillable:
         if s.status == "pending":
@@ -44,8 +49,14 @@ def shipment_data(shipment, user):
         if s.status == "checked":
             if not s.tracking_code:
                 actions.append("label")
+                if me_connected:
+                    actions.append("buy_label")
             elif fiscal_ready:
                 actions.append("ship")
+        if s.label_provider == "melhorenvio" and s.label_external_id and s.status in ("pending", "picking", "divergent", "checked"):
+            actions.append("cancel_label")
+    if s.label_provider == "melhorenvio" and s.label_external_id and has_role(user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO):
+        actions.append("sync_label")
     if s.status in ("shipped", "exception") and has_role(user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO):
         actions.append("deliver")
     return {
@@ -60,7 +71,7 @@ def shipment_data(shipment, user):
         "lines": [{"id": l.pk, "sku_code": l.sku_code, "product_name": l.product_name,
                    "quantity": l.quantity, "dog": l.dog.name if l.dog_id else None,
                    "lot": str(l.lot) if l.lot_id else None} for l in s.lines.select_related("dog", "lot")],
-        "divergences": s.divergences, "allowed_actions": actions,
+        "divergences": s.divergences, "allowed_actions": actions, "label": label_data(s),
         "blocked_reason": "Pedido ou ciclo sem liberação para expedição." if not fulfillable else "",
         "fiscal_ready": fiscal_ready, "fiscal_reason": fiscal_reason,
         "fiscal_documents": [{"id": d.pk, "type": d.document_type, "number": d.number,

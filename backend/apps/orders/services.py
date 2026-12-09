@@ -27,7 +27,7 @@ CHARGE_FAILED_REASON = "Falha ao gerar cobrança"
 
 def checkout_store(user, *, items: list[dict], address_id: int, billing_type: str, expected_total_cents: int,
                    accept_terms: bool, idempotency_key: str, ip: str = "", subscription_key: str = "",
-                   use_credit: bool = False, coupon_code: str = "") -> Order:
+                   use_credit: bool = False, coupon_code: str = "", shipping_service_id=None) -> Order:
     if not idempotency_key or len(idempotency_key) > 120:
         raise DomainError("Chave de idempotência ausente ou inválida.")
     existing = Order.objects.filter(user=user, idempotency_key=idempotency_key).first()
@@ -43,7 +43,8 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
     if address is None:
         raise DomainError("Endereço não encontrado.")
 
-    quote = build_quote(user, items, address.cep_digits, subscription_key=subscription_key, coupon_code=coupon_code)
+    quote = build_quote(user, items, address.cep_digits, subscription_key=subscription_key, coupon_code=coupon_code,
+                        shipping_service_id=shipping_service_id)
     if quote.coupon and quote.coupon.error:
         raise ConflictError(quote.coupon.error, code="coupon_invalid", data={"quote": quote.as_dict()})
     if quote.problems:
@@ -68,6 +69,9 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
                 shipping_address=address.snapshot(),
                 shipping_zone=quote.zone.name if quote.zone else "",
                 eta_days=quote.eta_days,
+                shipping_provider=quote.shipping_provider,
+                shipping_service_id=quote.shipping_service_id,
+                shipping_service=quote.shipping_service[:120],
                 billing_type=billing_type,
                 accepted_terms={"version": STORE_TERMS_VERSION, "accepted_at": timezone.now().isoformat(), "ip": ip,
                                 "member_via_subscription": subscription_key or None},

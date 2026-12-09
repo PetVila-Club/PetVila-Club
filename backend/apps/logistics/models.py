@@ -43,6 +43,14 @@ class Shipment(TimeStampedModel):
     shipped_at = models.DateTimeField("expedido em", null=True, blank=True)
     delivered_at = models.DateTimeField("entregue em", null=True, blank=True)
     delivery_source = models.CharField("entrega informada por", max_length=20, blank=True)
+    # Etiqueta comprada pela loja no Melhor Envio (vazio quando registrada à mão).
+    label_provider = models.CharField("etiqueta por", max_length=20, blank=True)
+    label_external_id = models.CharField("id da etiqueta no provedor", max_length=80, blank=True, db_index=True)
+    label_external_status = models.CharField("situação da etiqueta no provedor", max_length=40, blank=True)
+    label_service_id = models.PositiveIntegerField("serviço de frete (id)", null=True, blank=True)
+    label_cost_cents = models.PositiveIntegerField("custo da etiqueta (centavos)", null=True, blank=True)
+    label_print_url = models.URLField("link de impressão", max_length=500, blank=True)
+    label_commercial = models.BooleanField("envio com NF-e", null=True, blank=True)
 
     class Meta:
         verbose_name = "expedição"
@@ -119,3 +127,58 @@ class Incident(TimeStampedModel):
 
     def __str__(self):
         return f"{self.get_kind_display()} · {self.shipment.number}"
+
+
+class MelhorEnvioConfig(models.Model):
+    """Conexão com o Melhor Envio (uma linha só): tokens do OAuth e dados do remetente da etiqueta.
+
+    Os tokens nunca saem do servidor: o /admin mostra só se a conta está conectada e até quando.
+    """
+
+    environment = models.CharField("ambiente", max_length=20, default="sandbox")
+    access_token = models.TextField(blank=True)
+    refresh_token = models.TextField(blank=True)
+    expires_at = models.DateTimeField("token vale até", null=True, blank=True)
+    account_name = models.CharField("conta conectada", max_length=160, blank=True)
+    account_email = models.CharField("e-mail da conta", max_length=160, blank=True)
+    connected_at = models.DateTimeField("conectado em", null=True, blank=True)
+    connected_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name="+", verbose_name="conectado por")
+    sender = models.JSONField("remetente", default=dict, blank=True,
+                              help_text="Nome, CNPJ, inscrição estadual, telefone, e-mail e endereço de postagem.")
+    last_error = models.CharField("último erro", max_length=255, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "conexão Melhor Envio"
+        verbose_name_plural = "conexão Melhor Envio"
+
+    def __str__(self):
+        return f"Melhor Envio ({self.environment})"
+
+    @classmethod
+    def load(cls) -> "MelhorEnvioConfig":
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class TrackingEvent(models.Model):
+    """Avisos do webhook do Melhor Envio (ciclo de vida da etiqueta), guardados para auditoria e reprocesso."""
+
+    shipment = models.ForeignKey(Shipment, null=True, blank=True, on_delete=models.SET_NULL, related_name="tracking_events")
+    provider = models.CharField(max_length=20, default="melhorenvio")
+    event = models.CharField("evento", max_length=40)
+    external_id = models.CharField("etiqueta", max_length=80, blank=True)
+    status = models.CharField("situação no provedor", max_length=40, blank=True)
+    tracking = models.CharField("rastreio", max_length=80, blank=True)
+    payload = models.JSONField(default=dict)
+    error = models.CharField(max_length=255, blank=True)
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "evento de rastreio"
+        verbose_name_plural = "eventos de rastreio"
+        ordering = ["-received_at"]
+
+    def __str__(self):
+        return f"{self.event} · {self.external_id}"

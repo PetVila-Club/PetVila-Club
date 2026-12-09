@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { dateTime } from '../../lib/format';
 import { adminApi, useAdminApi } from '../api';
+import { MelhorEnvioCard } from './MelhorEnvio';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Loading, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
 
 type Value = number | boolean | string | string[];
@@ -24,6 +25,11 @@ const LABELS: Record<string, string> = {
   payment_fee_rate: 'Taxa média do meio de pagamento',
   low_stock_threshold: 'Estoque baixo abaixo de (unidades)',
   originals_enabled: 'PetVila Originals ligados',
+  melhorenvio_quote_enabled: 'Frete pelo Melhor Envio no checkout',
+  melhorenvio_handling_days: 'Dias de separação somados ao prazo do frete',
+  melhorenvio_free_shipping_above_cents: 'Frete grátis (opção mais barata) a partir de',
+  melhorenvio_allow_content_declaration: 'Etiqueta real sem NF-e (declaração de conteúdo)',
+  melhorenvio_auto_ship_on_post: 'Confirmar envio sozinho quando a transportadora postar',
   food_recurring_discount_rate: 'Desconto da ração todo mês',
   food_recurring_discount_with_member_price: 'Desconto da ração todo mês soma com preço de membro',
 };
@@ -104,7 +110,7 @@ function ZonesTab() {
   const [open, setOpen] = useState<Partial<Zone> | null>(null);
   return (
     <>
-      <p className="adm-muted adm-section">Regiões atendidas pela entrega, por faixa de CEP. CEP fora de toda região ativa não consegue comprar.</p>
+      <p className="adm-muted adm-section">Regiões atendidas pela entrega, por faixa de CEP. Com o Melhor Envio ligado, o checkout da loja usa a cotação das transportadoras e esta tabela vira reserva (se o Melhor Envio não responder) e continua valendo para os boxes e a ração todo mês.</p>
       {data?.can_edit && <Btn variant="primary" onClick={() => setOpen({})}>Nova região</Btn>}
       <Card className="adm-section" flush>
         {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : data.zones.length === 0 ? <EmptyState title="Nenhuma região de frete" /> : (
@@ -143,13 +149,15 @@ function IntegrationsTab() {
         <p className="adm-muted">Remetente: {e.from}{e.reply_to && ` · respostas para ${e.reply_to}`}</p>
         <p className="adm-muted">Modelos, histórico e reenvio ficam em Comunicação › E-mails.</p>
       </Card>
+      <div style={{ gridColumn: '1 / -1' }}><MelhorEnvioCard /></div>
     </div>
   );
 }
 
 export default function Settings() {
   const { me } = useAdmin();
-  const [tab, setTab] = useState<'params' | 'zones' | 'integrations'>('params');
+  const [tab, setTab] = useState<'params' | 'zones' | 'integrations'>(
+    () => new URLSearchParams(window.location.search).get('aba') === 'integracoes' ? 'integrations' : 'params');
   return (
     <div>
       <PageHeader title="Configurações da operação" subtitle="Regras do dia a dia (prazos, alçadas, curadoria), regiões de frete e situação das integrações." />

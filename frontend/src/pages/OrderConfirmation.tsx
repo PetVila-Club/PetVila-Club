@@ -31,7 +31,7 @@ export default function OrderConfirmation() {
         {order.shipments.map((shipment) => <div key={shipment.id}>
           <strong>{shipment.number}</strong> · <StatusBadge status={shipment.status} label={shipment.status_label} />
           {shipment.tracking_code && <p>Rastreio: {shipment.tracking_code}</p>}
-          {shipment.tracking_url && <a href={shipment.tracking_url} target="_blank" rel="noreferrer">Acompanhar na transportadora</a>}
+          {shipment.tracking_url && <a href={shipment.tracking_url} target="_blank" rel="noreferrer">Acompanhar entrega</a>}
         </div>)}
         <button className="btn btn--sm btn--ghost" onClick={reload} disabled={loading}>Atualizar andamento</button>
       </section>
@@ -45,7 +45,7 @@ export default function OrderConfirmation() {
             ))}
           </ul>
           <div className="summary">
-            <div className="summary__row"><span>Frete</span><span>{money(order.shipping_cents)}</span></div>
+            <div className="summary__row"><span>Frete{order.shipping_service ? ` (${order.shipping_service})` : ''}</span><span>{money(order.shipping_cents)}</span></div>
             {order.discount_cents > 0 && <div className="summary__row"><span>Preço de membro</span><span>− {money(order.discount_cents)}</span></div>}
             <div className="summary__row summary__row--total"><span>Total</span><span>{money(order.total_cents)}</span></div>
           </div>

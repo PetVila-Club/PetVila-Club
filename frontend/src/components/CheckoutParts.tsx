@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import type { Address } from '../api/types';
+import type { Address, ShippingOption } from '../api/types';
 import { useAuth } from '../lib/auth';
-import { BILLING_LABEL, cepMask, cpfMask } from '../lib/format';
+import { BILLING_LABEL, cepMask, cpfMask, money } from '../lib/format';
 import { errorMessage, useApi } from '../lib/useApi';
 import { Alert, Field, Spinner } from './common';
 import { AddressForm } from './Forms';
@@ -105,6 +105,27 @@ export function BillingPicker({ value, onChange, recurring = false }: { value: s
           </label>
         ))}
       </div>
+    </fieldset>
+  );
+}
+
+/** Opções de frete do Melhor Envio (transportadora, prazo e valor). A mais barata vem marcada. */
+export function ShippingOptions({ options, value, onChange }: {
+  options: ShippingOption[]; value: number | null; onChange: (id: number) => void;
+}) {
+  return (
+    <fieldset className="stack shipping-options" style={{ ['--stack' as string]: '0.5rem' }}>
+      <legend className="small"><strong>Entrega</strong></legend>
+      {options.map((o) => (
+        <label className="check small" key={o.id}>
+          <input type="radio" name="shipping-service" checked={value === o.id} onChange={() => onChange(o.id)} />
+          <span style={{ flex: 1 }}>
+            {o.label}
+            {o.eta_days != null && <span className="muted"> · até {o.eta_days} dias úteis</span>}
+          </span>
+          <span>{o.free ? <><s className="muted">{money(o.full_price_cents)}</s> Grátis</> : money(o.price_cents)}</span>
+        </label>
+      ))}
     </fieldset>
   );
 }

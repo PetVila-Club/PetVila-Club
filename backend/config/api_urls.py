@@ -5,7 +5,7 @@ from apps.accounts.views import (AddressViewSet, ForgotPasswordView, LoginView, 
                                  ResetPasswordView, ConfirmEmailView, ResendConfirmationView)
 from apps.catalog.views import CategoryViewSet, ProductViewSet, StoreDepartmentViewSet, TagViewSet
 from apps.core.ops import export_view, metrics_view
-from apps.logistics.views import DeliveryViewSet
+from apps.logistics.views import DeliveryViewSet, melhorenvio_callback, melhorenvio_webhook
 from apps.orders.views import OrderViewSet, checkout, quote
 from apps.payments.views import MyPaymentViewSet, asaas_webhook, simulate_payment
 from apps.pets.views import DogViewSet
@@ -45,6 +45,8 @@ urlpatterns = [
     path("me/reviews/", submit_review, name="review"),
     path("payments/asaas/webhook/", asaas_webhook, name="asaas-webhook"),
     path("payments/simulate/", simulate_payment, name="simulate-payment"),
+    path("logistics/melhorenvio/callback/", melhorenvio_callback, name="melhorenvio-callback"),
+    path("logistics/melhorenvio/webhook/", melhorenvio_webhook, name="melhorenvio-webhook"),
     path("ops/metrics/", metrics_view, name="ops-metrics"),
     path("ops/export/", export_view, name="ops-export"),
     path("admin/", include("apps.backoffice.urls")),

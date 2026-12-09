@@ -86,7 +86,14 @@ export interface ClubOffer {
   matches_cart: boolean;
   top_item: string; department_slug: string | null; department_name: string | null;
 }
+export interface ShippingOption {
+  id: number; name: string; company: string; picture: string; label: string; price_cents: number;
+  full_price_cents: number; eta_days: number | null; free: boolean;
+}
 export interface Quote {
+  /** Frete pelo Melhor Envio: opções de transportadora; vazio quando vale a tabela de regiões. */
+  shipping_provider?: 'melhorenvio' | 'zones'; shipping_options?: ShippingOption[];
+  shipping_service_id?: number | null; shipping_service?: string;
   lines: QuoteLine[]; member_pricing: boolean; subtotal_cents: number; discount_cents: number; shipping_cents: number;
   total_cents: number; eta_days: number | null; zone: string | null; problems: string[]; can_checkout: boolean;
   member_merchandise_cents: number; club_savings_cents: number; club_offer: ClubOffer | null;
@@ -108,7 +115,7 @@ export interface OrderLine {
 export interface Order {
   id: number; number: string; status: string; status_label: string; subtotal_cents: number; discount_cents: number;
   shipping_cents: number; total_cents: number; credit_cents: number; member_pricing: boolean; shipping_address: Record<string, string>;
-  eta_days: number | null; billing_type: string; lines: OrderLine[]; payment: Payment | null;
+  eta_days: number | null; billing_type: string; lines: OrderLine[]; payment: Payment | null; shipping_service?: string;
   shipments: { id: number; number: string; status: string; status_label: string; tracking_code: string; tracking_url: string }[];
   created_at: string; paid_at: string | null;
 }

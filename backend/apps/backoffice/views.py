@@ -575,6 +575,18 @@ def shipment_action(request, pk: int, verb: str):
             raise DomainError("Informe transportador e código de rastreio.")
         services.register_label(shipment, carrier=carrier, tracking_code=tracking, actor=request.user,
                                 tracking_url=request.data.get("tracking_url") or "")
+    elif verb == "buy_label":
+        from apps.logistics import labels
+
+        labels.buy_label(shipment, actor=request.user, service_id=request.data.get("service_id"))
+    elif verb == "cancel_label":
+        from apps.logistics import labels
+
+        labels.cancel_label(shipment, actor=request.user, reason=request.data.get("reason") or "")
+    elif verb == "sync_label":
+        from apps.logistics import labels
+
+        labels.sync_label(shipment, actor=request.user)
     elif verb == "ship":
         services.ship(shipment, actor=request.user)
     elif verb == "deliver":
