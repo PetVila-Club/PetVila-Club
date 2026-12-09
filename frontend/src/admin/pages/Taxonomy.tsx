@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { adminApi, useAdminApi } from '../api';
 import type { Option } from '../api';
-import { Badge, Btn, Card, Drawer, ErrorBox, Field, Loading, PageHeader, Tabs, useAction } from '../ui';
+import { Badge, Btn, Card, Drawer, ErrorBox, Field, Loading, PageHeader, Tabs, useAction, useAdmin } from '../ui';
 
-interface KitCat { id: number; name: string; slug: string; description: string; is_kit_category: boolean; shared_between_boxes: boolean; show_in_store: boolean; sort: number; boxes: string[]; products: number }
+interface KitCat { id: number; name: string; slug: string; description: string; is_kit_category: boolean; shared_between_boxes: boolean; show_in_store: boolean; sort: number; is_archived?: boolean; boxes: string[]; products: number }
 interface StoreCat { id: number; name: string; slug: string; parent: number | null; sort: number; is_active: boolean }
 interface TagRow { id: number; name: string; code: string; kind: string; kind_label: string }
-interface Taxonomy { can_edit: boolean; kit_categories: KitCat[]; store_categories: StoreCat[]; tags: TagRow[]; tag_kinds: Option[] }
+interface Taxonomy { message?: string; can_edit: boolean; kit_categories: KitCat[]; store_categories: StoreCat[]; tags: TagRow[]; tag_kinds: Option[] }
 type Kind = 'store-category' | 'kit-category' | 'tag';
 type Editing = { kind: Kind; item: Record<string, unknown> };
 
@@ -21,9 +21,12 @@ function Editor({ editing, data, onClose, onSaved }: { editing: Editing; data: T
     onSaved(res); onClose();
   }, 'Salvo');
   const [armed, setArmed] = useState(false);
+  const { toast } = useAdmin();
   const remove = () => run(async () => {
-    onSaved(await adminApi.del<Taxonomy>(`/taxonomy/${editing.kind}/${id}/`)); onClose();
-  }, 'Excluído');
+    const res = await adminApi.del<Taxonomy>(`/taxonomy/${editing.kind}/${id}/`);
+    toast(res.message || 'Excluído');
+    onSaved(res); onClose();
+  });
   const title = { 'store-category': 'Departamento ou subcategoria da loja', 'kit-category': 'Categoria de produto', tag: 'Atributo' }[editing.kind];
   return (
     <Drawer open title={id ? `${title}: ${String(editing.item.name)}` : `Novo: ${title.toLowerCase()}`} onClose={onClose} footer={<>
@@ -47,6 +50,7 @@ function Editor({ editing, data, onClose, onSaved }: { editing: Editing; data: T
           <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!f.is_kit_category} onChange={(e) => set('is_kit_category', e.target.checked)} /> Usada nas vagas dos boxes</label>
           <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!f.shared_between_boxes} onChange={(e) => set('shared_between_boxes', e.target.checked)} /> Compartilhada entre boxes</label>
           <label className="adm-check adm-field--wide"><input type="checkbox" checked={f.show_in_store !== false} onChange={(e) => set('show_in_store', e.target.checked)} /> Exibir na loja</label>
+          {id ? <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!f.is_archived} onChange={(e) => set('is_archived', e.target.checked)} /> Arquivada (some da lista de categorias do produto)</label> : null}
         </>}
         {editing.kind === 'tag' && <Field label="Tipo"><select value={String(f.kind || 'feature')} onChange={(e) => set('kind', e.target.value)}>
           {data.tag_kinds.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select></Field>}
@@ -82,9 +86,9 @@ export default function TaxonomyPage() {
           </div>}
           {tab === 'kit-category' && <Card className="adm-section" flush><div className="adm-table-wrap"><table className="adm-table">
             <thead><tr><th>Categoria</th><th>Boxes</th><th className="r">Produtos</th><th>Vagas</th><th>Loja</th></tr></thead>
-            <tbody>{data.kit_categories.map((c) => (
+            <tbody>{[...data.kit_categories].sort((a, b) => Number(!!a.is_archived) - Number(!!b.is_archived)).map((c) => (
               <tr key={c.id} className={can ? 'is-click' : ''} onClick={() => open('kit-category', { ...c })}>
-                <td className="adm-cell-title">{c.name}<div className="adm-cell-sub">{c.description}</div></td><td>{c.boxes.join(', ') || '—'}</td>
+                <td className="adm-cell-title">{c.name}{c.is_archived && <> <Badge>arquivada</Badge></>}<div className="adm-cell-sub">{c.description}</div></td><td>{c.boxes.join(', ') || '—'}</td>
                 <td className="r">{c.products}</td><td>{c.is_kit_category ? 'Sim' : '—'}</td><td>{c.show_in_store ? 'Exibe' : 'Oculta'}</td></tr>))}</tbody>
           </table></div></Card>}
           {tab === 'tag' && <div className="adm-grid adm-grid--2 adm-section">

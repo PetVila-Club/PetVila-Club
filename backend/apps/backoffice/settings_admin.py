@@ -209,6 +209,7 @@ class KitCategoryInput(serializers.Serializer):
     shared_between_boxes = serializers.BooleanField(required=False)
     show_in_store = serializers.BooleanField(required=False)
     sort = serializers.IntegerField(min_value=0, required=False)
+    is_archived = serializers.BooleanField(required=False)
 
 
 class StoreCategoryInput(serializers.Serializer):
@@ -237,7 +238,7 @@ def _taxonomy_payload(user) -> dict:
         "can_edit": has_role(user, *CATALOG_EDIT),
         "kit_categories": [{"id": c.pk, "name": c.name, "slug": c.slug, "description": c.description,
                             "is_kit_category": c.is_kit_category, "shared_between_boxes": c.shared_between_boxes,
-                            "show_in_store": c.show_in_store, "sort": c.sort,
+                            "show_in_store": c.show_in_store, "sort": c.sort, "is_archived": c.is_archived,
                             "boxes": [p.name for p in c.box_plans.all()], "products": c.products.count()} for c in cats],
         "store_categories": [{"id": c.pk, "name": c.name, "slug": c.slug, "parent": c.parent_id, "sort": c.sort,
                               "is_active": c.is_active} for c in StoreCategory.objects.order_by("parent_id", "sort", "name")],
@@ -253,11 +254,12 @@ def taxonomy(request):
     return Response(_taxonomy_payload(request.user))
 
 
-def _delete_taxonomy(obj, actor, kind: str) -> None:
-    """Exclui categoria/atributo sem uso. Com uso, explica o que precisa mudar antes (nada é movido sozinho)."""
+def _delete_taxonomy(obj, actor, kind: str) -> str:
+    """Exclui categoria/atributo. Com uso vigente (produtos, box atual, versão em rascunho, box montado), explica o
+    que mudar antes; nada é movido sozinho. Composições antigas, já substituídas, não seguram a exclusão."""
     from django.db.models.deletion import ProtectedError, RestrictedError
 
-    from apps.plans.models import CompositionLine, CompositionVersion
+    from apps.plans.models import CompositionLine, CompositionVersion, Plan
 
     if isinstance(obj, Category):
         names = list(obj.products.order_by("name").values_list("name", flat=True)[:6])
@@ -265,23 +267,43 @@ def _delete_taxonomy(obj, actor, kind: str) -> None:
             total = obj.products.count()
             raise DomainError(f"{total} produto(s) usam esta categoria ({', '.join(names)}{'…' if total > 6 else ''}). "
                               "Troque a categoria deles em Produtos (ou exclua os de teste) e tente de novo.")
-        boxes = [p.name for p in obj.box_plans.all()]
+        # Vigente = composição publicada atual de cada box + versões a caminho (rascunho, revisão, aprovada).
+        current = [c.pk for c in (p.current_composition() for p in Plan.objects.all()) if c]
+        pending = (CompositionVersion.Status.DRAFT, CompositionVersion.Status.IN_REVIEW, CompositionVersion.Status.APPROVED)
         live = (CompositionLine.objects.filter(Q(category=obj) | Q(eligible_categories=obj))
-                .exclude(composition__status=CompositionVersion.Status.ARCHIVED)
-                .select_related("composition__plan").distinct())
-        boxes += [f"{line.composition.plan.name} (vaga {line.label})" for line in live]
+                .filter(Q(composition_id__in=current) | Q(composition__status__in=pending))
+                .select_related("composition__plan", "category").distinct())
+        boxes = [p.name for p in obj.box_plans.all()]
+        boxes += [f"{line.composition.plan.name} (vaga {line.label or obj.name}, versão {line.composition.version}"
+                  f"{'' if line.composition_id in current else ' em rascunho'})" for line in live]
         if boxes:
             raise DomainError("Esta categoria está nos boxes: " + ", ".join(sorted(set(boxes)))
                               + ". Tire-a das vagas do box antes de excluir.")
     if isinstance(obj, StoreCategory) and obj.children.exists():
         raise DomainError("Este departamento tem subcategorias. Exclua ou mova as subcategorias antes.")
+    name = obj.name
+    if isinstance(obj, Category):
+        from apps.curation.models import KitLine
+
+        kits = (KitLine.objects.filter(category=obj).select_related("kit__cycle__subscription")
+                .values_list("kit_id", flat=True).distinct())
+        if kits:
+            raise DomainError(f"{len(kits)} box(es) já montado(s) usam esta categoria. Exclua de vez os produtos de "
+                              "teste desses boxes (Produtos → Arquivados → Excluir definitivamente) e tente de novo.")
     try:
         with transaction.atomic():
-            audit(actor, f"{kind}_deleted", obj, changes={"name": obj.name})
+            detached = []
+            if isinstance(obj, Category):
+                # Composições antigas (substituídas ou arquivadas) não seguram a categoria: a vaga antiga fica sem ela.
+                old = CompositionLine.objects.filter(Q(category=obj) | Q(eligible_categories=obj)).distinct()
+                detached = sorted({f"{line.composition.plan.name} v{line.composition.version}"
+                                   for line in old.select_related("composition__plan")})
+                CompositionLine.objects.filter(category=obj).update(category=None)
+            audit(actor, f"{kind}_deleted", obj, changes={"name": name, "old_compositions": detached})
             obj.delete()
     except (ProtectedError, RestrictedError):
-        raise DomainError("Está em uso em boxes montados ou composições antigas, então não pode ser excluída. "
-                          "Se não usar mais, desmarque \"Usada nas vagas dos boxes\" e \"Exibir na loja\".")
+        raise DomainError("Está em uso e não pode ser excluído.")
+    return f"{name} excluída." + (f" Saiu também das composições antigas ({', '.join(detached)})." if detached else "")
 
 
 @api_view(["POST", "PATCH", "DELETE"])
@@ -295,8 +317,8 @@ def taxonomy_item(request, kind: str, pk: int | None = None):
     if request.method == "DELETE":
         if obj is None:
             raise DomainError("Escolha o item.")
-        _delete_taxonomy(obj, request.user, kind)
-        return Response(_taxonomy_payload(request.user))
+        message = _delete_taxonomy(obj, request.user, kind)
+        return Response({**_taxonomy_payload(request.user), "message": message})
     data = ser(data=request.data, partial=obj is not None)
     data.is_valid(raise_exception=True)
     v = dict(data.validated_data)
@@ -396,7 +418,7 @@ def _composition_payload(comp) -> dict:
                        "counts_toward_total": line.counts_toward_total, "sort": line.sort,
                        "categories": [c.pk for c in line.categories()]} for line in comp.lines.order_by("sort", "pk")],
             "total": comp.total_items, "errors": errors, "warnings": warnings,
-            "kit_categories": [{"id": c.pk, "name": c.name} for c in Category.objects.filter(is_kit_category=True).order_by("sort", "name")]}
+            "kit_categories": [{"id": c.pk, "name": c.name} for c in Category.objects.filter(is_kit_category=True, is_archived=False).order_by("sort", "name")]}
 
 
 class SlotInput(serializers.Serializer):

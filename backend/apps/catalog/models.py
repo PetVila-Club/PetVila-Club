@@ -51,6 +51,10 @@ class Category(TimeStampedModel):
     )
     show_in_store = models.BooleanField("exibir na loja", default=True)
     sort = models.PositiveIntegerField("ordem", default=0)
+    is_archived = models.BooleanField(
+        "arquivada", default=False,
+        help_text="Saiu das listas do painel, mas fica no banco porque composições antigas ou boxes montados apontam "
+                  "para ela.")
 
     class Meta:
         verbose_name = "categoria"

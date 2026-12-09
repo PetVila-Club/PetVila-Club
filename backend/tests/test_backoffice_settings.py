@@ -93,3 +93,31 @@ def test_delete_kit_category_only_when_unused(auth, staff):
     Product.objects.filter(category=boxed).update(category=Category.objects.get(slug="loja"))
     r = op.delete(f"/api/v1/admin/taxonomy/kit-category/{boxed.pk}/")
     assert r.status_code in (400, 409) and "box" in r.json()["detail"].lower()
+
+
+def test_legacy_category_in_old_composition_is_deleted(auth, staff):
+    from datetime import datetime, timezone as tz
+
+    from apps.catalog.models import Category
+    from apps.plans.models import CompositionLine, CompositionVersion, Plan
+
+    op = auth(staff["operacao"])
+    care = Plan.objects.get(code="care")
+    legacy = Category.objects.create(slug="biobone-antiga", name="BioBone mordedor natural")
+    old = CompositionVersion.objects.create(plan=care, version=900, status="published",
+                                            valid_from=datetime(2020, 1, 1, tzinfo=tz.utc))
+    CompositionLine.objects.create(composition=old, category=legacy, quantity=1)
+    assert care.current_composition().pk != old.pk
+    r = op.delete(f"/api/v1/admin/taxonomy/kit-category/{legacy.pk}/")
+    assert r.status_code == 200, r.json()
+    assert "composições antigas" in r.json()["message"]
+    assert not Category.objects.filter(pk=legacy.pk).exists()
+    assert old.lines.get().category is None
+    # na versão vigente bloqueia
+    CompositionLine.objects.create(composition=care.current_composition(), category=Category.objects.get(slug="loja"),
+                                   quantity=1)
+    from apps.catalog.models import Product
+    loja = Category.objects.get(slug="loja")
+    Product.objects.filter(category=loja).update(category=Category.objects.get(slug="mordedor"))
+    r = op.delete(f"/api/v1/admin/taxonomy/kit-category/{loja.pk}/")
+    assert r.status_code in (400, 409) and "Vila Care" in r.json()["detail"]
