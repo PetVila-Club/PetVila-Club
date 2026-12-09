@@ -24,7 +24,8 @@ def _with_fiscal(shipment: Shipment, amount_cents: int) -> Shipment:
 def create_shipment_for_order(order) -> Shipment:
     shipment, created = Shipment.objects.get_or_create(
         order=order, resend_of=None,
-        defaults={"kind": Shipment.Kind.STORE, "user": order.user, "shipping_address": order.shipping_address},
+        defaults={"kind": Shipment.Kind.STORE, "user": order.user, "shipping_address": order.shipping_address,
+                  "service": order.shipping_service, "label_service_id": order.shipping_service_id},
     )
     if created:
         for line in order.lines.select_related("sku__product"):
@@ -195,8 +196,10 @@ def fiscal_ok(shipment: Shipment) -> tuple[bool, str]:
     return False, "Documento fiscal ainda não autorizado."
 
 
-def ship(shipment: Shipment, *, actor) -> Shipment:
-    require_role(actor, Roles.OPERACAO, Roles.GESTOR)
+def ship(shipment: Shipment, *, actor, system: bool = False) -> Shipment:
+    """system=True: confirmação automática pela transportadora (postagem avisada pelo Melhor Envio)."""
+    if not system:
+        require_role(actor, Roles.OPERACAO, Roles.GESTOR)
     with transaction.atomic():
         shipment = Shipment.objects.select_for_update().get(pk=shipment.pk)
         if shipment.status == Shipment.Status.SHIPPED:
@@ -226,8 +229,9 @@ def ship(shipment: Shipment, *, actor) -> Shipment:
     return shipment
 
 
-def mark_delivered(shipment: Shipment, *, actor, source: str = "carrier") -> Shipment:
-    require_role(actor, Roles.OPERACAO, Roles.ATENDIMENTO, Roles.GESTOR)
+def mark_delivered(shipment: Shipment, *, actor, source: str = "carrier", system: bool = False) -> Shipment:
+    if not system:
+        require_role(actor, Roles.OPERACAO, Roles.ATENDIMENTO, Roles.GESTOR)
     with transaction.atomic():
         shipment = Shipment.objects.select_for_update().get(pk=shipment.pk)
         if shipment.status == Shipment.Status.DELIVERED:

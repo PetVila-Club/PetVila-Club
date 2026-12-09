@@ -176,6 +176,24 @@ if PAYMENTS_FAKE_MODE and not DEBUG and not env_bool("ALLOW_FAKE_PAYMENTS", Fals
 
 FRONTEND_URL = env("FRONTEND_URL", "http://localhost:8080")
 
+# ---------- Melhor Envio (frete, etiqueta e rastreio) ----------
+# Conexão por aplicativo OAuth (Integrações > Área Dev. no painel do Melhor Envio). O /admin guarda os tokens
+# e renova sozinho. MELHOR_ENVIO_TOKEN (token gerado no painel) é alternativa para testes rápidos.
+# Sem aplicativo nem token, a loja segue usando as regiões de frete por CEP.
+MELHOR_ENVIO_ENV = env("MELHOR_ENVIO_ENV", "sandbox")  # sandbox | production
+MELHOR_ENVIO_BASE_URL = env(
+    "MELHOR_ENVIO_BASE_URL",
+    "https://melhorenvio.com.br" if MELHOR_ENVIO_ENV == "production" else "https://sandbox.melhorenvio.com.br",
+)
+MELHOR_ENVIO_CLIENT_ID = env("MELHOR_ENVIO_CLIENT_ID")
+MELHOR_ENVIO_CLIENT_SECRET = env("MELHOR_ENVIO_CLIENT_SECRET")
+MELHOR_ENVIO_TOKEN = env("MELHOR_ENVIO_TOKEN")
+# O Melhor Envio exige User-Agent com nome da aplicação e e-mail de contato técnico.
+MELHOR_ENVIO_CONTACT_EMAIL = env("MELHOR_ENVIO_CONTACT_EMAIL", "contato@petvilaclub.com.br")
+MELHOR_ENVIO_TIMEOUT_SECONDS = float(env("MELHOR_ENVIO_TIMEOUT_SECONDS", "12"))
+# Endereço público do backend, usado no retorno do OAuth (precisa ser igual ao cadastrado no aplicativo).
+BACKEND_PUBLIC_URL = env("BACKEND_PUBLIC_URL", "")
+
 # ---------- E-mails transacionais ----------
 # RESEND_API_KEY preenchida → envia pela API do Resend (HTTPS, sem depender de SMTP na VPS).
 # EMAIL_HOST preenchido → SMTP de qualquer provedor (Brevo, SES, Mailgun...).

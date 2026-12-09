@@ -33,9 +33,27 @@ class Command(BaseCommand):
         from apps.notifications.services import send_pending
 
         mails = send_pending()
+        labels = self.melhorenvio()
         self.stdout.write(
             f"pedidos expirados={expired} cancelamentos aplicados={canceled} fidelidades renovadas={renewed} "
             f"trocas de box aplicadas={changes['applied']} pendentes no provedor={changes['pending']} "
             f"sugestões geradas={kits['created']} falhas={len(kits['failed'])} "
-            f"e-mails reenviados={mails['sent']} com falha={mails['failed']}"
+            f"e-mails reenviados={mails['sent']} com falha={mails['failed']} "
+            f"etiquetas consultadas={labels['checked']} com falha={labels['failed']}"
         )
+
+    def melhorenvio(self) -> dict:
+        """Renova o token do Melhor Envio antes de vencer e consulta etiquetas em aberto (webhook perdido)."""
+        from apps.logistics import labels
+        from apps.logistics import melhorenvio as me
+
+        try:
+            me.refresh_if_needed()
+        except me.MelhorEnvioError as exc:
+            from apps.core.models import OperationalAlert
+            from apps.core.services import raise_alert
+
+            raise_alert(OperationalAlert.Kind.INTEGRATION, "Token do Melhor Envio não renovou",
+                        detail=f"{exc.message} Conecte a conta de novo em Configurações › Integrações.",
+                        dedupe_key="me-refresh-failed")
+        return labels.sync_open_labels()

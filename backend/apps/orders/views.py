@@ -34,7 +34,7 @@ class OrderSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
         fields = ["id", "number", "status", "status_label", "subtotal_cents", "discount_cents", "shipping_cents",
-                  "total_cents", "credit_cents", "coupon_code", "coupon_discount_cents", "member_pricing", "shipping_address", "eta_days", "billing_type", "lines", "payment",
+                  "total_cents", "credit_cents", "coupon_code", "coupon_discount_cents", "member_pricing", "shipping_address", "eta_days", "shipping_service", "billing_type", "lines", "payment",
                   "shipments", "created_at", "paid_at"]
 
     def get_payment(self, obj):
@@ -55,7 +55,8 @@ def quote(request):
 
     result = build_quote(request.user, request.data.get("items") or [], request.data.get("cep"),
                          subscription_key=request.data.get("subscription_key"),
-                         coupon_code=request.data.get("coupon_code"))
+                         coupon_code=request.data.get("coupon_code"),
+                         shipping_service_id=request.data.get("shipping_service_id"))
     credit = StoreCreditEntry.balance_for(request.user) if request.user.is_authenticated else 0
     return Response({**result.as_dict(), "credit_available_cents": max(0, credit)})
 
@@ -74,6 +75,7 @@ def checkout(request):
         subscription_key=request.data.get("subscription_key") or "",
         use_credit=bool(request.data.get("use_credit")),
         coupon_code=request.data.get("coupon_code") or "",
+        shipping_service_id=request.data.get("shipping_service_id"),
     )
     return Response(OrderSerializer(order).data, status=201)
 

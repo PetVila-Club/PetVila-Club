@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from apps.notifications import admin_api as emails
 
-from . import api_keys, billing, customers, fulfillment, operations, recurring, settings_admin, team, views
+from . import api_keys, billing, customers, fulfillment, operations, recurring, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -42,6 +42,7 @@ urlpatterns = [
     path("shipments/<int:pk>/", operations.shipment_detail, name="admin-shipment-detail"),
     path("orders/<int:pk>/cancel/", views.order_cancel, name="admin-order-cancel"),
     path("kits/<int:pk>/<str:verb>/", views.kit_action, name="admin-kit-action"),
+    path("shipments/<int:pk>/shipping-options/", shipping_admin.shipment_shipping_options, name="admin-shipment-options"),
     path("shipments/<int:pk>/<str:verb>/", views.shipment_action, name="admin-shipment-action"),
     path("subscriptions/", views.subscriptions_list, name="admin-subscriptions"),
     path("subscriptions/<int:pk>/", billing.subscription_detail, name="admin-subscription-detail"),
@@ -72,6 +73,9 @@ urlpatterns = [
     path("alerts/<int:pk>/", settings_admin.alert_detail, name="admin-alert-detail"),
     path("audit/", settings_admin.audit_log, name="admin-audit"),
     path("integrations/", settings_admin.integrations, name="admin-integrations"),
+    path("integrations/melhorenvio/", shipping_admin.melhorenvio_status, name="admin-melhorenvio"),
+    path("integrations/melhorenvio/connect/", shipping_admin.melhorenvio_connect, name="admin-melhorenvio-connect"),
+    path("integrations/melhorenvio/disconnect/", shipping_admin.melhorenvio_disconnect, name="admin-melhorenvio-disconnect"),
     path("taxonomy/", settings_admin.taxonomy, name="admin-taxonomy"),
     path("taxonomy/<str:kind>/", settings_admin.taxonomy_item, name="admin-taxonomy-create"),
     path("taxonomy/<str:kind>/<int:pk>/", settings_admin.taxonomy_item, name="admin-taxonomy-item"),

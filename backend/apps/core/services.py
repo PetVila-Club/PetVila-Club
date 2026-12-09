@@ -26,6 +26,16 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                            "contratadas mantêm o valor aceito."),
     "food_recurring_discount_with_member_price": (True, "Ração recorrente: somar o desconto de recorrência ao preço de "
                                                         "membro do Club. Desligado, o membro paga o menor dos dois."),
+    "melhorenvio_quote_enabled": (False, "Frete: cotar no Melhor Envio no checkout da loja (transportadoras e prazos "
+                                         "reais). Desligado, ou se o Melhor Envio não responder, vale a tabela de "
+                                         "regiões por CEP."),
+    "melhorenvio_handling_days": (1, "Frete: dias úteis de separação somados ao prazo da transportadora"),
+    "melhorenvio_free_shipping_above_cents": (0, "Frete: a opção mais barata do Melhor Envio sai grátis a partir deste "
+                                                 "valor de produtos (0 = sem frete grátis)"),
+    "melhorenvio_allow_content_declaration": (False, "Etiqueta: permitir declaração de conteúdo sem NF-e em produção. "
+                                                     "Decisão de 09/12/2026: desligado (etiqueta real exige NF-e)."),
+    "melhorenvio_auto_ship_on_post": (True, "Rastreio: confirmar o envio sozinho (baixa de estoque e e-mail ao cliente) "
+                                            "quando a transportadora registrar a postagem"),
     "originals_enabled": (False, "PetVila Originals: exibir, vender e usar na curadoria. Desligado até haver produto "
                                  "próprio disponível; o cadastro dos Originals é preservado."),
 }
