@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { dateTime } from '../../lib/format';
 import { adminApi, useAdminApi } from '../api';
 import type { PaymentRow } from '../api';
-import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, statusTone, Tabs, useAction } from '../ui';
+import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, statusTone, Tabs, useAction, useAdmin } from '../ui';
 import PaymentDrawer, { paymentTone } from './PaymentDrawer';
 import SubscriptionDrawer from './SubscriptionDrawer';
 import { TicketDrawer } from './Support';
@@ -31,12 +31,80 @@ interface CustomerDetail {
   credit_entries: { id: number; kind_label: string; amount_cents: number; note: string; order: string | null; created_by: string; created_at: string }[];
   tickets: { id: number; protocol: string; subject: string; status: string; status_label: string; created_at: string }[];
   reviews: { id: number; product: string; rating: number; comment: string; is_published: boolean }[];
-  can: { edit: boolean; credit: boolean };
+  can: { edit: boolean; credit: boolean; delete?: boolean };
+}
+interface DeletePreview {
+  customer: { id: number; name: string; email: string };
+  groups: { key: string; label: string; count: number; examples: string[] }[];
+  blockers: string[]; notes: string[]; confirm_word: string; asaas_env: string;
+  can_delete: boolean; can_anonymize: boolean; anonymize_blockers: string[]; suggest_anonymize: boolean;
+}
+
+function DeleteCustomerDrawer({ id, onClose, onDone }: { id: number; onClose: () => void; onDone: (deleted: boolean) => void }) {
+  const { toast } = useAdmin();
+  const { data, error, reload } = useAdminApi<DeletePreview>(`/admin/customers/${id}/delete-preview/`);
+  const { busy, run } = useAction();
+  const [word, setWord] = useState('');
+  const typed = !!data && word.trim().toUpperCase() === data.confirm_word;
+  const remove = () => run(async () => {
+    const r = await adminApi.post<{ message: string }>(`/customers/${id}/delete/`, { confirm: word });
+    toast(r.message); onDone(true);
+  });
+  const anonymize = () => run(async () => {
+    const r = await adminApi.post<{ message: string }>(`/customers/${id}/anonymize/`, { confirm: word });
+    toast(r.message); onDone(false);
+  });
+  return (
+    <Drawer open wide title="Excluir cadastro do cliente" onClose={onClose}
+      footer={<>
+        <span className="adm-spacer" />
+        <Btn onClick={onClose}>Cancelar</Btn>
+        {data && data.can_anonymize && data.suggest_anonymize && <Btn variant="danger" busy={busy} disabled={!typed} onClick={anonymize}>Anonimizar cadastro</Btn>}
+        {data && data.can_delete && <Btn variant="danger" busy={busy} disabled={!typed} onClick={remove}>Excluir de vez</Btn>}
+      </>}>
+      {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : <>
+        <div className="adm-callout adm-callout--warn">
+          Apaga o cadastro de <strong>{data.customer.name}</strong> ({data.customer.email}) e tudo o que só existe por causa
+          dele: endereços, cães, assinaturas, pedidos, cobranças, créditos, envios, atendimentos e e-mails. Assinaturas e
+          cobranças em aberto são canceladas no Asaas antes. Produtos, boxes do Club, cupons e estoque ficam. Uma cópia do
+          que foi apagado fica guardada e a ação vai para a auditoria. Não dá para desfazer pelo painel.
+        </div>
+        {data.blockers.map((b) => <div key={b} className="adm-callout adm-callout--danger adm-section">{b}</div>)}
+        {data.notes.map((n) => <p key={n} className="adm-muted">{n}</p>)}
+        <div className="adm-section">
+          <h3 style={{ margin: '0 0 0.5rem' }}>O que vai ser apagado</h3>
+          <table className="adm-table"><tbody>
+            {data.groups.map((g) => (
+              <tr key={g.key}>
+                <td>{g.label}{g.examples.length > 0 && <div className="adm-cell-sub">{g.examples.join(' · ')}{g.count > g.examples.length ? ' …' : ''}</div>}</td>
+                <td className="r"><strong>{g.count}</strong></td>
+              </tr>
+            ))}
+          </tbody></table>
+        </div>
+        {data.suggest_anonymize && (
+          <div className="adm-callout adm-section">
+            <strong>Anonimizar</strong> apaga nome, e-mail, celular, CPF, endereços, nome dos cães e e-mails enviados, e bloqueia
+            o login. Pedidos e cobranças continuam no histórico de vendas, sem identificar a pessoa.
+            {data.anonymize_blockers.map((b) => <div key={b}><strong>{b}</strong></div>)}
+          </div>
+        )}
+        {(data.can_delete || (data.can_anonymize && data.suggest_anonymize)) && (
+          <div className="adm-section">
+            <Field label={`Para confirmar, digite ${data.confirm_word}`} wide>
+              <input value={word} onChange={(e) => setWord(e.target.value)} placeholder={data.confirm_word} autoComplete="off" />
+            </Field>
+          </div>
+        )}
+      </>}
+    </Drawer>
+  );
 }
 
 type Tab = 'resumo' | 'caes' | 'compras' | 'creditos' | 'atendimento';
 
 function CustomerDrawer({ id, onClose, onChange }: { id: number; onClose: () => void; onChange: () => void }) {
+  const [deleting, setDeleting] = useState(false);
   const { data, error, loading, reload } = useAdminApi<CustomerDetail>(`/admin/customers/${id}/`);
   const { busy, run } = useAction();
   const [tab, setTab] = useState<Tab>('resumo');
@@ -70,7 +138,10 @@ function CustomerDrawer({ id, onClose, onChange }: { id: number; onClose: () => 
               <section className="adm-grid adm-grid--2">
                 <div>
                   <h3>{data.name}</h3><p>{data.email}</p><p>{data.phone || 'sem celular'}</p><p>CPF {data.cpf || '—'}</p>
-                  {data.can.edit && <Btn size="sm" onClick={() => setEdit({ full_name: data.name, phone: data.phone, cpf: data.cpf })}>Editar dados</Btn>}
+                  <div className="adm-row">
+                    {data.can.edit && <Btn size="sm" onClick={() => setEdit({ full_name: data.name, phone: data.phone, cpf: data.cpf })}>Editar dados</Btn>}
+                    {data.can.delete && <Btn size="sm" variant="danger" onClick={() => setDeleting(true)}>Excluir cadastro…</Btn>}
+                  </div>
                 </div>
                 <div className="adm-muted">
                   <p>Cliente desde {fmt.date(data.date_joined)} · último acesso {data.last_login ? dateTime(data.last_login) : '—'}</p>
@@ -177,6 +248,8 @@ function CustomerDrawer({ id, onClose, onChange }: { id: number; onClose: () => 
       {sub !== null && <SubscriptionDrawer id={sub} onClose={() => setSub(null)} onChange={refresh} />}
       {payment !== null && <PaymentDrawer id={payment} onClose={() => setPayment(null)} onChange={refresh} />}
       {ticket !== null && <TicketDrawer id={ticket} onClose={() => setTicket(null)} onChange={refresh} />}
+      {deleting && <DeleteCustomerDrawer id={id} onClose={() => setDeleting(false)}
+        onDone={(deleted) => { setDeleting(false); onChange(); if (deleted) onClose(); else reload(); }} />}
     </Drawer>
   );
 }

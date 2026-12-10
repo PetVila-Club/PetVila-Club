@@ -285,8 +285,14 @@ class AgentChangeFile(models.Model):
 
 
 class PurgeSnapshot(TimeStampedModel):
-    """Cópia completa (JSON no formato do loaddata) do que a exclusão definitiva de produtos de teste apagou."""
+    """Cópia completa (JSON no formato do loaddata) do que uma exclusão definitiva apagou (produtos de teste ou o
+    cadastro de um cliente)."""
 
+    class Kind(models.TextChoices):
+        PRODUCTS = "products", "Produtos de teste"
+        CUSTOMER = "customer", "Cadastro de cliente"
+
+    kind = models.CharField("tipo", max_length=20, choices=Kind.choices, default=Kind.PRODUCTS)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                               related_name="+", verbose_name="quem excluiu")
     products = models.JSONField("produtos", default=list)

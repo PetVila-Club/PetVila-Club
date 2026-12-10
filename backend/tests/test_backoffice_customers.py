@@ -15,7 +15,7 @@ def test_customer_list_excludes_staff_and_detail(auth, tutor, staff):
 
     detail = auth(staff["operacao"]).get(f"/api/v1/admin/customers/{tutor.pk}/").json()
     assert detail["addresses"] and detail["dogs"] and detail["payments"] is None
-    assert detail["can"] == {"edit": False, "credit": False}
+    assert detail["can"] == {"edit": False, "credit": False, "delete": False}
     assert auth(staff["operacao"]).patch(f"/api/v1/admin/customers/{tutor.pk}/", {"phone": "1"}, format="json").status_code == 403
 
     resp = auth(staff["atendimento"]).patch(f"/api/v1/admin/customers/{tutor.pk}/", {"phone": "11988887777"}, format="json")

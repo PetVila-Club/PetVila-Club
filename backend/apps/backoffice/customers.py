@@ -23,6 +23,7 @@ User = get_user_model()
 CUSTOMER_READ = (Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO, Roles.OPERACAO, Roles.CURADOR)
 CUSTOMER_EDIT = (Roles.GESTOR, Roles.ATENDIMENTO)
 CREDIT_EDIT = (Roles.GESTOR, Roles.FINANCEIRO)
+CUSTOMER_DELETE = (Roles.GESTOR,)
 SUPPORT = (Roles.GESTOR, Roles.ATENDIMENTO)
 SUPPORT_READ = (Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO)
 REVIEWS = (Roles.GESTOR, Roles.ATENDIMENTO, Roles.CURADOR)
@@ -121,7 +122,8 @@ def _customer_payload(u, viewer) -> dict:
         "tickets": [_ticket_row(t) for t in u.tickets.select_related("user", "assigned_to").order_by("-created_at")],
         "reviews": [{"id": r.pk, "product": r.sku.product.name, "rating": r.rating, "comment": r.comment,
                      "is_published": r.is_published} for r in u.reviews.select_related("sku__product").order_by("-created_at")[:30]],
-        "can": {"edit": has_role(viewer, *CUSTOMER_EDIT), "credit": has_role(viewer, *CREDIT_EDIT)},
+        "can": {"edit": has_role(viewer, *CUSTOMER_EDIT), "credit": has_role(viewer, *CREDIT_EDIT),
+                "delete": has_role(viewer, *CUSTOMER_DELETE)},
     }
 
 
@@ -173,6 +175,36 @@ def customer_credit(request, pk: int):
                                                 created_by=request.user)
     audit(request.user, "store_credit_adjusted", entry, reason=note, changes={"amount_cents": amount})
     return Response(_customer_payload(u, request.user))
+
+
+@api_view(["GET"])
+def customer_delete_preview(request, pk: int):
+    """O que sai junto se o cadastro for excluído, o que impede e se dá para anonimizar. Só gestor."""
+    require_role(request.user, *CUSTOMER_DELETE)
+    from . import customer_purge
+
+    return Response(customer_purge.preview(get_object_or_404(_customers(), pk=pk)))
+
+
+@api_view(["POST"])
+def customer_delete(request, pk: int):
+    """Exclusão definitiva do cadastro: {"confirm": "EXCLUIR"}. Só gestor."""
+    require_role(request.user, *CUSTOMER_DELETE)
+    from . import customer_purge
+
+    u = get_object_or_404(_customers(), pk=pk)
+    return Response(customer_purge.delete_customer(u, request.user, request.data.get("confirm", "")))
+
+
+@api_view(["POST"])
+def customer_anonymize(request, pk: int):
+    """Apaga os dados pessoais e bloqueia o login, mantendo pedidos e cobranças: {"confirm": "EXCLUIR"}. Só gestor."""
+    require_role(request.user, *CUSTOMER_DELETE)
+    from . import customer_purge
+
+    u = get_object_or_404(_customers(), pk=pk)
+    result = customer_purge.anonymize_customer(u, request.user, request.data.get("confirm", ""))
+    return Response({**result, "customer": _customer_payload(u, request.user)})
 
 
 # ---------------------------------------------------------------- atendimento
