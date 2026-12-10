@@ -23,10 +23,13 @@ from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
-# Permissões pedidas ao conectar a conta: só o que a loja usa.
+# Permissões pedidas ao conectar a conta. Além do fluxo de etiqueta, o carrinho grava os produtos da
+# declaração de conteúdo (DC-e) e os dados da empresa remetente, por isso products-*, companies-read e
+# ecommerce-shipping entram também.
 SCOPES = (
-    "cart-read cart-write orders-read shipping-calculate shipping-cancel shipping-checkout "
-    "shipping-companies shipping-generate shipping-print shipping-tracking users-read"
+    "cart-read cart-write companies-read orders-read products-read products-write purchases-read "
+    "shipping-calculate shipping-cancel shipping-checkout shipping-companies shipping-generate "
+    "shipping-preview shipping-print shipping-share shipping-tracking ecommerce-shipping users-read"
 )
 REFRESH_MARGIN = timedelta(days=7)
 CALLBACK_PATH = "/api/v1/logistics/melhorenvio/callback/"
