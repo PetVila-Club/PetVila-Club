@@ -208,7 +208,7 @@ class MelhorEnvioClient:
         except ValueError:
             data = {"raw": response.text[:500]}
         if response.status_code >= 400:
-            logger.warning("Melhor Envio %s %s -> %s", method, path, response.status_code)
+            logger.warning("Melhor Envio %s %s -> %s: %s", method, path, response.status_code, str(data)[:2000])
             raise MelhorEnvioError(_error_message(data, response.status_code), status=response.status_code, payload=data)
         return data
 
@@ -227,6 +227,13 @@ class MelhorEnvioClient:
     # Etiqueta: carrinho → compra → geração → impressão
     def add_to_cart(self, body: dict) -> dict:
         return self._request("POST", "/cart", json=body)
+
+    def agencies(self, company_id: int, state: str, city: str) -> list[dict]:
+        data = self._request("GET", "/shipment/agencies",
+                             params={"company": company_id, "country": "BR", "state": state, "city": city})
+        if isinstance(data, dict):
+            data = data.get("data") or list(data.values())
+        return [a for a in (data or []) if isinstance(a, dict) and a.get("id")]
 
     def remove_from_cart(self, order_id: str) -> None:
         self._request("DELETE", f"/cart/{order_id}")
@@ -252,17 +259,28 @@ class MelhorEnvioClient:
             "order": {"id": order_id, "reason_id": "2", "description": description[:255]}})
 
 
+def _flatten(value) -> list[str]:
+    if isinstance(value, dict):
+        return [m for v in value.values() for m in _flatten(v)]
+    if isinstance(value, (list, tuple)):
+        return [m for v in value for m in _flatten(v)]
+    return [str(value)] if value not in (None, "") else []
+
+
 def _error_message(data, status: int) -> str:
+    """Mensagem do Melhor Envio com todos os detalhes que ele mandar (errors, error, message)."""
     if isinstance(data, dict):
-        errors = data.get("errors")
-        if isinstance(errors, dict):
-            parts = [str(m) for messages in errors.values() for m in (messages if isinstance(messages, list) else [messages])]
-            if parts:
-                return "; ".join(parts)[:300]
-        if data.get("error"):
-            return str(data["error"])[:300]
-        if data.get("message"):
-            return str(data["message"])[:300]
+        parts = []
+        for key in ("message", "error"):
+            if data.get(key) and str(data[key]) not in parts:
+                parts.append(str(data[key]))
+        for detail in _flatten(data.get("errors")):
+            if detail not in parts:
+                parts.append(detail)
+        if parts:
+            return " ".join(p if p.endswith((".", "!", "?")) else p + "." for p in parts)[:600]
+        if data.get("raw"):
+            return f"HTTP {status}: {str(data['raw'])[:300]}"
     return f"HTTP {status}"
 
 

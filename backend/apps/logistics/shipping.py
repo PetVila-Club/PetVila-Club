@@ -27,6 +27,7 @@ class ShippingOption:
     packages: list[dict] = field(default_factory=list)
     free: bool = False
     full_price_cents: int = 0
+    company_id: int | None = None
 
     @property
     def label(self) -> str:
@@ -36,6 +37,13 @@ class ShippingOption:
         return {"id": self.id, "name": self.name, "company": self.company, "picture": self.picture,
                 "label": self.label, "price_cents": self.price_cents, "full_price_cents": self.full_price_cents,
                 "eta_days": self.eta_days, "free": self.free}
+
+
+def _int(value) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def enabled() -> bool:
@@ -93,6 +101,7 @@ def quote(cep: str, items: list[tuple], *, use_cache: bool = True) -> list[Shipp
             id=int(row["id"]), name=str(row.get("name", "")), company=str((row.get("company") or {}).get("name", "")),
             picture=str((row.get("company") or {}).get("picture", "")), price_cents=cents, full_price_cents=cents,
             eta_days=(int(days) + handling) if days not in (None, "") else None,
+            company_id=_int((row.get("company") or {}).get("id")),
             packages=row.get("packages") or ([row["volumes"]] if isinstance(row.get("volumes"), dict) else row.get("volumes") or []),
         ))
     options.sort(key=lambda o: (o.price_cents, o.eta_days or 99))
