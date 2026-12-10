@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from apps.accounts.views import (AddressViewSet, ForgotPasswordView, LoginView, MeView, RefreshView, RegisterView,
                                  ResetPasswordView, ConfirmEmailView, ResendConfirmationView)
+from apps.backoffice.banners import public_banners
 from apps.catalog.views import CategoryViewSet, ProductViewSet, StoreDepartmentViewSet, TagViewSet
 from apps.core.ops import export_view, metrics_view
 from apps.fiscal.views import focusnfe_webhook
@@ -38,6 +39,7 @@ urlpatterns = [
     path("auth/password/forgot/", ForgotPasswordView.as_view(), name="password-forgot"),
     path("auth/password/reset/", ResetPasswordView.as_view(), name="password-reset"),
     path("me/", MeView.as_view(), name="me"),
+    path("store/banners/", public_banners, name="store-banners"),
     path("checkout/quote/", quote, name="quote"),
     path("checkout/store/", checkout, name="checkout-store"),
     path("checkout/subscription/", contract_kit_view, name="checkout-subscription"),

@@ -36,6 +36,8 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                                      "Decisão de 09/12/2026: desligado (etiqueta real exige NF-e)."),
     "melhorenvio_auto_ship_on_post": (True, "Rastreio: confirmar o envio sozinho (baixa de estoque e e-mail ao cliente) "
                                             "quando a transportadora registrar a postagem"),
+    "home_banners_autoplay_seconds": (0, "Home da loja: segundos entre um banner e outro no carrossel (0 = só troca "
+                                         "quando o cliente clica). Pausa sozinho com o mouse em cima ou foco."),
     "originals_enabled": (False, "PetVila Originals: exibir, vender e usar na curadoria. Desligado até haver produto "
                                  "próprio disponível; o cadastro dos Originals é preservado."),
 }

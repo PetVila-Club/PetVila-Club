@@ -1,0 +1,72 @@
+.campaigns { position: relative; margin-top: -10rem; background: var(--patinha); }
+.campaigns__track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.campaigns__track::-webkit-scrollbar { display: none; }
+.campaigns__track:focus-visible { outline-offset: -5px; }
+.campaigns .campaign { flex: 0 0 100%; min-width: 0; margin-top: 0; padding-bottom: 5rem; scroll-snap-align: start; scroll-snap-stop: always; }
+.campaigns .vila-hero__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.campaigns .campaign__title { font-size: clamp(4rem,6.6vw,6.6rem); line-height: .94; letter-spacing: -.065em; margin-top: 1.5rem; }
+.campaigns .campaign__title span { color: var(--chamego); }
+.campaigns .vila-hero__scene { align-self: center; }
+.campaigns__controls { position: absolute; bottom: 1.2rem; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: .7rem; padding: .25rem .5rem; border-radius: 999px; background: var(--paper); color: var(--fucinho); box-shadow: 0 2px 6px #301f0315; }
+.campaigns__controls button { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: 1.2rem; }
+.campaigns__controls button:hover { background: var(--chamego); }
+.campaigns__dots { display: flex; }
+.campaigns__dots button { width: 2.25rem; }
+.campaigns__dots span { width: .45rem; height: .45rem; background: var(--terra); opacity: .3; border-radius: 50%; }
+.campaigns__dots [aria-current] span { width: 1.1rem; border-radius: 999px; opacity: 1; }
+.campaigns .campaign--terra { background: var(--terra); color: var(--chamego); }
+.campaign--terra .vila-button { background: var(--chamego); color: var(--fucinho); }
+.campaign--terra .vila-hero__orbit { background: var(--patinha); }
+.campaigns .campaign--chamego { background: var(--chamego); color: var(--fucinho); }
+.campaigns .campaign--chamego .campaign__title span { color: var(--terra); }
+.campaign--chamego .vila-hero__orbit { background: var(--paper); }
+.campaign__product { position: absolute; inset: 4rem 0 0; display: grid; place-items: center; }
+.campaign__product img { width: 90%; height: 100%; max-height: 30rem; object-fit: contain; mix-blend-mode: multiply; transform: rotate(-12deg); }
+@media(max-width:55.99rem) {
+  .campaigns { margin-top: 0; }
+  .campaigns .vila-hero__grid { grid-template-columns: minmax(0,1fr); }
+  .campaigns .vila-hero__copy { min-height: 25rem; }
+  .campaigns .campaign__title { font-size: clamp(3.5rem,10vw,5.5rem); }
+  .campaign__product { inset: 1rem 0 0; }
+  .campaign__product img { max-height: 24rem; }
+}
+.campaign__product { mix-blend-mode: multiply; }
+.campaigns .campaign__title span { display: block; }
+.campaign--photo_round .vila-hero__orbit { display: none; }
+.campaign__product img { width: min(100%, 34rem); height: auto; aspect-ratio: 1; max-height: none; border-radius: 50%; }
+.campaign__product { inset: auto; top: 4rem; left: 4%; width: 92%; max-width: 34rem; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: #fff; mix-blend-mode: normal; }
+.campaign__product img { width: 100%; height: 100%; transform: none; border-radius: 0; }
+@media(max-width:55.99rem) { .campaign__product { top: 1rem; } }
+.campaign__photo { position: absolute; inset: 3rem 0 0; display: grid; place-items: center; }
+.campaign__photo img { width: 100%; height: 100%; max-height: 32rem; object-fit: contain; filter: drop-shadow(0 2rem 1.5rem #562a2233); }
+.campaign--terra .vila-text-link { color: var(--chamego); }
+.campaign--terra .vila-hero__description, .campaign--terra .vila-hero__intro { color: var(--chamego); }
+.campaigns--loading { min-height: 49rem; }
+.campaigns__pause { font-size: .8rem !important; letter-spacing: -.1em; }
+@media(max-width:55.99rem) { .campaign__photo { inset: 1rem 0 0; } .campaigns--loading { min-height: 40rem; } }
+/* Imagem de fundo: cobre o banner; um véu na cor do tema garante a leitura do texto à esquerda */
+.campaigns .campaign { position: relative; isolation: isolate; }
+.campaign--patinha { --campaign-bg: var(--patinha); }
+.campaign--terra { --campaign-bg: var(--terra); }
+.campaign--chamego { --campaign-bg: var(--chamego); }
+.campaign__bg, .campaign__veil { position: absolute; inset: 0; z-index: -1; }
+.campaign__bg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.campaign__veil { background: linear-gradient(90deg, var(--campaign-bg) 0%, color-mix(in srgb, var(--campaign-bg) 82%, transparent) 38%, transparent 68%); }
+.campaign--none .vila-hero__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media(max-width:55.99rem) {
+  /* no celular a imagem vira uma faixa no topo e o texto vem embaixo, sobre a cor */
+  .campaign__bg { bottom: auto; height: 26rem; }
+  .campaign__veil { background: linear-gradient(180deg, transparent 0, transparent 13rem, color-mix(in srgb, var(--campaign-bg) 85%, transparent) 21rem, var(--campaign-bg) 26rem); }
+  .campaign--has-bg .vila-hero__copy { padding-top: 15rem; }
+  .campaign--none .vila-hero__grid { grid-template-columns: minmax(0,1fr); }
+}
+/* Cores livres escolhidas no /admin: cada uma só vale quando foi preenchida */
+.campaigns .campaign.has-c-bg { background: var(--c-bg); --campaign-bg: var(--c-bg); }
+.campaigns .campaign.has-c-bg .vila-hero__orbit { background: color-mix(in srgb, var(--c-bg) 70%, #fff); }
+.campaigns .campaign.has-c-text, .campaigns .has-c-text .campaign__title, .campaigns .has-c-text .vila-hero__intro,
+.campaigns .has-c-text .vila-hero__description, .campaigns .has-c-text .vila-text-link { color: var(--c-text); }
+.campaigns .has-c-emph .campaign__title span { color: var(--c-emph); }
+.campaigns .has-c-emph h1 span::after { background: var(--c-emph); }
+.campaigns .has-c-btn .vila-button { background: var(--c-btn); border-color: var(--c-btn); }
+.campaigns .has-c-btn .vila-button:hover { background: color-mix(in srgb, var(--c-btn) 82%, #000); }
+.campaigns .has-c-btn-text .vila-button, .campaigns .has-c-btn-text .vila-button:hover { color: var(--c-btn-text); }

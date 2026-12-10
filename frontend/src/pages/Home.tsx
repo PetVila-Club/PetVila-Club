@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import type { Department, ProductSummary } from '../api/types';
-import { BoxArt, DogArt } from '../components/Brand';
+import { DogArt } from '../components/Brand';
+import { CampaignCarousel } from '../components/CampaignCarousel';
 import { ProductRow } from '../components/Cards';
 import { ClubBand } from '../components/Club';
 import { Alert, Spinner } from '../components/common';
@@ -43,34 +44,15 @@ export default function Home() {
 
   return (
     <div className="vila-home">
-      <section className="vila-hero" aria-labelledby="hero-title">
-        <div className="wrap vila-hero__grid">
-          <div className="vila-hero__copy">
-            <p className="vila-label">A loja da sua Vila</p>
-            <h1 id="hero-title">Tudo o que<br />o seu cão <span>ama.</span></h1>
-            <p className="vila-hero__intro">Escolhido com cuidado.</p>
-            <p className="vila-hero__description">Brinquedos, snacks, higiene e alimentação, com o mesmo olhar da curadoria PetVila.</p>
-            <div className="vila-hero__actions"><Link to="/loja" className="btn vila-button">Explorar a loja <span aria-hidden="true">↗</span></Link><Link to="/planos" className="vila-text-link">Conheça o Club</Link></div>
-          </div>
-          <div className="vila-hero__scene" aria-hidden="true">
-            <div className="vila-hero__orbit" />
-            <span className="vila-hero__spark">✳</span>
-            <div className="vila-hero__mascot"><DogArt /></div>
-            <div className="vila-hero__boxes"><BoxArt sizes="(min-width: 56rem) 46vw, 90vw" eager /></div>
-            <div className="vila-sticker">Escolhido<br />com cuidado.<span>Feito para ele.</span></div>
-            <span className="vila-hero__note">Um mundo de cuidado.<br />Uma Vila para chamar de sua.</span>
-          </div>
-        </div>
-      </section>
+      <CampaignCarousel />
       <div className="vila-perks"><div className="wrap"><span>✳ Curadoria com olhar humano</span><span>♡ Preço de membro no Club</span><span>↗ Pedidos na Minha Vila</span></div></div>
 
       {departments.data && departments.data.length > 0 && (
         <section className="wrap vila-categories" aria-labelledby="categories-title">
           <div className="vila-section-head"><div><p className="vila-label">Cada momento tem seu cuidado</p><h2 id="categories-title">O que vai fazer o dia dele?</h2></div><Link to="/loja" className="vila-text-link">Ver a loja toda ↗</Link></div>
           <nav className="vila-category-grid" aria-label="Compre por categoria">
-            {departments.data.map((d, i) => {
+            {departments.data.map((d) => {
               return <Link key={d.slug} to={`/loja?section=${d.slug}`} className="vila-category" style={{ ['--hue' as string]: hueFor(d.slug) }}>
-                <span className="vila-category__number">0{i + 1}</span>
                 <span className="vila-category__image"><CategoryArt slug={d.slug} /></span>
                 <span className="vila-category__name">{d.name}<span aria-hidden="true">↗</span></span>
               </Link>;

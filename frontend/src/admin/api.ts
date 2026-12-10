@@ -38,6 +38,34 @@ export async function uploadProductImages(id: number, files: File[]): Promise<Ad
   return data as AdminProduct;
 }
 
+/** Envia (POST) a foto de um banner da home e devolve o banner atualizado. */
+export type BannerImageSlot = 'main' | 'background' | 'background_mobile';
+export async function uploadBannerImage(id: number, file: File, slot: BannerImageSlot = 'main'): Promise<AdminHomeBanner> {
+  const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '';
+  const form = new FormData();
+  form.append('image', file);
+  const res = await fetch(`${BASE}/api/v1/admin/home-banners/${id}/image/?slot=${slot}`, {
+    method: 'POST',
+    headers: tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {},
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, (data as { detail?: string }).detail || 'Não foi possível enviar a foto.', data);
+  return data as AdminHomeBanner;
+}
+
+export interface AdminHomeBanner {
+  id: number; name: string; is_active: boolean; position: number; starts_at: string | null; ends_at: string | null;
+  title: string; emphasis: string; intro: string; description: string; cta_label: string; cta_url: string;
+  secondary_label: string; secondary_url: string; theme: 'patinha' | 'terra' | 'chamego'; theme_label: string;
+  visual: 'boxes' | 'photo_round' | 'photo' | 'none'; visual_label: string; image: string | null; picture: string;
+  background_image: string | null; background_image_mobile: string | null;
+  bg_color: string; text_color: string; emphasis_color: string; button_color: string; button_text_color: string;
+  product: number | null; product_name: string | null; image_alt: string; campaign: number | null; campaign_name: string | null;
+  status: 'live' | 'scheduled' | 'ended' | 'off' | 'no_picture'; status_label: string; updated_at: string;
+}
+export interface AdminHomeBanners { autoplay_seconds: number; autoplay_choices: number[]; banners: AdminHomeBanner[] }
+
 export interface AdminMe {
   id: number;
   name: string;

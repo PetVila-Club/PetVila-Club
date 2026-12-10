@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Campaign, CostItem, Coupon, ProjectionScenario
+from .models import Campaign, CostItem, Coupon, HomeBanner, ProjectionScenario
 
 
 @admin.register(CostItem)
@@ -25,3 +25,9 @@ class CouponAdmin(admin.ModelAdmin):
 @admin.register(ProjectionScenario)
 class ProjectionScenarioAdmin(admin.ModelAdmin):
     list_display = ["name", "created_by", "updated_at"]
+
+
+@admin.register(HomeBanner)
+class HomeBannerAdmin(admin.ModelAdmin):
+    list_display = ["name", "position", "is_active", "starts_at", "ends_at", "theme", "visual"]
+    list_filter = ["is_active", "theme"]
