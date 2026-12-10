@@ -44,6 +44,10 @@ class SenderInput(serializers.Serializer):
             raise serializers.ValidationError("Informe o CNPJ da empresa (ou CPF).")
         if cnpj and len(cnpj) != 14:
             raise serializers.ValidationError("CNPJ com 14 dígitos.")
+        if cpf and not cnpj and len(cpf) != 11:
+            raise serializers.ValidationError("CPF com 11 dígitos.")
+        if cnpj:
+            cpf = ""  # com CNPJ a etiqueta sai pela empresa
         attrs["company_document"], attrs["document"] = cnpj, cpf
         attrs["state_abbr"] = attrs["state_abbr"].upper()
         return attrs
