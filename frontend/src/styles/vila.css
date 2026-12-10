@@ -1,0 +1,204 @@
+/*
+ * Visual "Vila" da home (PR #64/#65) aplicado à loja toda: fundo papel, rótulos em caixa alta, botão fucinho
+ * com seta, cards de produto em moldura chamego, faixas de cor da paleta e cantos bem arredondados.
+ */
+body { background: var(--paper); }
+.hdr { background: var(--chamego); }
+
+/* Peças de texto e botão da home, agora globais */
+.vila-label, .eyebrow { display: block; font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .14em; }
+.eyebrow::before { content: none; }
+.vila-text-link { font-size: .9rem; font-weight: 700; text-underline-offset: 5px; }
+.vila-button { background: var(--fucinho); color: var(--chamego); border: 1px solid var(--fucinho); gap: 2rem; font-weight: 700; }
+.vila-button:hover { background: var(--terra); color: var(--chamego); }
+.vila-button:focus-visible { outline: 3px solid var(--paper); outline-offset: 4px; box-shadow: 0 0 0 6px var(--fucinho); }
+.btn:not(.btn--ghost):not(.btn--brand):not(.btn--link):hover { background: var(--terra); border-color: var(--terra); }
+.btn--brand:hover { background: var(--fucinho); border-color: var(--fucinho); color: var(--chamego); }
+.btn--ghost { border-color: currentColor; }
+
+.vila-perks { position: relative; background: var(--terra); color: var(--chamego); }
+.vila-perks .wrap { display: flex; justify-content: space-between; gap: 1.5rem; padding-block: 1.25rem; }
+.vila-perks span { font-size: .8rem; text-transform: uppercase; letter-spacing: .07em; }
+
+/* Cards e painéis: blocos chamego sem borda, como na home */
+.card { background: var(--chamego); border-color: transparent; border-radius: 1.5rem; }
+.card--strong { background: color-mix(in srgb, var(--chamego) 55%, var(--paper)); }
+.card--dark { background: var(--terra); }
+.field input, .field select, .field textarea { background: #fff; border-color: color-mix(in srgb, var(--fucinho) 22%, transparent); }
+.choice { background: #fff; border-color: transparent; border-radius: 1.1rem; }
+.choice:has(input:checked) { background: #fff; border-color: var(--terra); }
+.chip { background: #fff; }
+.alert { border-radius: 1.1rem; }
+.alert--info { background: color-mix(in srgb, var(--chamego) 70%, var(--paper)); border-color: transparent; }
+.steps li { background: color-mix(in srgb, var(--chamego) 60%, var(--paper)); border-color: transparent; font-weight: 600; }
+.steps li[aria-current='step'] { background: var(--terra); border-color: var(--terra); }
+.badge--brand { background: var(--patinha); color: var(--chamego); }
+
+/* Cards de produto: moldura chamego, foto em fundo branco */
+.prow__head { margin-bottom: .25rem; }
+.prow__head h2 { font-size: clamp(2rem, 3.4vw, 3.5rem); letter-spacing: -.045em; }
+.pcard { background: color-mix(in srgb, var(--chamego) 55%, var(--paper)); padding: .65rem; border-radius: 1.5rem; transition: transform 200ms ease; }
+.pcard:hover { transform: translateY(-4px); }
+.pcard__media { background: #fff; border-radius: 1rem; }
+.pcard__media .pic { object-fit: contain; background: #fff; }
+.pcard__media .pic--art { background: radial-gradient(circle at 50% 58%, color-mix(in srgb, var(--hue) 20%, #fff) 0 38%, #fff 38.5%); }
+.pcard__body { padding: .65rem .5rem .8rem; gap: .45rem; }
+.pcard__name { font-weight: 800; min-height: 2.5em; }
+.pcard__cat { font-size: .65rem; text-transform: uppercase; letter-spacing: .07em; }
+.pcard__price .price { font-size: 1.4rem; }
+.pcard__club { padding-inline: .45rem; font-size: .7rem; }
+
+/* Faixa do Club: terra, caixas saindo do bloco */
+.club-band { overflow: visible; padding: 3rem; background: var(--terra); border-radius: 2rem; }
+.club-band__art { width: 13rem; transform: rotate(-8deg); margin-top: -5rem; }
+.club-band h2 { max-width: 20ch; font-size: clamp(2rem, 3vw, 3rem); }
+.club-band .btn--brand { --btn-bg: var(--chamego); --btn-fg: var(--fucinho); }
+.club-plan { background: var(--chamego); color: var(--fucinho); }
+.club-plan--core { background: var(--chamego); border-color: var(--patinha); border-width: 3px; }
+
+/* Oferta do Club no carrinho/checkout no mesmo tom */
+.club-offer { background: var(--terra); border-radius: 2rem; overflow: visible; }
+.club-offer__art { top: -1.5rem; width: 7.5rem; transform: rotate(-8deg); }
+.club-offer .btn--brand { --btn-bg: var(--chamego); --btn-fg: var(--fucinho); }
+.club-offer__prices b, .club-offer__funnel-row--club b { color: var(--chamego); }
+.club-offer__deal { border-color: color-mix(in srgb, var(--chamego) 35%, transparent); }
+
+.club-note { background: var(--terra); color: var(--chamego); border: 0; border-radius: 1.25rem; padding: 1.1rem 1.3rem; }
+.club-note a { color: var(--chamego); }
+.club-note--on { background: color-mix(in srgb, var(--ok) 10%, var(--paper)); color: var(--ok); border: 1.5px solid var(--ok); }
+
+/* FAQ em sanfona da home */
+.vila-faq { display: grid; grid-template-columns: .9fr 1.1fr; gap: 5rem; padding-block: 5rem 7rem; }
+.vila-faq h2 { font-size: clamp(2.3rem, 4vw, 4rem); margin: 1.3rem 0; }
+.vila-faq > div > p:not(.vila-label) { max-width: 26rem; margin-bottom: 1.5rem; }
+.vila-faq__list { display: grid; gap: .7rem; align-content: start; }
+.vila-faq details { background: var(--chamego); border-radius: 1.2rem; padding: 1.2rem 1.4rem; }
+.vila-faq summary { cursor: pointer; list-style: none; display: flex; gap: 1rem; justify-content: space-between; align-items: center; font-weight: 700; font-size: 1rem; }
+.vila-faq summary::-webkit-details-marker { display: none; }
+.vila-faq summary span { flex: 0 0 1.8rem; height: 1.8rem; display: grid; place-items: center; border-radius: 50%; background: var(--terra); color: var(--chamego); transition: transform 200ms; }
+.vila-faq details[open] summary span { transform: rotate(45deg); }
+.vila-faq details p { padding-top: 1rem; font-size: .95rem; }
+
+/* Cabeçalho das páginas internas (PageHero) */
+.vhero { position: relative; margin-top: -10rem; padding: 12.5rem 0 4rem; overflow: clip; background: var(--patinha); color: var(--fucinho); }
+.vhero--terra { background: var(--terra); color: var(--chamego); }
+.vhero--chamego { background: var(--chamego); }
+.vhero__grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 3rem; align-items: center; }
+.vhero--solo .vhero__grid { grid-template-columns: minmax(0, 1fr); }
+.vhero--aside .vhero__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.vhero__copy { position: relative; z-index: 2; display: grid; gap: 1.1rem; justify-items: start; }
+.vhero__crumbs { font-size: .85rem; font-weight: 600; }
+.vhero__crumbs a { text-decoration: none; }
+.vhero__crumbs a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.vhero__title { font-size: clamp(3rem, 5.6vw, 5.6rem); line-height: .94; letter-spacing: -.06em; max-width: 14ch; }
+.vhero__title span { display: inline-block; position: relative; color: var(--chamego); }
+.vhero__title span::after { content: ''; position: absolute; height: 5px; background: currentColor; bottom: -.12em; left: 0; width: 100%; border-radius: 50%; transform: rotate(-3deg); }
+.vhero--terra .vhero__title span { color: var(--patinha); }
+.vhero--chamego .vhero__title span { color: var(--patinha); }
+.vhero__body { display: grid; gap: 1rem; justify-items: start; max-width: 36rem; font-size: 1.05rem; }
+.vhero__body p { max-width: 36rem; }
+.vhero--patinha .vhero__body .btn--brand { --btn-bg: var(--fucinho); --btn-fg: var(--chamego); }
+.vhero__scene { position: relative; aspect-ratio: 1; width: min(100%, 26rem); margin-inline: auto; }
+.vhero__orbit { position: absolute; inset: 0; border-radius: 50%; background: var(--chamego); }
+.vhero__orbit::after { content: ''; position: absolute; inset: -1rem; border: 1px solid var(--chamego); border-radius: 50%; }
+.vhero--terra .vhero__orbit { background: var(--patinha); }
+.vhero--terra .vhero__orbit::after { border-color: var(--patinha); }
+.vhero--chamego .vhero__orbit { background: var(--paper); }
+.vhero--chamego .vhero__orbit::after { border-color: var(--patinha); }
+.vhero__dog { position: absolute; width: 62%; left: 18%; bottom: 0; color: var(--terra); transform: rotate(-5deg); }
+.vhero__boxes { position: absolute; width: 118%; left: -6%; top: 22%; transform: rotate(-9deg); filter: drop-shadow(0 2rem 1.5rem #562a2233); }
+.vhero__icon { position: absolute; inset: 22%; color: var(--terra); }
+.vhero__icon svg { width: 100%; height: 100%; }
+.vhero--compact { padding-bottom: 2.75rem; }
+.vhero--compact .vhero__title { font-size: clamp(2.6rem, 4.4vw, 4.4rem); }
+.vhero--compact .vhero__scene { width: min(100%, 15rem); }
+.vhero--compact .vhero__grid { grid-template-columns: minmax(0, 1fr) auto; }
+.vhero--compact.vhero--solo .vhero__grid { grid-template-columns: minmax(0, 1fr); }
+/* Conteúdo logo abaixo da faixa respira como na home */
+.vhero + .page, .vhero + .wrap, .vhero + .vila-perks + .page { padding-top: clamp(2rem, 1rem + 3vw, 4rem); }
+
+@media (max-width: 55.99rem) {
+  .vhero { margin-top: 0; padding: 2rem 0 2.5rem; }
+  .vhero__grid, .vhero--aside .vhero__grid, .vhero--compact .vhero__grid { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .vhero__title { font-size: clamp(2.8rem, 11vw, 4.4rem); }
+  .vhero--compact .vhero__title { font-size: clamp(2.3rem, 9vw, 3.4rem); }
+  .vhero__scene { width: min(70%, 18rem); }
+  .vhero--compact .vhero__side { display: none; }
+  .vila-perks .wrap { overflow: auto; justify-content: start; gap: 2rem; }
+  .vila-perks span { flex: 0 0 auto; font-size: .65rem; }
+  .club-band { padding: 1.5rem; margin-top: 2rem; }
+  .club-band__art { width: 9rem; margin-top: -3rem; }
+  .vila-faq { grid-template-columns: 1fr; gap: 2rem; padding-block: 3rem; }
+}
+@media (prefers-reduced-motion: reduce) { .pcard { transition: none; } }
+
+/* Loja (vitrine) */
+.shop { padding-block: 2.5rem 5rem; }
+.vhero .shop__subs { margin: .5rem 0 0; }
+.vhero .shop__subs button { background: #fff; border-color: transparent; font-weight: 700; }
+.vhero .shop__subs button:hover { background: var(--fucinho); color: var(--chamego); }
+.shop__club { background: var(--terra); color: var(--chamego); border: 0; border-radius: 1.25rem; padding: 1rem 1.4rem; }
+.shop__club-cta { color: var(--chamego); }
+.shop__sort select { background: #fff; border-radius: 999px; padding-inline: 1rem; }
+.shop__grid { gap: 1.25rem; }
+@media (min-width: 64rem) {
+  .shop__side { background: var(--chamego); border-radius: 1.5rem; padding: 1.4rem 1.25rem; top: 11rem; }
+  .shop__side-title { font-size: .75rem; text-transform: uppercase; letter-spacing: .14em; }
+  .shop__tree button:hover { color: var(--terra); }
+  .shop__tree button.is-on { box-shadow: inset 3px 0 0 var(--terra); }
+  .shop__subtree { border-left-color: color-mix(in srgb, var(--terra) 30%, transparent); }
+}
+
+/* Página de produto: faixa chamego por baixo do menu, foto em moldura branca */
+.pdp-top { background: var(--chamego); margin-top: -10rem; padding-top: 11rem; }
+.pdp { padding-block: 0 4rem; }
+.pdp__crumbs { font-weight: 600; }
+.pdp__media .pic--lg, .pdp-gallery > .pic { background: #fff; border-radius: 2rem; object-fit: contain; box-shadow: 0 5px 0 #301f0312; }
+.pdp__media .pic--art { background: radial-gradient(circle at 50% 58%, color-mix(in srgb, var(--hue) 20%, #fff) 0 38%, #fff 38.5%); }
+.pdp-gallery__thumb { background: #fff; border-radius: 1rem; }
+.pdp__info { gap: 1.25rem; }
+.pdp__cat { color: var(--terra); }
+.pdp__name { font-size: clamp(2.4rem, 4vw, 4rem); line-height: .96; letter-spacing: -.05em; margin-top: -.4rem; }
+.pdp__price .price { font-size: clamp(2rem, 3vw, 2.6rem); }
+.pdp .qty { background: #fff; border-color: transparent; }
+.pdp__about { border-top-color: color-mix(in srgb, var(--terra) 25%, transparent); }
+.pdp__about h2 { font-size: clamp(1.5rem, 2vw, 2rem); }
+.pdp-bottom { padding-block: 4.5rem 5rem; }
+.pdp-bottom .pdp__related { margin-top: 0; }
+@media (max-width: 55.99rem) { .pdp-top { margin-top: 0; padding-top: 1.5rem; } .pdp-bottom { padding-block: 3rem; } }
+
+/* Documentos (privacidade, termos) */
+.doc h2 { font-size: clamp(1.5rem, 2.2vw, 2rem); margin-top: 1.5rem; }
+
+/* Club: um box em cada cor da paleta */
+.plans { padding-top: clamp(2.5rem, 1rem + 4vw, 5rem); }
+.plan { border: 0; border-radius: 2rem; background: var(--chamego); padding: clamp(1.75rem, 1rem + 2vw, 2.75rem); }
+.plan__name { font-size: clamp(2.2rem, 3.2vw, 3.2rem); letter-spacing: -.05em; }
+.plan__blob { opacity: 1; background: var(--paper); width: 13rem; height: 13rem; right: -4rem; top: -5rem; }
+.plan--essential { background: var(--patinha); color: var(--fucinho); }
+.plan--essential .plan__blob { background: var(--chamego); opacity: .35; }
+.plan--essential .btn--brand, .plan--happy .btn--brand { --btn-bg: var(--fucinho); --btn-fg: var(--chamego); }
+.plan--essential .btn--brand:hover, .plan--happy .btn--brand:hover { background: var(--terra); border-color: var(--terra); }
+.plan--core { background: var(--terra); color: var(--chamego); }
+.plan--core .plan__blob { background: var(--patinha); opacity: .35; }
+.plan--core .btn--brand { --btn-bg: var(--chamego); --btn-fg: var(--fucinho); }
+.plan--core .btn--brand:hover { background: var(--patinha); border-color: var(--patinha); color: var(--fucinho); }
+.plan--core .plan__flag { background: var(--patinha); color: var(--fucinho); }
+.plan__cats li { background: color-mix(in srgb, #fff 35%, transparent); border-color: transparent; }
+.plan--core .plan__cats li { background: color-mix(in srgb, var(--chamego) 14%, transparent); }
+.plan .price { font-size: 2rem; }
+.price-table.card { margin-top: 3rem; padding: clamp(1.5rem, 1rem + 2vw, 2.5rem); }
+.price-table h2 { font-size: clamp(1.6rem, 2.4vw, 2.4rem); letter-spacing: -.04em; }
+.price-table .table th, .price-table .table td { border-bottom-color: color-mix(in srgb, var(--terra) 18%, transparent); }
+.price-table .table tbody th { font-weight: 800; }
+
+/* Entrar / cadastro: formulário dentro da faixa patinha */
+.auth-card { background: var(--paper); box-shadow: 0 5px 0 #301f0317; padding: clamp(1.5rem, 1rem + 2vw, 2.5rem); }
+.auth-dog { position: relative; width: 13rem; aspect-ratio: 1; margin-top: 1rem; }
+.auth-dog span { position: absolute; inset: 0; border-radius: 50%; background: var(--chamego); }
+.auth-dog .art { position: absolute; width: 66%; left: 17%; bottom: 0; color: var(--terra); transform: rotate(-5deg); }
+@media (max-width: 55.99rem) { .auth-dog { display: none; } }
+.vila .vila__nav { gap: .35rem; }
+.vhero--compact .vhero__side { width: 14rem; }
+.vhero--compact .vhero__scene { width: 100%; }
+.vhero--compact .vhero__boxes { width: 125%; left: -14%; top: 20%; }

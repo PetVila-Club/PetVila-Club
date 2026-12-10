@@ -4,6 +4,7 @@ import type { Order } from '../api/types';
 import { Alert, Spinner, StatusBadge } from '../components/common';
 import { PaymentBox } from '../components/PaymentBox';
 import { money } from '../lib/format';
+import { PageHero } from '../components/PageHero';
 import { useApi } from '../lib/useApi';
 
 export default function OrderConfirmation() {
@@ -16,15 +17,14 @@ export default function OrderConfirmation() {
   if (error || !order) return <div className="wrap page"><Alert tone="error">{error?.message || 'Pedido não encontrado.'}</Alert></div>;
 
   return (
+    <>
+    <PageHero tone="patinha" compact art="dog" label={`Pedido ${order.number}`} title={order.status === 'pending_payment' ? 'Pedido recebido' : order.status_label}>
+      <p>
+        Situação real do pedido: <StatusBadge status={order.status} label={order.status_label} />{' '}
+        {order.status === 'pending_payment' && 'A separação começa assim que o pagamento for confirmado pelo provedor.'}
+      </p>
+    </PageHero>
     <div className="wrap page">
-      <header className="page__head">
-        <p className="eyebrow">Pedido {order.number}</p>
-        <h1>{order.status === 'pending_payment' ? 'Pedido recebido' : order.status_label}</h1>
-        <p>
-          Situação real do pedido: <StatusBadge status={order.status} label={order.status_label} />{' '}
-          {order.status === 'pending_payment' && 'A separação começa assim que o pagamento for confirmado pelo provedor.'}
-        </p>
-      </header>
       <section className="card stack" style={{ marginBottom: '1.5rem' }}>
         <h2 style={{ fontSize: 'var(--step-1)' }}>Acompanhe seu pedido</h2>
         <p>Pagamento confirmado → Em separação → Enviado → Entregue</p>
@@ -53,5 +53,6 @@ export default function OrderConfirmation() {
         </section>
       </div>
     </div>
+    </>
   );
 }

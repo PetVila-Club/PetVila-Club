@@ -3,10 +3,11 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { Payment } from '../api/types';
 import { Alert, Spinner } from '../components/common';
+import { PageHero } from '../components/PageHero';
 import { PaymentBox } from '../components/PaymentBox';
 import { useAuth } from '../lib/auth';
 
-const FAQ = [
+export const FAQ = [
   { q: 'Como funciona a assinatura?', a: 'Você escolhe um dos três boxes (Vila Happy, para brincar; Vila Essential, para a rotina; Vila Care, para cuidar), a modalidade, cadastra seus cães e autoriza a cobrança mensal no cartão. A cada ciclo pago, a curadoria monta o box de cada cão a partir do perfil, revisa e envia com frete grátis. Tudo aparece na Minha Vila.' },
   { q: 'Qual a diferença entre as modalidades?', a: 'A entrega é mensal em todas. Na Mensal não há fidelidade. Na Trimestral, Semestral e Anual a mensalidade é menor e você se compromete pelo período: se pedir o cancelamento antes do fim, a assinatura segue ativa e cobrada até o último mês contratado. Nos 7 primeiros dias após a contratação você pode desistir sem custo.' },
   { q: 'Posso trocar de box?', a: 'Sim, a cada 3 meses, sem recomeçar o contrato. Você pede a troca em Minha Vila e ela vale a partir do próximo trimestre. Se o novo box for mais caro, a diferença do mês em andamento vira uma cobrança complementar. Se for mais barato, você escolhe entre crédito na loja ou reembolso da diferença.' },
@@ -20,37 +21,37 @@ const FAQ = [
 export function Help() {
   const { user } = useAuth();
   return (
-    <div className="wrap page">
-      <header className="page__head">
-        <p className="eyebrow">Ajuda</p>
-        <h1>Como podemos ajudar?</h1>
+    <>
+      <PageHero tone="patinha" label="Pode chegar, a gente ajuda" title="Como podemos" emphasis="ajudar?" art="dog">
         <p>Dúvidas frequentes e canais de atendimento. Solicitações de troca, cancelamento e privacidade geram protocolo rastreável.</p>
-      </header>
-      <div className="grid grid--2" style={{ alignItems: 'start' }}>
-        <div className="stack">
-          {FAQ.map((f) => (
-            <details className="card" key={f.q}>
-              <summary style={{ fontWeight: 700, cursor: 'pointer' }}>{f.q}</summary>
-              <p style={{ marginTop: '0.75rem' }}>{f.a}</p>
-            </details>
-          ))}
+      </PageHero>
+      <section className="wrap vila-faq" aria-labelledby="help-contact">
+        <div>
+          <p className="vila-label">Fale com a Vila</p>
+          <h2 id="help-contact">Da primeira escolha ao pedido na sua casa.</h2>
+          <p>E-mail: contato@petvilaclub.com<br />Instagram: @petvilaclub</p>
+          <Link to={user ? '/minha-vila/atendimento' : '/entrar?next=/minha-vila/atendimento'} className="btn vila-button">Abrir solicitação com protocolo ↗</Link>
         </div>
-        <aside className="card card--dark stack">
-          <h2 style={{ fontSize: 'var(--step-1)' }}>Fale com a Vila</h2>
-          <p>E-mail: contato@petvilaclub.com</p>
-          <p>Instagram: @petvilaclub</p>
-          <Link to={user ? '/minha-vila/atendimento' : '/entrar?next=/minha-vila/atendimento'} className="btn btn--brand">Abrir solicitação com protocolo</Link>
-        </aside>
-      </div>
+        <FaqList items={FAQ} />
+      </section>
+    </>
+  );
+}
+
+/** Perguntas em sanfona, no visual da home. */
+export function FaqList({ items }: { items: { q: string; a: string }[] }) {
+  return (
+    <div className="vila-faq__list">
+      {items.map((f) => <details key={f.q}><summary>{f.q}<span aria-hidden="true">+</span></summary><p>{f.a}</p></details>)}
     </div>
   );
 }
 
 export function Privacy() {
   return (
-    <div className="wrap page stack" style={{ maxWidth: '52rem' }}>
-      <p className="eyebrow">Documentos</p>
-      <h1>Política de privacidade</h1>
+    <>
+    <PageHero tone="chamego" label="Documentos" title="Política de" emphasis="privacidade" compact art={null} />
+    <div className="wrap page stack doc" style={{ maxWidth: '52rem' }}>
       <Alert tone="warn">Texto-base para validação jurídica (PRV-01/02). Finalidades, bases legais e prazos de retenção devem ser aprovados pela assessoria antes do lançamento.</Alert>
       <h2>Quais dados tratamos</h2>
       <p>Identificação e contato do tutor, endereço de entrega, CPF para cobrança, perfil dos cães (porte, peso, idade, preferências e restrições declaradas), histórico de pedidos, entregas e avaliações. Dados de cartão são tratados exclusivamente pelo provedor de pagamento (Asaas).</p>
@@ -62,14 +63,15 @@ export function Privacy() {
       <p>Acesso, correção, portabilidade, exclusão e revogação de consentimento, solicitados em Minha Vila &gt; Atendimento, com protocolo e resposta rastreável. Registros sujeitos a retenção legal (por exemplo, fiscais) são preservados pelo prazo exigido, e a resposta explica o tratamento aplicado.</p>
       <p className="small muted">Pet Vila Club LTDA · CNPJ 69.194.320/0001-26 · contato@petvilaclub.com</p>
     </div>
+    </>
   );
 }
 
 export function Terms() {
   return (
-    <div className="wrap page stack" style={{ maxWidth: '52rem' }}>
-      <p className="eyebrow">Documentos</p>
-      <h1>Termos de uso e contratação</h1>
+    <>
+    <PageHero tone="chamego" label="Documentos" title="Termos de uso e" emphasis="contratação" compact art={null} />
+    <div className="wrap page stack doc" style={{ maxWidth: '52rem' }}>
       <Alert tone="warn">Texto-base. Periodicidade, fidelidade, reajuste, frete, trocas e cancelamento dependem das decisões P01–P10 do PDR e de validação jurídica.</Alert>
       <h2>Assinatura</h2>
       <p>A assinatura é de um dos três boxes do Club (Vila Happy, Vila Essential ou Vila Care), com entrega e cobrança mensais no cartão de crédito e frete grátis nas entregas do box. Cada cão atendido possui uma assinatura própria. O valor e as condições contratadas ficam registrados na versão da oferta aceita; mudanças futuras não alteram ciclos já fechados e só se aplicam conforme a política comunicada.</p>
@@ -84,16 +86,16 @@ export function Terms() {
       <h2>Compras avulsas</h2>
       <p>Produtos, quantidades, descontos, frete, prazo e total são exibidos antes da confirmação. Pedidos não pagos no prazo são cancelados e a reserva de estoque é liberada.</p>
     </div>
+    </>
   );
 }
 
 export function NotFound() {
   return (
-    <div className="wrap page stack">
-      <h1>Essa casinha não existe.</h1>
+    <PageHero tone="patinha" title="Essa casinha" emphasis="não existe." art="dog">
       <p>A página que você procura não está na Vila.</p>
-      <Link to="/" className="btn">Voltar ao início</Link>
-    </div>
+      <Link to="/" className="btn vila-button">Voltar ao início ↗</Link>
+    </PageHero>
   );
 }
 
@@ -117,12 +119,13 @@ export function SimulatedPayment() {
   if (loading) return <Spinner />;
   if (!user) return <div className="wrap page"><Alert tone="info">Entre na sua conta para ver esta fatura. <Link to={`/entrar?next=/pagamento-simulado/${id}`}>Entrar</Link></Alert></div>;
   return (
+    <>
+    <PageHero tone="chamego" label="Fatura de teste" title="Pagamento" emphasis="simulado" compact art={null} />
     <div className="wrap page stack" style={{ maxWidth: '36rem' }}>
-      <p className="eyebrow">Fatura de teste</p>
-      <h1>Pagamento simulado</h1>
       <p className="muted">Esta página substitui a fatura do Asaas quando o backend roda sem chave de API.</p>
       {error && <Alert tone="error">{error}</Alert>}
       {payment && <PaymentBox payment={payment} onChange={setPayment} />}
     </div>
+    </>
   );
 }

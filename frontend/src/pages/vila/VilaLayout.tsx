@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom';
+import { PageHero } from '../../components/PageHero';
 import { useAuth } from '../../lib/auth';
 
 const TABS = [
@@ -16,12 +17,11 @@ const TABS = [
 export default function VilaLayout() {
   const { user, logout } = useAuth();
   return (
+    <>
+    <PageHero tone="chamego" compact art="dog" label="Minha Vila" title="Oi," emphasis={`${user?.full_name.split(' ')[0] ?? ''}.`}>
+      {user?.is_member && <p><span className="badge badge--brand">Membro do Club</span></p>}
+    </PageHero>
     <div className="wrap page vila">
-      <header className="page__head">
-        <p className="eyebrow">Minha Vila</p>
-        <h1>Oi, {user?.full_name.split(' ')[0]}.</h1>
-        {user?.is_member && <p><span className="badge badge--brand">Membro do Club</span></p>}
-      </header>
       <div className="vila__grid">
         <nav className="vila__nav" aria-label="Minha Vila">
           {TABS.map((t) => (
@@ -34,8 +34,8 @@ export default function VilaLayout() {
       <style>{`
         .vila__grid { display: grid; gap: 1.5rem; }
         .vila__nav { display: flex; gap: 0.4rem; overflow-x: auto; padding-bottom: 0.5rem; scrollbar-width: thin; }
-        .vila__nav a, .vila__nav button { white-space: nowrap; text-decoration: none; padding: 0.5rem 0.9rem; border-radius: 999px; border: 1.5px solid var(--line); font-weight: 600; font-size: var(--step--1); background: none; }
-        .vila__nav a.active { background: var(--fucinho); color: var(--chamego); border-color: var(--fucinho); }
+        .vila__nav a, .vila__nav button { white-space: nowrap; text-decoration: none; padding: 0.5rem 0.9rem; border-radius: 999px; border: 1.5px solid transparent; font-weight: 600; font-size: var(--step--1); background: var(--chamego); }
+        .vila__nav a.active { background: var(--terra); color: var(--chamego); border-color: var(--terra); }
         .vila__content { min-width: 0; display: grid; gap: 1.25rem; align-content: start; }
         @media (min-width: 60rem) {
           .vila__grid { grid-template-columns: 15rem 1fr; align-items: start; }
@@ -44,5 +44,6 @@ export default function VilaLayout() {
         }
       `}</style>
     </div>
+    </>
   );
 }

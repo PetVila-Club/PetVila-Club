@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { DogArt } from '../components/Brand';
 import { Alert, Field } from '../components/common';
+import { PageHero } from '../components/PageHero';
 import { api } from '../api/client';
 import { useAuth } from '../lib/auth';
 import { cpfMask } from '../lib/format';
@@ -15,17 +16,10 @@ function useNext() {
 
 function AuthShell({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="wrap page">
-      <div className="grid grid--2" style={{ alignItems: 'center' }}>
-        <div className="stack">
-          <p className="eyebrow">Minha Vila</p>
-          <h1>{title}</h1>
-          <p className="muted">Seus cães, assinaturas, pedidos, entregas e pagamentos em um só lugar.</p>
-          <div style={{ width: '9rem', color: 'var(--terra)' }} aria-hidden="true"><DogArt /></div>
-        </div>
-        <div className="card card--strong">{children}</div>
-      </div>
-    </div>
+    <PageHero tone="patinha" label="Minha Vila" title={title} art={null} aside={<div className="card auth-card">{children}</div>}>
+      <p>Seus cães, assinaturas, pedidos, entregas e pagamentos em um só lugar.</p>
+      <div className="auth-dog" aria-hidden="true"><span /><DogArt /></div>
+    </PageHero>
   );
 }
 

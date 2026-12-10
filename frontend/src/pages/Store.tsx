@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import type { Department, ProductSummary } from '../api/types';
 import { ProductCard } from '../components/Cards';
 import { Alert, Empty, Spinner } from '../components/common';
+import { PageHero } from '../components/PageHero';
 import { useAuth } from '../lib/auth';
 import { findSection } from '../lib/departments';
 import { useApi } from '../lib/useApi';
@@ -35,29 +36,35 @@ export default function Store() {
     return Number(hasMember(b)) - Number(hasMember(a));
   });
 
-  const title = q ? `Resultados para “${q}”` : sub?.name || department?.name || 'Todos os produtos';
+  const title = sub?.name || department?.name || 'Todos os produtos';
   const go = (next: Record<string, string>) => setParams(next, { replace: true });
   const openDept = department?.slug ?? null;
 
   return (
+    <>
+      <PageHero
+        tone={department ? 'chamego' : 'patinha'}
+        label={q ? 'Busca na loja' : department ? 'A loja da sua Vila' : 'Cada momento tem seu cuidado'}
+        title={q ? <>Resultados para “{q}”</> : title}
+        emphasis={!q && !department ? 'da Vila.' : undefined}
+        art={department ? { category: department.slug } : 'boxes'}
+        compact={Boolean(q || sub)}
+        crumbs={<>
+          <Link to="/">Início</Link> / <Link to="/loja">Loja</Link>
+          {department && <> / {sub ? <Link to={`/loja?section=${department.slug}`}>{department.name}</Link> : <span>{department.name}</span>}</>}
+          {sub && <> / <span>{sub.name}</span></>}
+        </>}
+      >
+        {!q && !department && <p>Brinquedos, snacks, higiene e alimentação, com o mesmo olhar da curadoria PetVila.</p>}
+        {department && !sub && department.children.length > 0 && (
+          <div className="shop__subs" role="group" aria-label={`Subcategorias de ${department.name}`}>
+            {department.children.map((c) => (
+              <button key={c.slug} type="button" onClick={() => go({ section: c.slug })}>{c.name}</button>
+            ))}
+          </div>
+        )}
+      </PageHero>
     <div className="wrap shop">
-      <nav className="shop__crumbs small muted" aria-label="Trilha">
-        <Link to="/">Início</Link> / <Link to="/loja">Loja</Link>
-        {department && <> / {sub ? <Link to={`/loja?section=${department.slug}`}>{department.name}</Link> : <span>{department.name}</span>}</>}
-        {sub && <> / <span>{sub.name}</span></>}
-      </nav>
-      <header className="shop__head">
-        <h1>{title}</h1>
-      </header>
-
-      {department && !sub && department.children.length > 0 && (
-        <div className="shop__subs" role="group" aria-label={`Subcategorias de ${department.name}`}>
-          {department.children.map((c) => (
-            <button key={c.slug} type="button" onClick={() => go({ section: c.slug })}>{c.name}</button>
-          ))}
-        </div>
-      )}
-
       {!user?.is_member && (
         <Link to="/planos" className="shop__club">
           <span><strong>Preço de membro:</strong> quem assina o Club paga menos nos produtos marcados.</span>
@@ -109,5 +116,6 @@ export default function Store() {
         </section>
       </div>
     </div>
+    </>
   );
 }
