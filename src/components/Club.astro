@@ -10,6 +10,7 @@ const rows = 7 + (club.plans.some((p) => 'originals' in p && p.originals) ? 1 : 
 
 <section class="club" id="club" aria-labelledby="club-title" data-modality={club.defaultModality} style={`--rows:${rows}`}>
   <div class="wrap club__wrap">
+    <p class="vila-label club__label" data-reveal>Os três boxes</p>
     <h2 id="club-title" class="club__title" data-reveal>{club.headline}</h2>
     <div class="club__box" aria-hidden="true" data-reveal style="--reveal-i:1"><BoxPhoto sizes="15rem" /></div>
 
@@ -447,4 +448,22 @@ const rows = 7 + (club.plans.some((p) => 'originals' in p && p.originals) ? 1 : 
       rotate: 25deg;
     }
   }
+
+  /* Visual da loja: um box em cada cor da paleta, sem borda; Store em bloco terra */
+  .club__label { margin-bottom: 1rem; }
+  .plan { border: 0; background: var(--chamego); border-radius: 2rem; }
+  .plan[data-plan='essential'] { background: var(--patinha); color: var(--fucinho); }
+  .plan[data-plan='essential'] .plan__tagline { color: var(--chamego); }
+  .plan[data-plan='essential'] .plan__commit, .plan[data-plan='essential'] .plan__copy { color: var(--fucinho); }
+  .plan--core { background: var(--terra); }
+  .plan__blob { border-radius: 50%; width: 15rem; left: auto; right: -5rem; top: -5rem; translate: none; scale: 1; opacity: 1; }
+  .plan:not(.plan--core) .plan__blob { background: var(--paper); }
+  .plan[data-plan='essential'] .plan__blob { background: color-mix(in srgb, var(--chamego) 35%, var(--patinha)); }
+  .plan--core .plan__blob { background: color-mix(in srgb, var(--patinha) 40%, var(--terra)); }
+  .plan.is-hot .plan__blob, .plan:focus-within .plan__blob { scale: 1.08; rotate: none; }
+  .plan__badge { background: var(--patinha); color: var(--fucinho); border: 0; }
+  .club__mod span { background: #fff; border-color: transparent; }
+  .store { background: var(--terra); border-radius: 2rem; overflow: visible; }
+  .store::before { display: none; }
+  .store__title-2 { color: var(--patinha); }
 </style>

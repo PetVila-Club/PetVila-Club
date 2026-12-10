@@ -9,7 +9,7 @@ const caption = (n: number) => cf.cycleCaptions[n];
 <section class="how" id="como-funciona" aria-labelledby="how-title" data-how data-cycle={defaultCycle}>
   <div class="wrap">
     <div class="how__head">
-      <h2 id="how-title" class="how__title" data-reveal>{cf.headline}</h2>
+      <h2 id="how-title" class="how__title" data-reveal><span class="vila-label how__label" aria-hidden="true">É simples fazer parte</span>{cf.headline}</h2>
       <p class="how__intro" data-reveal style="--reveal-i:1">{cf.intro}</p>
     </div>
 
@@ -342,4 +342,12 @@ const caption = (n: number) => cf.cycleCaptions[n];
       grid-template-columns: repeat(12, minmax(0, 1fr));
     }
   }
+
+  /* Visual da loja: faixa chamego com os passos em blocos papel */
+  .how { background: var(--chamego); padding-block: var(--section); }
+  .how__label { margin-bottom: 1.25rem; }
+  .how__steps { display: grid; gap: 0.9rem; }
+  .how__step { background: var(--paper); border-radius: 1.5rem; padding: clamp(1.4rem, 3vw, 2.5rem); border: 0; }
+  .how__vila { background: var(--chamego); border-color: transparent; }
+  .how__vila--core { background: var(--terra); }
 </style>

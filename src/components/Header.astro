@@ -5,7 +5,7 @@ import { cta } from '../content/copy';
 
 <header class="hdr" data-header>
   <div class="hdr__in wrap">
-    <a href="#topo" class="hdr__home" aria-label="PetVila Club, voltar ao início"><Logo height="2.5rem" /></a>
+    <a href="#topo" class="hdr__home" aria-label="PetVila Club, voltar ao início"><Logo height="2.25rem" /></a>
     <nav aria-label="Seções" class="hdr__nav">
       <a href="#rotina">A rotina</a>
       <a href="#curadoria">Curadoria</a>
@@ -20,22 +20,23 @@ import { cta } from '../content/copy';
 </header>
 
 <style>
+  /* Menu flutuante, igual ao da loja: barra chamego arredondada com sombra. */
   .hdr {
     position: fixed;
-    inset: 0 0 auto;
+    inset: 0.75rem clamp(0.75rem, 2.4vw, 2.5rem) auto;
     z-index: 50;
-    padding-block: 0.9rem;
+    padding-block: 0.6rem;
+    background: var(--chamego);
+    border: 1px solid var(--line);
+    border-radius: 1.25rem;
+    box-shadow: 0 5px 0 #301f0317;
     transition:
       transform 500ms var(--ease-out),
       background-color 300ms ease,
       box-shadow 300ms ease;
   }
-  .hdr.is-scrolled {
-    background: color-mix(in srgb, var(--chamego) 92%, transparent);
-    box-shadow: 0 1px 0 var(--line);
-  }
   .hdr.is-hidden {
-    transform: translateY(-110%);
+    transform: translateY(-130%);
   }
   .hdr__in {
     display: flex;
@@ -50,7 +51,8 @@ import { cta } from '../content/copy';
   .hdr__nav {
     display: none;
     gap: 2rem;
-    font-weight: 500;
+    font-weight: 700;
+    font-size: 0.9rem;
   }
   .hdr__nav a {
     text-decoration: none;
@@ -63,15 +65,14 @@ import { cta } from '../content/copy';
     background-size: 100% 2px;
   }
   .hdr__cta {
-    border: 1.5px solid var(--fucinho);
-    background: transparent;
+    border: 0;
+    background: var(--patinha);
+    color: var(--fucinho);
     border-radius: 999px;
-    padding: 0.6rem 1.1rem;
+    padding: 0.6rem 1.2rem;
     min-height: 2.75rem;
-    font-weight: 700;
-    font-size: 0.85rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-weight: 800;
+    font-size: 0.9rem;
     transition: background-color 250ms ease, color 250ms ease;
   }
   .hdr__cta:hover {

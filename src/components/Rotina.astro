@@ -14,6 +14,7 @@ const looks = [
 
 <section class="rot" id="rotina" aria-labelledby="rot-title" data-rotina style={`--n:${rotina.moments.length}`}>
   <header class="rot__head wrap">
+    <p class="vila-label rot__label" data-reveal>Cada momento tem seu cuidado</p>
     <h2 id="rot-title" class="rot__title" data-reveal>{rotina.headline}</h2>
     <p class="rot__intro" data-reveal style="--reveal-i:1">{rotina.intro}</p>
   </header>
@@ -270,4 +271,5 @@ const looks = [
       transform: scaleX(var(--p, 0));
     }
   }
+  .rot__label { margin-bottom: 1.25rem; }
 </style>

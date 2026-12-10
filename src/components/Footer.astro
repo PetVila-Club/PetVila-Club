@@ -25,6 +25,7 @@ const year = new Date().getFullYear();
       {site.legalName && <p>{site.legalName}{site.cnpj && ` · CNPJ ${site.cnpj}`}</p>}
     </div>
   </div>
+  <div class="wrap ftr__signature" aria-hidden="true"><Logo tone="light" height="auto" /></div>
 </footer>
 
 <style>
@@ -87,4 +88,8 @@ const year = new Date().getFullYear();
       grid-column: 1 / -1;
     }
   }
+
+  /* Assinatura ampliada do logo, igual ao rodapé da loja */
+  .ftr__signature { padding-top: 3rem; overflow: hidden; }
+  .ftr .ftr__signature :global(.logo), .ftr .ftr__signature :global(svg) { width: 100%; height: auto; }
 </style>

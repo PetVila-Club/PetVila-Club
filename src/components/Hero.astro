@@ -5,25 +5,25 @@ import BoxPhoto from './BoxPhoto.astro';
 import { photos } from '../content/photos';
 import { hero } from '../content/copy';
 const words = hero.headline.split(' ');
+// As duas últimas palavras ("da rotina.") ganham o destaque em chamego com o traço, como na home da loja.
+const emphasisFrom = words.length - 2;
 ---
 
 <section class="hero" id="topo" data-parallax-scope>
-  <!-- Elementos gráficos provisórios: substituir pelas ilustrações oficiais do brand book. -->
   <div class="hero__art">
-    <div aria-hidden="true" class="hero__shape hero__shape--sun" data-depth="-18" data-scroll-speed="0.25"></div>
-    <div aria-hidden="true" class="hero__shape hero__shape--dot" data-depth="30" data-scroll-speed="0.2"></div>
-    <div aria-hidden="true" class="hero__shape hero__shape--ring" data-depth="12" data-scroll-speed="0.4"></div>
+    <div aria-hidden="true" class="hero__shape hero__shape--sun" data-depth="-10" data-scroll-speed="0.15"></div>
     <div class="hero__photo" data-depth="-8" data-scroll-speed="0.12">
       <Photo photo={photos.hero} shape="arch" ratio="3:4" sizes="(min-width: 760px) 24rem, 40vw" priority class="hero__ph" />
     </div>
-    <div aria-hidden="true" class="hero__ill" data-depth="22" data-scroll-speed="-0.3"><BoxPhoto sizes="(min-width: 760px) 18rem, 30vw" priority /></div>
-    <svg aria-hidden="true" class="hero__squiggle" data-depth="-26" viewBox="0 0 220 60"><path d="M4 40 C 30 4, 52 4, 70 32 S 110 58, 130 28 S 178 2, 216 30" fill="none" stroke="var(--fucinho)" stroke-width="4" stroke-linecap="round" pathLength="1" /></svg>
+    <div aria-hidden="true" class="hero__ill" data-depth="22" data-scroll-speed="-0.3"><BoxPhoto sizes="(min-width: 760px) 20rem, 34vw" priority /></div>
+    <div aria-hidden="true" class="hero__sticker" data-depth="14">Escolhido<br />com cuidado.<span>Feito para ele.</span></div>
   </div>
 
   <div class="hero__content wrap">
+    <p class="vila-label hero__in" style="--i:0">PetVila Club</p>
     <h1 class="hero__title" aria-label={hero.headline}>
       {words.map((w, i) => (
-        <span class="hero__word" aria-hidden="true"><span style={`--i:${i}`}>{w}</span></span>
+        <span class:list={['hero__word', { 'hero__word--em': i >= emphasisFrom }]} aria-hidden="true"><span style={`--i:${i}`}>{w}</span></span>
       ))}
     </h1>
     <div class="hero__cta hero__in" style="--i:6">
@@ -41,9 +41,10 @@ const words = hero.headline.split(' ');
     min-height: 100svh;
     display: grid;
     align-items: end;
-    padding-block: 7rem clamp(3rem, 8vh, 5.5rem);
+    padding-block: 8rem clamp(3rem, 8vh, 5.5rem);
     overflow: clip;
     isolation: isolate;
+    background: var(--patinha);
   }
   .hero__art {
     position: absolute;
@@ -58,67 +59,89 @@ const words = hero.headline.split(' ');
     will-change: translate;
   }
   .hero__shape--sun {
-    width: min(58vw, 34rem);
+    width: min(52vw, 44rem);
     aspect-ratio: 1;
-    right: -12vw;
-    top: 8vh;
+    right: -6vw;
+    top: 14vh;
     border-radius: 50%;
-    background: var(--patinha);
+    background: var(--chamego);
   }
-  .hero__shape--dot {
-    width: 4.5rem;
-    aspect-ratio: 1;
+  .hero__shape--sun::after {
+    content: '';
+    position: absolute;
+    inset: -1rem;
+    border: 1px solid var(--chamego);
     border-radius: 50%;
-    background: var(--fucinho);
-    /* Longe do título: canto inferior direito, junto da foto. Sobe no scroll, nunca desce sobre o texto. */
-    right: 5vw;
-    top: 70vh;
   }
-  .hero__shape--ring {
-    width: 9rem;
-    aspect-ratio: 1;
+  .hero__sticker {
+    right: 36vw;
+    top: 68vh;
+    width: 10rem;
+    height: 10rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
     border-radius: 50%;
-    border: 3px solid var(--terra);
-    right: 40vw;
-    top: 12vh;
+    background: var(--terra);
+    color: var(--chamego);
+    outline: 1px dashed var(--chamego);
+    outline-offset: -9px;
+    font-size: 1.1rem;
+    line-height: 1.1;
+    font-weight: 800;
+    rotate: -12deg;
+  }
+  .hero__sticker span {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-top: 0.7rem;
+    font-weight: 500;
+  }
+  .hero .vila-label {
+    margin-bottom: 1.25rem;
+  }
+  .hero__word--em {
+    color: var(--chamego);
+    position: relative;
+  }
+  .hero__word--em:last-child::after {
+    content: '';
+    position: absolute;
+    height: 6px;
+    background: var(--chamego);
+    bottom: 0;
+    left: 0;
+    right: 0;
+    border-radius: 50%;
+    transform: rotate(-3deg);
   }
   .hero__photo {
     width: min(42vw, 23rem);
     aspect-ratio: 3 / 4;
     right: 9vw;
-    top: 17vh;
+    top: 19vh;
     rotate: 4deg;
   }
   /* Foto real das caixas PetVila, recortada. */
   .hero__ill {
-    width: min(22vw, 18rem);
-    right: 31vw;
-    top: 44vh;
-    filter: drop-shadow(0 1.2rem 1.4rem color-mix(in srgb, var(--fucinho) 22%, transparent));
+    width: min(24vw, 20rem);
+    right: 29vw;
+    top: 40vh;
+    rotate: -9deg;
+    filter: drop-shadow(0 2rem 1.5rem #562a2233);
   }
   .hero :global(.hero__ph) {
     width: 100%;
     height: 100%;
   }
-  .hero__squiggle {
-    width: 13rem;
-    left: 44vw;
-    top: 9vh;
-  }
-  .motion .hero__squiggle path {
-    stroke-dasharray: 1;
-    stroke-dashoffset: 1;
-    animation: draw 1.6s 0.9s var(--ease-out) forwards;
-  }
-  @keyframes draw {
-    to { stroke-dashoffset: 0; }
-  }
-
   .hero__content {
     position: relative;
   }
   .hero__title {
-    font-size: clamp(3.2rem, 1.4rem + 6.2vw, 8.25rem);
+    font-size: clamp(3.2rem, 1.4rem + 5.6vw, 7.4rem);
     max-width: 11ch;
     line-height: 0.92;
     margin-bottom: 2.25rem;
@@ -160,12 +183,11 @@ const words = hero.headline.split(' ');
       padding-top: 50svh;
       padding-bottom: 1.5rem;
     }
-    .hero__shape--sun { width: 64vw; right: -20vw; top: 13svh; }
-    .hero__photo { width: 36vw; right: 12vw; top: 15svh; }
-    .hero__ill { width: 27vw; right: auto; left: 11vw; top: 22svh; }
-    .hero__shape--ring { width: 4.5rem; right: auto; left: 34vw; top: 14svh; }
-    .hero__shape--dot { width: 2.2rem; right: auto; left: 6vw; top: 17svh; }
-    .hero__squiggle { width: 6.5rem; left: 6vw; top: 41svh; }
+    .hero__shape--sun { width: 78vw; right: -8vw; top: 12svh; }
+    .hero__photo { width: 38vw; right: 10vw; top: 14svh; }
+    .hero__ill { width: 34vw; right: auto; left: 10vw; top: 24svh; }
+    .hero__sticker { width: 6.5rem; height: 6.5rem; font-size: 0.8rem; right: auto; left: 4vw; top: 12svh; }
+    .hero__sticker span { font-size: 0.45rem; }
     .hero__title { font-size: clamp(2.6rem, 12vw, 4.4rem); margin-bottom: 1rem; }
     .hero :global(.ph__tag) { font-size: 0.55rem; margin: 10%; }
   }
