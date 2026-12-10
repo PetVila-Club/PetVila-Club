@@ -1,17 +1,18 @@
 /* Faixa do Club */
 .topbar { overflow: hidden; background: var(--terra); color: var(--chamego); font-size: var(--step--1); }
-.topbar__track { display: flex; width: max-content; animation: topbar-scroll 30s linear infinite; }
-.topbar__in { flex: 0 0 auto; min-width: 100vw; padding: 0.5rem 3rem; text-align: center; white-space: nowrap; }
+.topbar__track { display: flex; width: max-content; animation: topbar-scroll 60s linear infinite; }
+.topbar__in { display: flex; justify-content: space-around; flex: 0 0 auto; min-width: 100vw; text-align: center; white-space: nowrap; }
+.topbar__in p { flex: 0 0 auto; padding: 0.5rem 1.5rem; }
 .topbar:hover .topbar__track { animation-play-state: paused; }
 /* Keep the keyboard link visible and avoid repeated announcements. */
 .topbar:focus-within .topbar__track { animation: none; width: 100%; }
-.topbar:focus-within .topbar__in { min-width: 0; width: 100%; white-space: normal; }
-.topbar:focus-within .topbar__in[aria-hidden] { display: none; }
+.topbar:focus-within .topbar__in { display: block; min-width: 0; width: 100%; white-space: normal; }
+.topbar:focus-within [aria-hidden] { display: none; }
 @keyframes topbar-scroll { to { transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) {
   .topbar__track { animation: none; width: 100%; }
-  .topbar__in { min-width: 0; width: 100%; padding-inline: var(--gutter); white-space: normal; }
-  .topbar__in[aria-hidden] { display: none; }
+  .topbar__in { display: block; min-width: 0; width: 100%; padding-inline: var(--gutter); white-space: normal; }
+  .topbar [aria-hidden] { display: none; }
 }
 .topbar a { font-weight: 700; color: var(--chamego); margin-left: 0.35rem; text-underline-offset: 3px; }
 
