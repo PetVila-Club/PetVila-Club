@@ -391,3 +391,14 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-banner-card__pos { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--a-line); font-size: 0.8rem; font-weight: 700; }
 @media (max-width: 720px) { .adm-banner-card__grid { grid-template-columns: 1fr; } }
 .adm-note--warn { color: var(--a-warn, #8a4b00); font-weight: 600; margin-top: 0.5rem; }
+.adm-photo--wide { aspect-ratio: 16 / 7.5; width: 260px; }
+.adm-photo--tall { aspect-ratio: 9 / 14; width: 112px; }
+.adm-colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; margin-top: 0.35rem; }
+.adm-color { display: grid; gap: 0.3rem; padding: 0.55rem; border: 1px solid var(--a-line); border-radius: 10px; }
+.adm-color.is-custom { border-color: var(--a-accent, #e25d28); }
+.adm-color__label { font-size: 0.78rem; font-weight: 600; }
+.adm-color input[type="color"] { width: 2.2rem; height: 2rem; padding: 0; border: 1px solid var(--a-line); border-radius: 6px; background: none; flex: none; }
+.adm-color__hex { width: 100%; min-width: 0; font-family: ui-monospace, monospace; font-size: 0.8rem; }
+.adm-color__swatches { display: flex; gap: 0.25rem; align-items: center; }
+.adm-color__swatches button { width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 1px solid #0003; padding: 0; cursor: pointer; }
+.adm-color__swatches .adm-color__reset { width: auto; height: auto; border: 0; background: none; font-size: 0.9rem; margin-left: auto; }

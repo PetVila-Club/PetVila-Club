@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HomeBanner } from '../../api/types';
 import { CampaignSlide } from '../../components/CampaignCarousel';
-import { adminApi, type AdminHomeBanner, type AdminHomeBanners, type Campaign, uploadBannerImage, useAdminApi } from '../api';
+import { adminApi, type AdminHomeBanner, type BannerImageSlot, type AdminHomeBanners, type Campaign, uploadBannerImage, useAdminApi } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Loading, PageHeader, useAction, useAdmin } from '../ui';
 
 const THEMES = [
@@ -13,12 +13,38 @@ const VISUALS = [
   { value: 'boxes', label: 'Arte das caixas PetVila' },
   { value: 'photo_round', label: 'Foto em círculo' },
   { value: 'photo', label: 'Foto livre (PNG recortado fica melhor)' },
+  { value: 'none', label: 'Nenhuma (só texto, bom com imagem de fundo)' },
 ] as const;
 const STATUS_TONE: Record<AdminHomeBanner['status'], 'ok' | 'warn' | 'danger' | 'info' | ''> = {
   live: 'ok', scheduled: 'info', ended: '', off: '', no_picture: 'warn',
 };
 
 type Draft = Partial<AdminHomeBanner>;
+type ColorField = 'bg_color' | 'text_color' | 'emphasis_color' | 'button_color' | 'button_text_color';
+
+/** Cores de cada conjunto: valem quando a cor livre fica vazia. */
+const THEME_COLORS: Record<string, Record<ColorField, string>> = {
+  patinha: { bg_color: '#e25d28', text_color: '#301f03', emphasis_color: '#ffe1bc', button_color: '#301f03', button_text_color: '#ffe1bc' },
+  terra: { bg_color: '#562a22', text_color: '#ffe1bc', emphasis_color: '#ffe1bc', button_color: '#ffe1bc', button_text_color: '#301f03' },
+  chamego: { bg_color: '#ffe1bc', text_color: '#301f03', emphasis_color: '#562a22', button_color: '#301f03', button_text_color: '#ffe1bc' },
+};
+const COLOR_FIELDS: { key: ColorField; label: string }[] = [
+  { key: 'bg_color', label: 'Fundo' }, { key: 'text_color', label: 'Texto' }, { key: 'emphasis_color', label: 'Destaque do título' },
+  { key: 'button_color', label: 'Botão' }, { key: 'button_text_color', label: 'Texto do botão' },
+];
+const PALETTE = ['#e25d28', '#ffe1bc', '#562a22', '#301f03', '#ffffff'];
+
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** Contraste WCAG entre duas cores #rrggbb (1 a 21). */
+function contrast(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+}
+const isHex = (v?: string) => !!v && /^#[0-9a-fA-F]{6}$/.test(v);
 
 /** "2026-12-24T10:00:00-03:00" → "2026-12-24T10:00" no fuso do navegador (para <input type="datetime-local">). */
 function toLocalInput(iso: string | null | undefined): string {
@@ -37,11 +63,13 @@ function period(b: AdminHomeBanner): string {
   return 'sem prazo';
 }
 
-function asStoreBanner(d: Draft, localPicture?: string): HomeBanner {
+function asStoreBanner(d: Draft, localPicture?: string, bg?: { background: string; background_mobile: string }): HomeBanner {
   return {
+    background: bg ? bg.background : d.background_image || '', background_mobile: bg ? bg.background_mobile : d.background_image_mobile || '',
     id: d.id ?? 0, title: d.title || 'Título do banner', emphasis: d.emphasis || '', intro: d.intro || '',
     description: d.description || '', cta_label: d.cta_label || 'Texto do botão', cta_url: d.cta_url || '/loja',
     secondary_label: d.secondary_label || '', secondary_url: d.secondary_url || '', theme: d.theme || 'patinha',
+    colors: { bg: d.bg_color || undefined, text: d.text_color || undefined, emphasis: d.emphasis_color || undefined, button: d.button_color || undefined, button_text: d.button_text_color || undefined },
     visual: d.visual || 'boxes', picture: localPicture || d.picture || '', image_alt: d.image_alt || '',
   };
 }
@@ -156,8 +184,14 @@ export default function Banners() {
 function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | null; canEdit: boolean; onClose: () => void; onSaved: () => void }) {
   const { me, toast } = useAdmin();
   const [d, setD] = useState<Draft | null>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [filePreview, setFilePreview] = useState('');
+  const [files, setFiles] = useState<Partial<Record<BannerImageSlot, File>>>({});
+  const [previews, setPreviews] = useState<Partial<Record<BannerImageSlot, string>>>({});
+  const setFile = (slot: BannerImageSlot, f: File | null) => setFiles((cur) => {
+    const next = { ...cur };
+    if (f) next[slot] = f; else delete next[slot];
+    return next;
+  });
+  const filePreview = previews.main || '';
   const { busy, run } = useAction();
   const products = useAdminApi<{ id: number; name: string; picture: string }[]>(draft ? '/admin/home-banners/products/' : null);
   const campaigns = useAdminApi<Campaign[]>(draft && me.can.marketing_view ? '/admin/campaigns/' : null);
@@ -165,13 +199,12 @@ function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | nul
   const set = (patch: Draft) => setD({ ...cur, ...patch });
 
   useEffect(() => {
-    if (!file) { setFilePreview(''); return; }
-    const url = URL.createObjectURL(file);
-    setFilePreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+    const urls = Object.fromEntries(Object.entries(files).map(([k, f]) => [k, URL.createObjectURL(f as File)]));
+    setPreviews(urls);
+    return () => Object.values(urls).forEach((u) => URL.revokeObjectURL(u));
+  }, [files]);
 
-  const close = () => { setD(null); setFile(null); onClose(); };
+  const close = () => { setD(null); setFiles({}); onClose(); };
   const missing = cur && [
     !cur.name?.trim() && 'nome interno', !cur.title?.trim() && 'título', !cur.cta_label?.trim() && 'texto do botão',
     !cur.cta_url?.trim() && 'link do botão',
@@ -181,17 +214,17 @@ function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | nul
     if (missing && missing.length) { toast(`Falta preencher: ${missing.join(', ')}.`, 'error'); return; }
     run(async () => {
       const body: Record<string, unknown> = { ...cur };
-      for (const k of ['id', 'image', 'picture', 'status', 'status_label', 'product_name', 'campaign_name', 'theme_label', 'visual_label', 'updated_at', 'position']) delete body[k];
+      for (const k of ['id', 'image', 'background_image', 'background_image_mobile', 'picture', 'status', 'status_label', 'product_name', 'campaign_name', 'theme_label', 'visual_label', 'updated_at', 'position']) delete body[k];
       const saved = cur.id ? await adminApi.patch<AdminHomeBanner>(`/home-banners/${cur.id}/`, body) : await adminApi.post<AdminHomeBanner>('/home-banners/', body);
-      if (file) await uploadBannerImage(saved.id, file);
-      setD(null); setFile(null);
+      for (const [slot, f] of Object.entries(files)) await uploadBannerImage(saved.id, f as File, slot as BannerImageSlot);
+      setD(null); setFiles({});
       onSaved();
     }, 'Banner salvo');
   };
-  const removeImage = () => cur?.id && run(async () => {
-    const fresh = await adminApi.del<AdminHomeBanner>(`/home-banners/${cur.id}/image/`);
-    setD({ ...cur, image: fresh.image, picture: fresh.picture });
-  }, 'Foto removida');
+  const removeImage = (slot: BannerImageSlot = 'main') => cur?.id && run(async () => {
+    const fresh = await adminApi.del<AdminHomeBanner>(`/home-banners/${cur.id}/image/?slot=${slot}`);
+    setD({ ...cur, image: fresh.image, picture: fresh.picture, background_image: fresh.background_image, background_image_mobile: fresh.background_image_mobile });
+  }, 'Imagem removida');
   const remove = () => {
     if (!cur?.id || !window.confirm(`Excluir o banner “${cur.name}”? Se quiser só tirar da loja, use Desativar.`)) return;
     run(async () => { await adminApi.del(`/home-banners/${cur.id}/`); setD(null); onSaved(); }, 'Banner excluído');
@@ -199,7 +232,8 @@ function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | nul
 
   const productPicture = products.data?.find((p) => p.id === cur?.product)?.picture;
   const shownPicture = filePreview || (cur?.image ? cur.picture : '') || productPicture || '';
-  const needsPhoto = cur?.visual && cur.visual !== 'boxes';
+  const needsPhoto = cur?.visual === 'photo' || cur?.visual === 'photo_round';
+  const bgShown = { background: previews.background || cur?.background_image || '', background_mobile: previews.background_mobile || cur?.background_image_mobile || '' };
 
   return (
     <Drawer open={!!draft} wide title={cur?.id ? `Banner: ${cur.name}` : 'Novo banner'} onClose={close}
@@ -208,7 +242,7 @@ function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | nul
       {cur && (
         <>
           <p className="adm-field__label">Prévia (como fica na loja)</p>
-          <Preview banner={asStoreBanner(cur, shownPicture)} />
+          <Preview banner={asStoreBanner(cur, shownPicture, bgShown)} />
           {needsPhoto && !shownPicture && <p className="adm-note adm-note--warn">Este banner precisa de foto: envie uma ou escolha um produto. Sem foto ele não aparece na loja.</p>}
           {missing && missing.length > 0 && <p className="adm-note">Falta preencher: {missing.join(', ')}.</p>}
 
@@ -226,10 +260,12 @@ function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | nul
             <Field label="Link secundário: texto" hint="Opcional. Ex.: Conheça o Club"><input value={cur.secondary_label || ''} onChange={(e) => set({ secondary_label: e.target.value })} disabled={!canEdit} maxLength={40} /></Field>
             <Field label="Link secundário: endereço"><input value={cur.secondary_url || ''} onChange={(e) => set({ secondary_url: e.target.value })} disabled={!canEdit} maxLength={300} placeholder="/planos" /></Field>
 
-            <Field label="Cores"><select value={cur.theme} onChange={(e) => set({ theme: e.target.value as Draft['theme'] })} disabled={!canEdit}>
+            <Field label="Cores (conjunto)"><select value={cur.theme} onChange={(e) => set({ theme: e.target.value as Draft['theme'] })} disabled={!canEdit}>
               {THEMES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select></Field>
             <Field label="Imagem do banner"><select value={cur.visual} onChange={(e) => set({ visual: e.target.value as Draft['visual'] })} disabled={!canEdit}>
               {VISUALS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select></Field>
+
+            <ColorEditor cur={cur} canEdit={canEdit} set={set} />
 
             {needsPhoto && (
               <>
@@ -241,7 +277,7 @@ function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | nul
                         {canEdit && (
                           <figcaption className="adm-photo__actions">
                             <button type="button" className="is-danger" disabled={busy} aria-label="Remover foto" title="Remover foto"
-                              onClick={() => (filePreview ? setFile(null) : removeImage())}>✕</button>
+                              onClick={() => (filePreview ? setFile('main', null) : removeImage('main'))}>✕</button>
                           </figcaption>
                         )}
                       </figure>
@@ -249,7 +285,7 @@ function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | nul
                     {canEdit && (
                       <label className={`adm-photo adm-photo--add ${busy ? 'is-busy' : ''}`}>
                         <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
-                          onChange={(e) => { setFile(e.target.files?.[0] || null); e.target.value = ''; }} />
+                          onChange={(e) => { setFile('main', e.target.files?.[0] || null); e.target.value = ''; }} />
                         <span aria-hidden>+</span>
                         <small>{filePreview || cur.image ? 'Trocar foto' : 'Enviar foto'}</small>
                       </label>
@@ -266,6 +302,15 @@ function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | nul
               </>
             )}
 
+            <Field label="Imagem de fundo" wide hint="Opcional. Cobre o banner inteiro, atrás do texto; a cor escolhida vira um véu à esquerda para o texto continuar legível. Horizontal, 1920×900 ou maior.">
+              <ImageSlot url={bgShown.background} canEdit={canEdit} busy={busy} wide label={bgShown.background ? 'Trocar fundo' : 'Enviar fundo'}
+                onPick={(f) => setFile('background', f)} onRemove={() => (previews.background ? setFile('background', null) : removeImage('background'))} />
+            </Field>
+            <Field label="Imagem de fundo no celular" wide hint="Opcional. Vertical (ex.: 1080×1600). Sem ela, o celular usa a imagem de fundo acima.">
+              <ImageSlot url={bgShown.background_mobile} canEdit={canEdit} busy={busy} label={bgShown.background_mobile ? 'Trocar' : 'Enviar'}
+                onPick={(f) => setFile('background_mobile', f)} onRemove={() => (previews.background_mobile ? setFile('background_mobile', null) : removeImage('background_mobile'))} />
+            </Field>
+
             <Field label="Aparece a partir de" hint="Vazio = já aparece."><input type="datetime-local" value={toLocalInput(cur.starts_at)} onChange={(e) => set({ starts_at: fromLocalInput(e.target.value) })} disabled={!canEdit} /></Field>
             <Field label="Sai do ar em" hint="Vazio = sem prazo."><input type="datetime-local" value={toLocalInput(cur.ends_at)} onChange={(e) => set({ ends_at: fromLocalInput(e.target.value) })} disabled={!canEdit} /></Field>
             {me.can.marketing_view && (
@@ -280,5 +325,72 @@ function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | nul
         </>
       )}
     </Drawer>
+  );
+}
+
+function ImageSlot({ url, canEdit, busy, label, wide, onPick, onRemove }: {
+  url: string; canEdit: boolean; busy: boolean; label: string; wide?: boolean; onPick: (f: File) => void; onRemove: () => void;
+}) {
+  return (
+    <div className="adm-photos">
+      {url && (
+        <figure className={`adm-photo ${wide ? 'adm-photo--wide' : 'adm-photo--tall'}`}>
+          <img src={url} alt="" />
+          {canEdit && (
+            <figcaption className="adm-photo__actions">
+              <button type="button" className="is-danger" disabled={busy} aria-label="Remover imagem" title="Remover imagem" onClick={onRemove}>✕</button>
+            </figcaption>
+          )}
+        </figure>
+      )}
+      {canEdit && (
+        <label className={`adm-photo adm-photo--add ${busy ? 'is-busy' : ''}`}>
+          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onPick(f); }} />
+          <span aria-hidden>+</span>
+          <small>{label}</small>
+        </label>
+      )}
+    </div>
+  );
+}
+
+function ColorEditor({ cur, canEdit, set }: { cur: Draft; canEdit: boolean; set: (p: Draft) => void }) {
+  const base = THEME_COLORS[cur.theme || 'patinha'];
+  const eff = (k: ColorField) => (isHex(cur[k] as string) ? (cur[k] as string).toLowerCase() : base[k]);
+  const warnings: string[] = [];
+  if (contrast(eff('text_color'), eff('bg_color')) < 4.5) warnings.push('o texto está com pouco contraste com o fundo');
+  if (contrast(eff('emphasis_color'), eff('bg_color')) < 3) warnings.push('o destaque do título some no fundo');
+  if (contrast(eff('button_text_color'), eff('button_color')) < 4.5) warnings.push('o texto do botão está difícil de ler');
+  const custom = COLOR_FIELDS.some(({ key }) => cur[key]);
+  return (
+    <div className="adm-field adm-field--wide">
+      <span className="adm-field__label">Cores livres {custom && canEdit && (
+        <button type="button" className="adm-link" onClick={() => set(Object.fromEntries(COLOR_FIELDS.map(({ key }) => [key, ''])) as Draft)}>voltar todas ao conjunto</button>
+      )}</span>
+      <div className="adm-colors">
+        {COLOR_FIELDS.map(({ key, label }) => {
+          const value = (cur[key] as string) || '';
+          return (
+            <div key={key} className={`adm-color ${value ? 'is-custom' : ''}`}>
+              <span className="adm-color__label">{label}</span>
+              <span className="adm-row" style={{ gap: '0.35rem' }}>
+                <input type="color" value={eff(key)} disabled={!canEdit} aria-label={`${label}: escolher cor`}
+                  onChange={(e) => set({ [key]: e.target.value } as Draft)} />
+                <input className="adm-color__hex" value={value} placeholder={base[key]} disabled={!canEdit} maxLength={7} aria-label={`${label}: código da cor`}
+                  onChange={(e) => set({ [key]: e.target.value.trim() } as Draft)} />
+              </span>
+              <span className="adm-color__swatches">
+                {PALETTE.map((c) => <button key={c} type="button" disabled={!canEdit} style={{ background: c }} title={c} aria-label={`${label}: ${c}`}
+                  onClick={() => set({ [key]: c } as Draft)} />)}
+                {value && <button type="button" className="adm-color__reset" disabled={!canEdit} onClick={() => set({ [key]: '' } as Draft)} title="Usar a cor do conjunto" aria-label={`${label}: usar a cor do conjunto`}>↺</button>}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <small className="adm-field__hint">Vazio = cor do conjunto escolhido em Cores. As bolinhas são as cores da marca.</small>
+      {warnings.length > 0 && <p className="adm-note adm-note--warn">Atenção: {warnings.join('; ')}. Dá para salvar, mas o banner pode ficar difícil de ler.</p>}
+    </div>
   );
 }

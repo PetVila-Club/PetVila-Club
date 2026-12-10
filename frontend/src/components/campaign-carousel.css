@@ -44,3 +44,29 @@
 .campaigns--loading { min-height: 49rem; }
 .campaigns__pause { font-size: .8rem !important; letter-spacing: -.1em; }
 @media(max-width:55.99rem) { .campaign__photo { inset: 1rem 0 0; } .campaigns--loading { min-height: 40rem; } }
+/* Imagem de fundo: cobre o banner; um véu na cor do tema garante a leitura do texto à esquerda */
+.campaigns .campaign { position: relative; isolation: isolate; }
+.campaign--patinha { --campaign-bg: var(--patinha); }
+.campaign--terra { --campaign-bg: var(--terra); }
+.campaign--chamego { --campaign-bg: var(--chamego); }
+.campaign__bg, .campaign__veil { position: absolute; inset: 0; z-index: -1; }
+.campaign__bg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.campaign__veil { background: linear-gradient(90deg, var(--campaign-bg) 0%, color-mix(in srgb, var(--campaign-bg) 82%, transparent) 38%, transparent 68%); }
+.campaign--none .vila-hero__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media(max-width:55.99rem) {
+  /* no celular a imagem vira uma faixa no topo e o texto vem embaixo, sobre a cor */
+  .campaign__bg { bottom: auto; height: 26rem; }
+  .campaign__veil { background: linear-gradient(180deg, transparent 0, transparent 13rem, color-mix(in srgb, var(--campaign-bg) 85%, transparent) 21rem, var(--campaign-bg) 26rem); }
+  .campaign--has-bg .vila-hero__copy { padding-top: 15rem; }
+  .campaign--none .vila-hero__grid { grid-template-columns: minmax(0,1fr); }
+}
+/* Cores livres escolhidas no /admin: cada uma só vale quando foi preenchida */
+.campaigns .campaign.has-c-bg { background: var(--c-bg); --campaign-bg: var(--c-bg); }
+.campaigns .campaign.has-c-bg .vila-hero__orbit { background: color-mix(in srgb, var(--c-bg) 70%, #fff); }
+.campaigns .campaign.has-c-text, .campaigns .has-c-text .campaign__title, .campaigns .has-c-text .vila-hero__intro,
+.campaigns .has-c-text .vila-hero__description, .campaigns .has-c-text .vila-text-link { color: var(--c-text); }
+.campaigns .has-c-emph .campaign__title span { color: var(--c-emph); }
+.campaigns .has-c-emph h1 span::after { background: var(--c-emph); }
+.campaigns .has-c-btn .vila-button { background: var(--c-btn); border-color: var(--c-btn); }
+.campaigns .has-c-btn .vila-button:hover { background: color-mix(in srgb, var(--c-btn) 82%, #000); }
+.campaigns .has-c-btn-text .vila-button, .campaigns .has-c-btn-text .vila-button:hover { color: var(--c-btn-text); }

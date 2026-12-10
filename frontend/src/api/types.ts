@@ -170,9 +170,14 @@ export interface HomeBanner {
   secondary_label: string;
   secondary_url: string;
   theme: 'patinha' | 'terra' | 'chamego';
-  visual: 'boxes' | 'photo_round' | 'photo';
+  visual: 'boxes' | 'photo_round' | 'photo' | 'none';
   picture: string;
   image_alt: string;
+  /** Imagem de fundo que cobre o banner (e a versão para celular, opcional). */
+  background?: string;
+  background_mobile?: string;
+  /** Cores livres (#rrggbb); as ausentes seguem o conjunto do tema. */
+  colors?: { bg?: string; text?: string; emphasis?: string; button?: string; button_text?: string };
 }
 
 export interface HomeBannersResponse {

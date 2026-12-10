@@ -105,3 +105,31 @@ def test_delete_banner(auth, staff, seeded):
     first = HomeBanner.objects.first()
     assert g.delete(f"/api/v1/admin/home-banners/{first.pk}/").status_code == 204
     assert not HomeBanner.objects.filter(pk=first.pk).exists()
+
+
+def test_background_images_and_text_only_banner(api, auth, staff, seeded):
+    g = auth(staff["gestor"])
+    b = g.post("/api/v1/admin/home-banners/", {"name": "Fundo", "title": "Fundo", "cta_label": "Ver fundo",
+                                               "cta_url": "/loja", "visual": "none"}, format="json").json()
+    assert b["status"] == "live"  # só texto não precisa de foto
+    up = g.post(f"/api/v1/admin/home-banners/{b['id']}/image/?slot=background", {"image": png()}, format="multipart").json()
+    assert up["background_image"] and not up["image"]
+    g.post(f"/api/v1/admin/home-banners/{b['id']}/image/?slot=background_mobile", {"image": png("m.png")},
+           format="multipart")
+    live = next(x for x in public(api)["banners"] if x["cta_label"] == "Ver fundo")
+    assert live["background"].startswith("/media/banners/") and live["background_mobile"].startswith("/media/banners/")
+    assert g.post(f"/api/v1/admin/home-banners/{b['id']}/image/?slot=outra", {"image": png()},
+                  format="multipart").status_code == 400
+    gone = g.delete(f"/api/v1/admin/home-banners/{b['id']}/image/?slot=background_mobile").json()
+    assert gone["background_image_mobile"] is None and gone["background_image"]
+
+
+def test_free_colors(api, auth, staff, seeded):
+    g = auth(staff["gestor"])
+    body = {"name": "Cor", "title": "Cor", "cta_label": "Ver cor", "cta_url": "/loja", "bg_color": "#1A2B3C",
+            "text_color": "#ffffff", "button_color": "#e25d28"}
+    assert g.post("/api/v1/admin/home-banners/", {**body, "emphasis_color": "vermelho"}, format="json").status_code == 400
+    b = g.post("/api/v1/admin/home-banners/", body, format="json").json()
+    assert b["bg_color"] == "#1a2b3c"
+    live = next(x for x in public(api)["banners"] if x["cta_label"] == "Ver cor")
+    assert live["colors"] == {"bg": "#1a2b3c", "text": "#ffffff", "button": "#e25d28"}

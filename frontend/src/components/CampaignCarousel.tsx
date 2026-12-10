@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { HomeBanner, HomeBannersResponse } from '../api/types';
 import { useApi } from '../lib/useApi';
@@ -26,10 +26,23 @@ export function CampaignSlide({ banner, index, total, active = true, heading = '
 }) {
   const Title = heading;
   const tab = active ? undefined : -1;
-  const photo = banner.visual !== 'boxes' && banner.picture;
+  const photo = (banner.visual === 'photo' || banner.visual === 'photo_round') && banner.picture;
+  const background = banner.background || banner.background_mobile;
+  const c = banner.colors || {};
+  const vars = { '--c-bg': c.bg, '--c-text': c.text, '--c-emph': c.emphasis, '--c-btn': c.button, '--c-btn-text': c.button_text } as CSSProperties;
+  const custom = [c.bg && 'has-c-bg', c.text && 'has-c-text', c.emphasis && 'has-c-emph', c.button && 'has-c-btn', c.button_text && 'has-c-btn-text'].filter(Boolean).join(' ');
   return (
-    <div className={`vila-hero campaign campaign--${banner.theme} campaign--${banner.visual}`} role="group" aria-roledescription="slide"
+    <div className={`vila-hero campaign campaign--${banner.theme} campaign--${banner.visual} ${background ? 'campaign--has-bg' : ''} ${custom}`} style={vars} role="group" aria-roledescription="slide"
       aria-label={`${index + 1} de ${total}: ${banner.cta_label}`} aria-hidden={!active || undefined}>
+      {background && (
+        <>
+          <picture className="campaign__bg" aria-hidden="true">
+            {banner.background_mobile && <source media="(max-width: 55.99rem)" srcSet={banner.background_mobile} />}
+            <img src={banner.background || banner.background_mobile} alt="" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
+          </picture>
+          <div className="campaign__veil" aria-hidden="true" />
+        </>
+      )}
       <div className="wrap vila-hero__grid">
         <div className="vila-hero__copy">
           <Title className="campaign__title">{banner.title}{banner.emphasis && <> <span>{banner.emphasis}</span></>}</Title>
@@ -40,15 +53,15 @@ export function CampaignSlide({ banner, index, total, active = true, heading = '
             {banner.secondary_label && banner.secondary_url && <CtaLink href={banner.secondary_url} className="vila-text-link" tabIndex={tab}>{banner.secondary_label}</CtaLink>}
           </div>
         </div>
-        <div className="vila-hero__scene" aria-hidden={photo && banner.image_alt ? undefined : true}>
-          <div className="vila-hero__orbit" aria-hidden="true" />
+        {banner.visual !== 'none' && <div className="vila-hero__scene" aria-hidden={photo && banner.image_alt ? undefined : true}>
+          {!background && <div className="vila-hero__orbit" aria-hidden="true" />}
           {photo
             ? <div className={banner.visual === 'photo_round' ? 'campaign__product' : 'campaign__photo'}>
                 <img src={banner.picture} alt={banner.image_alt || ''} loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
               </div>
             : <div className="vila-hero__boxes"><BoxArt sizes="(min-width: 56rem) 46vw, 90vw" eager={index === 0} /></div>}
-          {index === 0 && !photo && banner.theme === 'patinha' && <div className="vila-sticker" aria-hidden="true">Escolhido<br />com cuidado.<span>Feito para ele.</span></div>}
-        </div>
+          {index === 0 && !photo && !background && banner.theme === 'patinha' && <div className="vila-sticker" aria-hidden="true">Escolhido<br />com cuidado.<span>Feito para ele.</span></div>}
+        </div>}
       </div>
     </div>
   );

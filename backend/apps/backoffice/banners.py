@@ -45,6 +45,8 @@ def status_of(banner: HomeBanner, now=None) -> tuple[str, str]:
 class HomeBannerSerializer(serializers.ModelSerializer):
     picture = serializers.CharField(read_only=True)
     image = serializers.ImageField(read_only=True)
+    background_image = serializers.ImageField(read_only=True)
+    background_image_mobile = serializers.ImageField(read_only=True)
     status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
     product_name = serializers.CharField(source="product.name", read_only=True, default=None)
@@ -56,8 +58,9 @@ class HomeBannerSerializer(serializers.ModelSerializer):
         model = HomeBanner
         fields = ["id", "name", "is_active", "position", "starts_at", "ends_at", "title", "emphasis", "intro",
                   "description", "cta_label", "cta_url", "secondary_label", "secondary_url", "theme", "theme_label",
-                  "visual", "visual_label", "image", "picture", "product", "product_name", "image_alt", "campaign",
-                  "campaign_name", "status", "status_label", "updated_at"]
+                  "visual", "visual_label", "image", "picture", "product", "product_name", "image_alt", "background_image",
+                  "background_image_mobile", "bg_color", "text_color", "emphasis_color", "button_color",
+                  "button_text_color", "campaign", "campaign_name", "status", "status_label", "updated_at"]
         read_only_fields = ["position"]
 
     def get_status(self, obj):
@@ -67,6 +70,9 @@ class HomeBannerSerializer(serializers.ModelSerializer):
         return status_of(obj)[1]
 
     def validate(self, attrs):
+        for key in ("bg_color", "text_color", "emphasis_color", "button_color", "button_text_color"):
+            if isinstance(attrs.get(key), str):
+                attrs[key] = attrs[key].strip().lower()
         for key in ("title", "emphasis", "intro", "description", "cta_label", "cta_url", "secondary_label",
                     "secondary_url", "name", "image_alt"):
             if isinstance(attrs.get(key), str):
@@ -85,11 +91,26 @@ class HomeBannerSerializer(serializers.ModelSerializer):
 
 class PublicBannerSerializer(serializers.ModelSerializer):
     picture = serializers.CharField(read_only=True)
+    background = serializers.SerializerMethodField()
+    background_mobile = serializers.SerializerMethodField()
 
     class Meta:
         model = HomeBanner
         fields = ["id", "title", "emphasis", "intro", "description", "cta_label", "cta_url", "secondary_label",
-                  "secondary_url", "theme", "visual", "picture", "image_alt"]
+                  "secondary_url", "theme", "visual", "picture", "image_alt", "background", "background_mobile", "colors"]
+
+    colors = serializers.SerializerMethodField()
+
+    def get_colors(self, obj):
+        return {k: getattr(obj, f).lower() for k, f in (("bg", "bg_color"), ("text", "text_color"),
+                                                       ("emphasis", "emphasis_color"), ("button", "button_color"),
+                                                       ("button_text", "button_text_color")) if getattr(obj, f)}
+
+    def get_background(self, obj):
+        return obj.background_image.url if obj.background_image else ""
+
+    def get_background_mobile(self, obj):
+        return obj.background_image_mobile.url if obj.background_image_mobile else ""
 
 
 def live_banners():
@@ -143,34 +164,44 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
               changes={k: v for k, v in self.request.data.items() if k != "image"})
 
     def perform_destroy(self, instance):
-        name = instance.image.name if instance.image else ""
+        files = [f.name for f in (instance.image, instance.background_image, instance.background_image_mobile) if f]
+        storage = HomeBanner._meta.get_field("image").storage
         audit(self.request.user, "home_banner_deleted", instance)
         instance.delete()
-        if name:
-            transaction.on_commit(lambda: instance.image.storage.delete(name))
+        for name in files:
+            transaction.on_commit(lambda name=name: storage.delete(name))
 
     def _fresh(self, pk):
         return Response(self.get_serializer(self.get_queryset().get(pk=pk)).data)
 
+    IMAGE_SLOTS = {"main": "image", "background": "background_image", "background_mobile": "background_image_mobile"}
+
     @action(detail=True, methods=["post", "delete"], url_path="image",
             parser_classes=[parsers.MultiPartParser, parsers.FormParser, parsers.JSONParser])
     def image(self, request, pk=None):
-        """POST com o arquivo em `image` troca a foto; DELETE remove (volta para a foto do produto ou a arte)."""
+        """POST com o arquivo em `image` troca a foto; DELETE remove. `?slot=main|background|background_mobile`
+        escolhe qual: foto principal (padrão), imagem de fundo ou imagem de fundo no celular."""
+        field = self.IMAGE_SLOTS.get(request.query_params.get("slot") or "main")
+        if field is None:
+            raise DomainError("Imagem desconhecida.")
         banner = self.get_object()
-        old = banner.image.name if banner.image else ""
+        current = getattr(banner, field)
+        old = current.name if current else ""
         if request.method == "POST":
             f = request.FILES.get("image")
             if not f:
-                raise DomainError("Escolha uma foto.")
+                raise DomainError("Escolha uma imagem.")
             _check_image(f)
-            banner.image = f
+            setattr(banner, field, f)
         else:
-            banner.image = None
-        banner.save(update_fields=["image", "updated_at"])
-        if old and old != (banner.image.name if banner.image else ""):
-            storage = HomeBanner._meta.get_field("image").storage
+            setattr(banner, field, None)
+        banner.save(update_fields=[field, "updated_at"])
+        new = getattr(banner, field)
+        if old and old != (new.name if new else ""):
+            storage = HomeBanner._meta.get_field(field).storage
             transaction.on_commit(lambda: storage.delete(old))
-        audit(request.user, "home_banner_image_changed", banner, changes={"removed": request.method == "DELETE"})
+        audit(request.user, "home_banner_image_changed", banner,
+              changes={"field": field, "removed": request.method == "DELETE"})
         return self._fresh(banner.pk)
 
     @action(detail=False, methods=["post"], url_path="order")

@@ -310,6 +310,9 @@ class PurgeSnapshot(TimeStampedModel):
         return f"Exclusão definitiva nº {self.pk}"
 
 
+COLOR_FIELDS = ("bg_color", "text_color", "emphasis_color", "button_color", "button_text_color")
+
+
 class HomeBanner(TimeStampedModel):
     """Banner do carrossel da home da loja. Editado em /admin/banners; a loja lê os ativos e vigentes, em ordem."""
 
@@ -322,6 +325,7 @@ class HomeBanner(TimeStampedModel):
         BOXES = "boxes", "Arte das caixas PetVila"
         PHOTO_ROUND = "photo_round", "Foto em círculo"
         PHOTO = "photo", "Foto livre (PNG recortado fica melhor)"
+        NONE = "none", "Nenhuma (só texto, bom com imagem de fundo)"
 
     name = models.CharField("nome interno", max_length=80, help_text="Só aparece no painel.")
     is_active = models.BooleanField("ativo", default=True)
@@ -345,6 +349,16 @@ class HomeBanner(TimeStampedModel):
                                 verbose_name="usar a foto do produto",
                                 help_text="Sem foto enviada, o banner usa a foto principal deste produto.")
     image_alt = models.CharField("descrição da foto (acessibilidade)", max_length=160, blank=True)
+    # Cores livres (#rrggbb). Vazias = as do conjunto escolhido em "cores".
+    bg_color = models.CharField("cor do fundo", max_length=7, blank=True)
+    text_color = models.CharField("cor do texto", max_length=7, blank=True)
+    emphasis_color = models.CharField("cor do destaque", max_length=7, blank=True)
+    button_color = models.CharField("cor do botão", max_length=7, blank=True)
+    button_text_color = models.CharField("cor do texto do botão", max_length=7, blank=True)
+    background_image = models.ImageField("imagem de fundo", upload_to="banners/", blank=True,
+                                         help_text="Cobre o banner inteiro, atrás do texto.")
+    background_image_mobile = models.ImageField("imagem de fundo no celular", upload_to="banners/", blank=True,
+                                                help_text="Opcional. Vertical, para telas estreitas.")
     campaign = models.ForeignKey(Campaign, null=True, blank=True, on_delete=models.SET_NULL, related_name="banners",
                                  verbose_name="campanha de marketing")
 
@@ -362,6 +376,12 @@ class HomeBanner(TimeStampedModel):
         for label, url in (("do botão", self.cta_url), ("secundário", self.secondary_url)):
             if url and not (url.startswith("/") and not url.startswith("//") or url.startswith("https://")):
                 raise ValidationError(f"O link {label} precisa começar com / (página da loja) ou https://.")
+        import re
+
+        for f in COLOR_FIELDS:
+            value = getattr(self, f)
+            if value and not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+                raise ValidationError(f"Cor inválida em {self._meta.get_field(f).verbose_name}: use o formato #rrggbb.")
         if bool(self.secondary_label) != bool(self.secondary_url):
             raise ValidationError("Preencha o texto e o endereço do link secundário, ou deixe os dois vazios.")
 
@@ -376,7 +396,7 @@ class HomeBanner(TimeStampedModel):
 
     @property
     def needs_picture(self) -> bool:
-        return self.visual != self.Visual.BOXES
+        return self.visual in (self.Visual.PHOTO_ROUND, self.Visual.PHOTO)
 
     def is_live(self, now=None) -> bool:
         from django.utils import timezone
