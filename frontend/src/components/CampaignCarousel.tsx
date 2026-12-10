@@ -1,20 +1,77 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import type { HomeBanner, HomeBannersResponse } from '../api/types';
+import { useApi } from '../lib/useApi';
 import { BoxArt } from './Brand';
+import '../pages/home.css';
 import './campaign-carousel.css';
 
-// Campanhas da home: textos, destino e direção visual ficam reunidos aqui.
-const CAMPAIGNS = [
-  { id: 'loja', title: 'Tudo o que o seu cão', emphasis: 'ama.', intro: 'Escolhido com cuidado.', copy: 'Brinquedos, snacks, higiene e alimentação, com o mesmo olhar da curadoria PetVila.', cta: 'Explorar a loja', href: '/loja', theme: 'store' },
-  { id: 'club', title: 'Um box por mês.', emphasis: 'Do jeito dele.', intro: 'Conheça o Club PetVila.', copy: 'Escolha seu box e cadastre o perfil do seu cão. A curadoria cuida da seleção, e você acompanha tudo na Minha Vila.', cta: 'Conhecer os boxes', href: '/planos', theme: 'club' },
-  { id: 'mordedores', title: 'Para quem gosta de', emphasis: 'roer.', intro: 'Mordedores na PetVila.', copy: 'Confira os modelos, tamanhos e materiais disponíveis e escolha o próximo mordedor do seu cão.', cta: 'Ver mordedores', href: '/loja?section=mordedores', theme: 'chews' },
-] as const;
+/** Usados só se a API não responder ou não houver nenhum banner no ar: a home nunca fica sem capa. */
+export const FALLBACK_BANNERS: HomeBanner[] = [
+  { id: -1, title: 'Tudo o que o seu cão', emphasis: 'ama.', intro: 'Escolhido com cuidado.', description: 'Brinquedos, snacks, higiene e alimentação, com o mesmo olhar da curadoria PetVila.', cta_label: 'Explorar a loja', cta_url: '/loja', secondary_label: 'Conheça o Club', secondary_url: '/planos', theme: 'patinha', visual: 'boxes', picture: '', image_alt: '' },
+  { id: -2, title: 'Um box por mês.', emphasis: 'Do jeito dele.', intro: 'Conheça o Club PetVila.', description: 'Escolha seu box e cadastre o perfil do seu cão. A curadoria cuida da seleção, e você acompanha tudo na Minha Vila.', cta_label: 'Conhecer os boxes', cta_url: '/planos', secondary_label: '', secondary_url: '', theme: 'terra', visual: 'boxes', picture: '', image_alt: '' },
+];
 
-export function CampaignCarousel({ chewPicture }: { chewPicture?: string }) {
+const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Link interno (/loja…) navega sem recarregar; endereço completo abre normalmente. */
+function CtaLink({ href, className, tabIndex, children }: { href: string; className: string; tabIndex?: number; children: ReactNode }) {
+  if (href.startsWith('/')) return <Link to={href} className={className} tabIndex={tabIndex}>{children}</Link>;
+  return <a href={href} className={className} tabIndex={tabIndex} rel="noopener">{children}</a>;
+}
+
+/** Um banner. Também é usado na prévia do /admin. */
+export function CampaignSlide({ banner, index, total, active = true, heading = 'h2' }: {
+  banner: HomeBanner; index: number; total: number; active?: boolean; heading?: 'h1' | 'h2';
+}) {
+  const Title = heading;
+  const tab = active ? undefined : -1;
+  const photo = banner.visual !== 'boxes' && banner.picture;
+  return (
+    <div className={`vila-hero campaign campaign--${banner.theme} campaign--${banner.visual}`} role="group" aria-roledescription="slide"
+      aria-label={`${index + 1} de ${total}: ${banner.cta_label}`} aria-hidden={!active || undefined}>
+      <div className="wrap vila-hero__grid">
+        <div className="vila-hero__copy">
+          <Title className="campaign__title">{banner.title}{banner.emphasis && <> <span>{banner.emphasis}</span></>}</Title>
+          {banner.intro && <p className="vila-hero__intro">{banner.intro}</p>}
+          {banner.description && <p className="vila-hero__description">{banner.description}</p>}
+          <div className="vila-hero__actions">
+            <CtaLink href={banner.cta_url} className="btn vila-button" tabIndex={tab}>{banner.cta_label} <span aria-hidden="true">↗</span></CtaLink>
+            {banner.secondary_label && banner.secondary_url && <CtaLink href={banner.secondary_url} className="vila-text-link" tabIndex={tab}>{banner.secondary_label}</CtaLink>}
+          </div>
+        </div>
+        <div className="vila-hero__scene" aria-hidden={photo && banner.image_alt ? undefined : true}>
+          <div className="vila-hero__orbit" aria-hidden="true" />
+          {photo
+            ? <div className={banner.visual === 'photo_round' ? 'campaign__product' : 'campaign__photo'}>
+                <img src={banner.picture} alt={banner.image_alt || ''} loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
+              </div>
+            : <div className="vila-hero__boxes"><BoxArt sizes="(min-width: 56rem) 46vw, 90vw" eager={index === 0} /></div>}
+          {index === 0 && !photo && banner.theme === 'patinha' && <div className="vila-sticker" aria-hidden="true">Escolhido<br />com cuidado.<span>Feito para ele.</span></div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Carrossel da home. Os banners vêm do /admin (Banners da home); sem nenhum no ar, mostra os padrões. */
+export function CampaignCarousel() {
+  const { data, error } = useApi<HomeBannersResponse>('/store/banners/');
+  if (!data && !error) return <section className="campaigns campaigns--loading" aria-busy="true" aria-label="Campanhas PetVila" />;
+  const banners = data?.banners.length ? data.banners : FALLBACK_BANNERS;
+  return <Carousel banners={banners} autoplaySeconds={data?.autoplay_seconds || 0} />;
+}
+
+export function Carousel({ banners, autoplaySeconds = 0 }: { banners: HomeBanner[]; autoplaySeconds?: number }) {
   const track = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const activeRef = useRef(active);
   activeRef.current = active;
+  const [paused, setPaused] = useState(false); // pelo botão: fica até a pessoa retomar
+  const [hold, setHold] = useState(false); // mouse em cima ou foco dentro: pausa enquanto durar
+  const total = banners.length;
+  const canAutoplay = autoplaySeconds > 0 && total > 1 && !reducedMotion();
+
   useEffect(() => {
     const element = track.current;
     if (!element) return;
@@ -24,19 +81,29 @@ export function CampaignCarousel({ chewPicture }: { chewPicture?: string }) {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const campaigns = CAMPAIGNS.filter((campaign) => campaign.theme !== 'chews' || chewPicture);
 
-  const goTo = (index: number) => {
+  const goTo = useCallback((index: number) => {
     const element = track.current;
-    if (!element) return;
-    const next = (index + campaigns.length) % campaigns.length;
+    if (!element || total === 0) return;
+    const next = (index + total) % total;
     activeRef.current = next;
     setActive(next);
-    element.scrollTo({ left: next * element.clientWidth, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-  };
+    element.scrollTo({ left: next * element.clientWidth, behavior: reducedMotion() ? 'instant' : 'smooth' });
+  }, [total]);
+
+  useEffect(() => {
+    if (!canAutoplay || paused || hold) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) goTo(activeRef.current + 1);
+    }, autoplaySeconds * 1000);
+    return () => window.clearInterval(timer);
+  }, [canAutoplay, paused, hold, autoplaySeconds, goTo]);
 
   return (
-    <section className="campaigns" aria-label="Campanhas PetVila" aria-roledescription="carrossel">
+    <section className="campaigns" aria-label="Campanhas PetVila" aria-roledescription="carrossel"
+      onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)}
+      onFocus={() => setHold(true)}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHold(false); }}>
       <div className="campaigns__track" ref={track} tabIndex={0}
         aria-label="Banners de campanhas. Use as setas para navegar."
         onKeyDown={(event) => {
@@ -47,39 +114,28 @@ export function CampaignCarousel({ chewPicture }: { chewPicture?: string }) {
         }}
         onScroll={() => {
           const element = track.current;
-          if (element) setActive(Math.min(campaigns.length - 1, Math.max(0, Math.round(element.scrollLeft / element.clientWidth))));
+          if (element) setActive(Math.min(total - 1, Math.max(0, Math.round(element.scrollLeft / element.clientWidth))));
         }}>
-        {campaigns.map((campaign, index) => (
-          <div className={`vila-hero campaign campaign--${campaign.theme}`} key={campaign.id} role="group" aria-roledescription="slide" aria-label={`${index + 1} de ${campaigns.length}: ${campaign.cta}`} aria-hidden={active !== index || undefined}>
-            <div className="wrap vila-hero__grid">
-              <div className="vila-hero__copy">
-                {index === 0 ? <h1>{campaign.title} <span>{campaign.emphasis}</span></h1> : <h2 className="campaign__title">{campaign.title} <span>{campaign.emphasis}</span></h2>}
-                <p className="vila-hero__intro">{campaign.intro}</p>
-                <p className="vila-hero__description">{campaign.copy}</p>
-                <div className="vila-hero__actions">
-                  <Link to={campaign.href} className="btn vila-button" tabIndex={active === index ? undefined : -1}>{campaign.cta} <span aria-hidden="true">↗</span></Link>
-                  {index === 0 && <Link to="/planos" className="vila-text-link" tabIndex={active === index ? undefined : -1}>Conheça o Club</Link>}
-                </div>
-              </div>
-              <div className="vila-hero__scene" aria-hidden="true">
-                <div className="vila-hero__orbit" />
-                {campaign.theme === 'chews'
-                  ? <div className="campaign__product"><img src={chewPicture} alt="" loading="lazy" /></div>
-                  : <div className="vila-hero__boxes"><BoxArt sizes="(min-width: 56rem) 46vw, 90vw" eager={index === 0} /></div>}
-                {index === 0 && <div className="vila-sticker">Escolhido<br />com cuidado.<span>Feito para ele.</span></div>}
-              </div>
-            </div>
-          </div>
+        {banners.map((banner, index) => (
+          <CampaignSlide key={banner.id} banner={banner} index={index} total={total} active={active === index} heading={index === 0 ? 'h1' : 'h2'} />
         ))}
       </div>
-      <div className="campaigns__controls">
-        <button type="button" onClick={() => goTo(active - 1)} aria-label="Banner anterior">←</button>
-        <div className="campaigns__dots" aria-label="Escolher campanha">
-          {campaigns.map((campaign, index) => <button key={campaign.id} type="button" onClick={() => goTo(index)} aria-label={`Ver campanha: ${campaign.cta}`} aria-current={index === active ? 'true' : undefined}><span /></button>)}
+      {total > 1 && (
+        <div className="campaigns__controls">
+          <button type="button" onClick={() => goTo(active - 1)} aria-label="Banner anterior">←</button>
+          <div className="campaigns__dots" aria-label="Escolher campanha">
+            {banners.map((banner, index) => <button key={banner.id} type="button" onClick={() => goTo(index)} aria-label={`Ver campanha: ${banner.cta_label}`} aria-current={index === active ? 'true' : undefined}><span /></button>)}
+          </div>
+          <button type="button" onClick={() => goTo(active + 1)} aria-label="Próximo banner">→</button>
+          {canAutoplay && (
+            <button type="button" className="campaigns__pause" onClick={() => setPaused(!paused)}
+              aria-label={paused ? 'Retomar a passagem automática' : 'Pausar a passagem automática'}>
+              {paused ? '▶' : '❚❚'}
+            </button>
+          )}
+          <span className="visually-hidden" aria-live={canAutoplay && !paused && !hold ? 'off' : 'polite'} aria-atomic="true">Campanha {active + 1} de {total}: {banners[active]?.cta_label}</span>
         </div>
-        <button type="button" onClick={() => goTo(active + 1)} aria-label="Próximo banner">→</button>
-        <span className="visually-hidden" aria-live="polite" aria-atomic="true">Campanha {active + 1} de {campaigns.length}: {campaigns[active]?.cta}</span>
-      </div>
+      )}
     </section>
   );
 }

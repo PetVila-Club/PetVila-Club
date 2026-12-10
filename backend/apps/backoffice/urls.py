@@ -3,12 +3,13 @@ from rest_framework.routers import DefaultRouter
 
 from apps.notifications import admin_api as emails
 
-from . import api_keys, billing, customers, fiscal_admin, fulfillment, operations, recurring, settings_admin, shipping_admin, team, views
+from . import api_keys, banners, billing, customers, fiscal_admin, fulfillment, operations, recurring, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
 router.register("costs", views.CostItemViewSet, basename="admin-cost")
 router.register("campaigns", views.CampaignViewSet, basename="admin-campaign")
+router.register("home-banners", banners.HomeBannerViewSet, basename="admin-home-banner")
 router.register("coupons", views.CouponViewSet, basename="admin-coupon")
 router.register("scenarios", views.ScenarioViewSet, basename="admin-scenario")
 router.register("products", views.ProductAdminViewSet, basename="admin-product")

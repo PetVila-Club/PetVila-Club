@@ -308,3 +308,84 @@ class PurgeSnapshot(TimeStampedModel):
 
     def __str__(self):
         return f"Exclusão definitiva nº {self.pk}"
+
+
+class HomeBanner(TimeStampedModel):
+    """Banner do carrossel da home da loja. Editado em /admin/banners; a loja lê os ativos e vigentes, em ordem."""
+
+    class Theme(models.TextChoices):
+        PATINHA = "patinha", "Patinha (laranja)"
+        TERRA = "terra", "Terra (marrom)"
+        CHAMEGO = "chamego", "Chamego (creme)"
+
+    class Visual(models.TextChoices):
+        BOXES = "boxes", "Arte das caixas PetVila"
+        PHOTO_ROUND = "photo_round", "Foto em círculo"
+        PHOTO = "photo", "Foto livre (PNG recortado fica melhor)"
+
+    name = models.CharField("nome interno", max_length=80, help_text="Só aparece no painel.")
+    is_active = models.BooleanField("ativo", default=True)
+    position = models.PositiveSmallIntegerField("ordem", default=0)
+    starts_at = models.DateTimeField("exibir a partir de", null=True, blank=True)
+    ends_at = models.DateTimeField("exibir até", null=True, blank=True)
+    title = models.CharField("título", max_length=80)
+    emphasis = models.CharField("destaque do título", max_length=40, blank=True,
+                                help_text="Parte final do título, em outra cor. Ex.: ama.")
+    intro = models.CharField("chamada", max_length=90, blank=True)
+    description = models.CharField("texto", max_length=240, blank=True)
+    cta_label = models.CharField("texto do botão", max_length=40)
+    cta_url = models.CharField("link do botão", max_length=300,
+                               help_text="Página da loja (ex.: /loja?section=mordedores) ou endereço completo https://…")
+    secondary_label = models.CharField("link secundário: texto", max_length=40, blank=True)
+    secondary_url = models.CharField("link secundário: endereço", max_length=300, blank=True)
+    theme = models.CharField("cores", max_length=20, choices=Theme.choices, default=Theme.PATINHA)
+    visual = models.CharField("imagem do banner", max_length=20, choices=Visual.choices, default=Visual.BOXES)
+    image = models.ImageField("foto", upload_to="banners/", blank=True)
+    product = models.ForeignKey("catalog.Product", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                verbose_name="usar a foto do produto",
+                                help_text="Sem foto enviada, o banner usa a foto principal deste produto.")
+    image_alt = models.CharField("descrição da foto (acessibilidade)", max_length=160, blank=True)
+    campaign = models.ForeignKey(Campaign, null=True, blank=True, on_delete=models.SET_NULL, related_name="banners",
+                                 verbose_name="campanha de marketing")
+
+    class Meta:
+        verbose_name = "banner da home"
+        verbose_name_plural = "banners da home"
+        ordering = ["position", "id"]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
+            raise ValidationError("O fim da exibição precisa ser depois do início.")
+        for label, url in (("do botão", self.cta_url), ("secundário", self.secondary_url)):
+            if url and not (url.startswith("/") and not url.startswith("//") or url.startswith("https://")):
+                raise ValidationError(f"O link {label} precisa começar com / (página da loja) ou https://.")
+        if bool(self.secondary_label) != bool(self.secondary_url):
+            raise ValidationError("Preencha o texto e o endereço do link secundário, ou deixe os dois vazios.")
+
+    @property
+    def picture(self) -> str:
+        """Foto que a loja mostra: a enviada; sem ela, a principal do produto escolhido."""
+        if self.image:
+            return self.image.url
+        if self.product_id and self.product and self.product.is_active:
+            return self.product.picture
+        return ""
+
+    @property
+    def needs_picture(self) -> bool:
+        return self.visual != self.Visual.BOXES
+
+    def is_live(self, now=None) -> bool:
+        from django.utils import timezone
+
+        now = now or timezone.now()
+        if not self.is_active:
+            return False
+        if self.starts_at and now < self.starts_at:
+            return False
+        if self.ends_at and now >= self.ends_at:
+            return False
+        return not self.needs_picture or bool(self.picture)

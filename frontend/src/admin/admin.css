@@ -376,3 +376,18 @@ img.adm-photo { width: 112px; object-fit: cover; }
 
 /* Aprovações dos agentes */
 .adm-code { margin: 0 0 0.75rem; padding: 0.75rem; max-height: 18rem; overflow: auto; font-size: 0.78rem; background: var(--a-bg); border-radius: 8px; white-space: pre-wrap; word-break: break-word; }
+
+/* Banners da home: prévia em escala do banner da loja */
+.adm-banner-preview { position: relative; overflow: hidden; border-radius: 12px; border: 1px solid var(--a-line); }
+.adm-banner-preview__stage { position: absolute; top: 0; left: 0; width: 1280px; transform-origin: 0 0; pointer-events: none; }
+.campaigns.campaigns--preview { margin-top: 0; }
+.campaigns--preview .campaign { padding-top: 3rem; padding-bottom: 3rem; }
+.campaigns--preview .vila-hero__grid { min-height: 36rem; }
+.adm-banner-list { display: grid; gap: 0.75rem; }
+.adm-banner-card.is-off .adm-banner-card__thumb { opacity: 0.55; }
+.adm-banner-card__grid { display: grid; grid-template-columns: 282px 1fr; gap: 1rem; align-items: center; }
+.adm-banner-card__thumb { padding: 0; border: 0; background: none; cursor: pointer; width: 100%; display: block; }
+.adm-banner-card__info h3 { margin: 0; font-size: 1rem; }
+.adm-banner-card__pos { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--a-line); font-size: 0.8rem; font-weight: 700; }
+@media (max-width: 720px) { .adm-banner-card__grid { grid-template-columns: 1fr; } }
+.adm-note--warn { color: var(--a-warn, #8a4b00); font-weight: 600; margin-top: 0.5rem; }

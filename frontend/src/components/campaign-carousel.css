@@ -14,12 +14,12 @@
 .campaigns__dots button { width: 2.25rem; }
 .campaigns__dots span { width: .45rem; height: .45rem; background: var(--terra); opacity: .3; border-radius: 50%; }
 .campaigns__dots [aria-current] span { width: 1.1rem; border-radius: 999px; opacity: 1; }
-.campaigns .campaign--club { background: var(--terra); color: var(--chamego); }
-.campaign--club .vila-button { background: var(--chamego); color: var(--fucinho); }
-.campaign--club .vila-hero__orbit { background: var(--patinha); }
-.campaigns .campaign--chews { background: var(--chamego); color: var(--fucinho); }
-.campaigns .campaign--chews .campaign__title span { color: var(--terra); }
-.campaign--chews .vila-hero__orbit { background: var(--paper); }
+.campaigns .campaign--terra { background: var(--terra); color: var(--chamego); }
+.campaign--terra .vila-button { background: var(--chamego); color: var(--fucinho); }
+.campaign--terra .vila-hero__orbit { background: var(--patinha); }
+.campaigns .campaign--chamego { background: var(--chamego); color: var(--fucinho); }
+.campaigns .campaign--chamego .campaign__title span { color: var(--terra); }
+.campaign--chamego .vila-hero__orbit { background: var(--paper); }
 .campaign__product { position: absolute; inset: 4rem 0 0; display: grid; place-items: center; }
 .campaign__product img { width: 90%; height: 100%; max-height: 30rem; object-fit: contain; mix-blend-mode: multiply; transform: rotate(-12deg); }
 @media(max-width:55.99rem) {
@@ -32,8 +32,15 @@
 }
 .campaign__product { mix-blend-mode: multiply; }
 .campaigns .campaign__title span { display: block; }
-.campaign--chews .vila-hero__orbit { display: none; }
+.campaign--photo_round .vila-hero__orbit { display: none; }
 .campaign__product img { width: min(100%, 34rem); height: auto; aspect-ratio: 1; max-height: none; border-radius: 50%; }
 .campaign__product { inset: auto; top: 4rem; left: 4%; width: 92%; max-width: 34rem; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: #fff; mix-blend-mode: normal; }
 .campaign__product img { width: 100%; height: 100%; transform: none; border-radius: 0; }
 @media(max-width:55.99rem) { .campaign__product { top: 1rem; } }
+.campaign__photo { position: absolute; inset: 3rem 0 0; display: grid; place-items: center; }
+.campaign__photo img { width: 100%; height: 100%; max-height: 32rem; object-fit: contain; filter: drop-shadow(0 2rem 1.5rem #562a2233); }
+.campaign--terra .vila-text-link { color: var(--chamego); }
+.campaign--terra .vila-hero__description, .campaign--terra .vila-hero__intro { color: var(--chamego); }
+.campaigns--loading { min-height: 49rem; }
+.campaigns__pause { font-size: .8rem !important; letter-spacing: -.1em; }
+@media(max-width:55.99rem) { .campaign__photo { inset: 1rem 0 0; } .campaigns--loading { min-height: 40rem; } }

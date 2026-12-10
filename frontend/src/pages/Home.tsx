@@ -44,7 +44,7 @@ export default function Home() {
 
   return (
     <div className="vila-home">
-      <CampaignCarousel chewPicture={all.find((p) => departmentOf(p) === 'mordedores' && p.sellable && p.picture)?.picture || undefined} />
+      <CampaignCarousel />
       <div className="vila-perks"><div className="wrap"><span>✳ Curadoria com olhar humano</span><span>♡ Preço de membro no Club</span><span>↗ Pedidos na Minha Vila</span></div></div>
 
       {departments.data && departments.data.length > 0 && (

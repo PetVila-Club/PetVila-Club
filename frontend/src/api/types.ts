@@ -157,3 +157,25 @@ export interface Ticket {
   description: string; reference: string; due_at: string | null; resolution: string; resolved_at: string | null;
   messages: { id: number; body: string; from_team: boolean; created_at: string }[]; created_at: string;
 }
+
+/** Banner do carrossel da home (editado em /admin/banners). */
+export interface HomeBanner {
+  id: number;
+  title: string;
+  emphasis: string;
+  intro: string;
+  description: string;
+  cta_label: string;
+  cta_url: string;
+  secondary_label: string;
+  secondary_url: string;
+  theme: 'patinha' | 'terra' | 'chamego';
+  visual: 'boxes' | 'photo_round' | 'photo';
+  picture: string;
+  image_alt: string;
+}
+
+export interface HomeBannersResponse {
+  autoplay_seconds: number;
+  banners: HomeBanner[];
+}
