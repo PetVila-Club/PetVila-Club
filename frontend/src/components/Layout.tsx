@@ -117,7 +117,7 @@ export function Layout() {
           ))}
         </div>
       </div>
-      <header className="hdr" onMouseLeave={() => setHover(null)}>
+      <header className={`hdr ${location.pathname === '/' ? 'hdr--home' : ''}`} onMouseLeave={() => setHover(null)}>
         <div className="hdr__in wrap">
           <button type="button" className="hdr__icon hdr__menu" aria-expanded={open} aria-controls="menu-mobile" onClick={() => setOpen((v) => !v)}>
             <span className="visually-hidden">Categorias</span>
@@ -200,6 +200,7 @@ export function Layout() {
           </nav>
           <p className="ftr__legal small">Pet Vila Club LTDA · CNPJ 69.194.320/0001-26 · contato@petvilaclub.com</p>
         </div>
+        <div className="wrap ftr__signature" aria-hidden="true"><Logo tone="light" height="auto" /></div>
       </footer>
     </>
   );

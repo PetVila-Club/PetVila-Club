@@ -22,7 +22,7 @@ export function DogArt({ className = '' }: { className?: string }) {
 }
 
 /** Foto real das caixas PetVila (render oficial, recortada). Versões web em public/img. */
-export function BoxArt({ className = '', sizes = '10rem' }: { className?: string; sizes?: string }) {
+export function BoxArt({ className = '', sizes = '10rem', eager = false }: { className?: string; sizes?: string; eager?: boolean }) {
   return (
     <img
       className={`box-photo ${className}`}
@@ -32,7 +32,8 @@ export function BoxArt({ className = '', sizes = '10rem' }: { className?: string
       width={1133}
       height={969}
       alt=""
-      loading="lazy"
+      loading={eager ? 'eager' : 'lazy'}
+      fetchPriority={eager ? 'high' : undefined}
       decoding="async"
     />
   );
