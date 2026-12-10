@@ -203,6 +203,9 @@ class SKU(TimeStampedModel):
     tracks_lots = models.BooleanField("controla lote e validade", default=False)
 
     ncm = models.CharField("NCM", max_length=10, blank=True)
+    icms_origin = models.PositiveSmallIntegerField(
+        "origem da mercadoria", null=True, blank=True,
+        help_text="Vazio = origem padrão das regras da NF-e. 0 nacional, 1 importado direto, 2 importado comprado no Brasil…")
     fiscal_notes = models.CharField("observações fiscais", max_length=200, blank=True)
 
     is_active = models.BooleanField("ativo", default=True)

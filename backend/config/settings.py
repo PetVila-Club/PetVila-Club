@@ -194,6 +194,19 @@ MELHOR_ENVIO_TIMEOUT_SECONDS = float(env("MELHOR_ENVIO_TIMEOUT_SECONDS", "12"))
 # Endereço público do backend, usado no retorno do OAuth (precisa ser igual ao cadastrado no aplicativo).
 BACKEND_PUBLIC_URL = env("BACKEND_PUBLIC_URL", "")
 
+# ---------- Nota fiscal (NF-e de produto pela Focus NFe) ----------
+# Token da empresa no painel da Focus NFe (cada ambiente tem o seu). Sem token, a nota segue registrada à mão.
+# homologacao = notas de teste sem valor fiscal; producao = notas reais.
+FOCUS_NFE_TOKEN = env("FOCUS_NFE_TOKEN")
+FOCUS_NFE_ENV = env("FOCUS_NFE_ENV", "homologacao")  # homologacao | producao
+FOCUS_NFE_BASE_URL = env(
+    "FOCUS_NFE_BASE_URL",
+    "https://api.focusnfe.com.br" if FOCUS_NFE_ENV == "producao" else "https://homologacao.focusnfe.com.br",
+)
+# Segredo que a Focus manda no cabeçalho Authorization de cada aviso (webhook) cadastrado pelo /admin.
+FOCUS_NFE_WEBHOOK_TOKEN = env("FOCUS_NFE_WEBHOOK_TOKEN")
+FOCUS_NFE_TIMEOUT_SECONDS = float(env("FOCUS_NFE_TIMEOUT_SECONDS", "20"))
+
 # ---------- E-mails transacionais ----------
 # RESEND_API_KEY preenchida → envia pela API do Resend (HTTPS, sem depender de SMTP na VPS).
 # EMAIL_HOST preenchido → SMTP de qualquer provedor (Brevo, SES, Mailgun...).

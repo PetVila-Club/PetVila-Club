@@ -37,6 +37,7 @@ def shipment_data(shipment, user):
     fulfillable = fulfillable and not (s.cycle_id and s.cycle.status in ("awaiting_payment", "payment_failed", "canceled"))
     from apps.logistics.melhorenvio import is_connected
 
+    from .fulfillment import fiscal_row
     from .shipping_admin import label_data
 
     me_connected = is_connected()
@@ -74,15 +75,14 @@ def shipment_data(shipment, user):
         "divergences": s.divergences, "allowed_actions": actions, "label": label_data(s),
         "blocked_reason": "Pedido ou ciclo sem liberação para expedição." if not fulfillable else "",
         "fiscal_ready": fiscal_ready, "fiscal_reason": fiscal_reason,
-        "fiscal_documents": [{"id": d.pk, "type": d.document_type, "number": d.number,
-                              "status": d.status, "status_label": d.get_status_display(),
-                              "rejection_reason": d.rejection_reason} for d in s.fiscal_documents.all()],
+        "fiscal_documents": [{**fiscal_row(d), "type": d.document_type} for d in s.fiscal_documents.all().order_by("pk")],
         "history": history(s),
         "incidents": [incident_row(i) for i in s.incidents.select_related("shipment", "resend", "created_by").order_by("-created_at")],
         "can_incident": has_role(user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO),
         "can_resend": has_role(user, Roles.GESTOR, Roles.OPERACAO),
         "can_return": s.status in ("shipped", "delivered", "exception") and has_role(user, Roles.GESTOR, Roles.OPERACAO),
         "can_fiscal": has_role(user, Roles.GESTOR, Roles.FINANCEIRO),
+        "can_issue_fiscal": has_role(user, Roles.GESTOR, Roles.FINANCEIRO, Roles.OPERACAO),
     }
 
 

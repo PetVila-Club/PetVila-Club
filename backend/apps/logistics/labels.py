@@ -53,7 +53,7 @@ def is_nfe_key(key: str) -> bool:
 def invoice_key(shipment: Shipment) -> str:
     """Chave da NF-e autorizada mais recente da expedição (como foi digitada, só os números)."""
     doc = (shipment.fiscal_documents.filter(status=FiscalDocument.Status.AUTHORIZED).exclude(access_key="")
-           .order_by("-updated_at").first())
+           .exclude(provider_environment="homologacao").order_by("-updated_at").first())
     return "".join(ch for ch in doc.access_key if ch.isdigit()) if doc else ""
 
 

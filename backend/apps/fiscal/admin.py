@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from apps.core.services import audit
 
-from .models import FiscalDocument
+from .models import FiscalDocument, FiscalEvent
 
 
 @admin.register(FiscalDocument)
@@ -23,3 +23,9 @@ class FiscalDocumentAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
         audit(request.user, "fiscal_document_updated", obj, reason=obj.rejection_reason or obj.decision_note,
               changes={"status": obj.status, "number": obj.number})
+
+
+@admin.register(FiscalEvent)
+class FiscalEventAdmin(admin.ModelAdmin):
+    list_display = ["ref", "status", "document", "error", "received_at"]
+    readonly_fields = [f.name for f in FiscalEvent._meta.fields]

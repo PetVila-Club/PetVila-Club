@@ -129,8 +129,8 @@ class AdminSKUSerializer(serializers.ModelSerializer):
         model = SKU
         fields = ["id", "product", "code", "variant_name", "unit_description", "price_cents", "member_price_cents",
                   "cost_cents", "weight_g", "net_weight_g", "length_cm", "width_cm", "height_cm", "suitable_sizes",
-                  "attributes_complete", "requires_refrigeration", "tracks_lots", "ncm", "is_active", "sellable_in_store",
-                  "available", "physical", "reserved", "margin", "member_margin", "missing_sale_data", "sellable"]
+                  "attributes_complete", "requires_refrigeration", "tracks_lots", "ncm", "icms_origin", "is_active",
+                  "sellable_in_store", "available", "physical", "reserved", "margin", "member_margin", "missing_sale_data", "sellable"]
         extra_kwargs = {"product": {"required": False}}
 
     def _level(self, obj):

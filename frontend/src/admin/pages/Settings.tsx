@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { dateTime } from '../../lib/format';
 import { adminApi, useAdminApi } from '../api';
 import { MelhorEnvioCard } from './MelhorEnvio';
+import { NotaFiscalCard } from './NotaFiscal';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Loading, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
 
 type Value = number | boolean | string | string[];
@@ -149,6 +150,7 @@ function IntegrationsTab() {
         <p className="adm-muted">Remetente: {e.from}{e.reply_to && ` · respostas para ${e.reply_to}`}</p>
         <p className="adm-muted">Modelos, histórico e reenvio ficam em Comunicação › E-mails.</p>
       </Card>
+      <div style={{ gridColumn: '1 / -1' }}><NotaFiscalCard /></div>
       <div style={{ gridColumn: '1 / -1' }}><MelhorEnvioCard /></div>
     </div>
   );

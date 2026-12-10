@@ -270,6 +270,10 @@ function ProductDrawer({ product, onClose, onChanged, onPurge }: {
   );
 }
 
+const ORIGINS: [number, string][] = [[0, 'Nacional'], [1, 'Importado direto'], [2, 'Importado comprado no Brasil'],
+  [3, 'Nacional com mais de 40% importado'], [5, 'Nacional com até 40% importado'], [6, 'Importado direto sem similar nacional'],
+  [7, 'Importado no Brasil sem similar nacional'], [8, 'Nacional com mais de 70% importado']];
+
 function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
   sku: AdminSKU; canEdit: boolean; canStock: boolean; onSaved: (s: AdminSKU) => void; onRemoved: (r: RemoveResult) => void; onDiscard: () => void;
 }) {
@@ -283,7 +287,8 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
   const save = () => run(async () => {
     const body = { product: s.product, code: s.code, variant_name: s.variant_name, unit_description: s.unit_description, price_cents: s.price_cents,
       member_price_cents: s.member_price_cents, cost_cents: s.cost_cents, weight_g: s.weight_g, length_cm: s.length_cm, width_cm: s.width_cm,
-      height_cm: s.height_cm, is_active: s.is_active ?? true, sellable_in_store: s.sellable_in_store ?? true, ncm: s.ncm || '' };
+      height_cm: s.height_cm, is_active: s.is_active ?? true, sellable_in_store: s.sellable_in_store ?? true, ncm: s.ncm || '',
+      icms_origin: s.icms_origin ?? null };
     const saved = s.id ? await adminApi.patch<AdminSKU>(`/skus/${s.id}/`, body) : await adminApi.post<AdminSKU>('/skus/', body);
     setS(saved);
     onSaved(saved);
@@ -321,6 +326,13 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
             <input value={dim(s.height_cm)} onChange={(e) => set({ height_cm: e.target.value || null })} aria-label="Altura" disabled={!canEdit} />
           </div>
         </Field>
+        <Field label="NCM" hint="8 dígitos, definido com o contador. Obrigatório para a NF-e.">
+          <input value={s.ncm || ''} inputMode="numeric" maxLength={10} placeholder="00000000" onChange={(e) => set({ ncm: e.target.value })} disabled={!canEdit} /></Field>
+        <Field label="Origem da mercadoria" hint="Vazio usa a origem padrão das regras da NF-e.">
+          <select value={s.icms_origin ?? ''} onChange={(e) => set({ icms_origin: e.target.value === '' ? null : Number(e.target.value) })} disabled={!canEdit}>
+            <option value="">Padrão das regras da NF-e</option>
+            {ORIGINS.map(([v, label]) => <option key={v} value={v}>{v} · {label}</option>)}
+          </select></Field>
         <label className="adm-check"><input type="checkbox" checked={s.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} disabled={!canEdit} /> SKU ativo</label>
         <label className="adm-check"><input type="checkbox" checked={s.sellable_in_store ?? true} onChange={(e) => set({ sellable_in_store: e.target.checked })} disabled={!canEdit} /> Vende na loja avulsa</label>
       </div>

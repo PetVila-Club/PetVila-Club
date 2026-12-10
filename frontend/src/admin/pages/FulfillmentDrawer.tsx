@@ -4,7 +4,7 @@ import { BILLING_LABEL, dateTime } from '../../lib/format';
 import { adminApi, useAdminApi } from '../api';
 import { Badge, Btn, Drawer, ErrorBox, Field, fmt, Loading, statusTone, useAction } from '../ui';
 import { MelhorEnvioLabel, type LabelInfo } from './MelhorEnvio';
-import { FiscalEditor, IncidentsPanel, ReturnForm, type IncidentRow } from './ShipmentExtras';
+import { FiscalEditor, IncidentsPanel, ReturnForm, type FiscalRow, type IncidentRow } from './ShipmentExtras';
 
 type Customer = { name: string; email: string; phone: string };
 type ShipmentDetail = {
@@ -15,9 +15,9 @@ type ShipmentDetail = {
   lines: { id: number; sku_code: string; product_name: string; quantity: number; dog: string | null; lot: string | null }[];
   divergences: { sku: string; expected: number; counted: number; kind: string }[];
   allowed_actions: string[]; label: LabelInfo; blocked_reason: string; fiscal_ready: boolean; fiscal_reason: string;
-  fiscal_documents: { id: number; type: string; number: string; status_label: string; rejection_reason: string }[];
+  fiscal_documents: FiscalRow[];
   history: { action: string; label: string; at: string; actor: string; reason: string }[];
-  incidents: IncidentRow[]; can_incident: boolean; can_resend: boolean; can_return: boolean; can_fiscal: boolean;
+  incidents: IncidentRow[]; can_incident: boolean; can_resend: boolean; can_return: boolean; can_fiscal: boolean; can_issue_fiscal: boolean;
 };
 type OrderDetail = Omit<Order, 'shipments' | 'payment'> & {
   payment: { status_label: string } | null; customer: Customer; shipments: ShipmentDetail[]; can_cancel: boolean; coupon_code: string; coupon_discount_cents: number;
@@ -70,8 +70,8 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
     {s.checked_by && <p className="adm-muted">Última conferência: {s.checked_by}</p>}
     <section><h4>Documento fiscal</h4>
       {!s.fiscal_ready && <div className="adm-callout adm-callout--warn">{s.fiscal_reason} A separação pode continuar; o envio aguarda a liberação fiscal.</div>}
-      {s.fiscal_documents.map((d) => <FiscalEditor key={d.id} doc={d} canEdit={s.can_fiscal} onChange={onChange} />)}
-      {!s.fiscal_ready && !s.can_fiscal && <p className="adm-muted">O financeiro registra a autorização da nota antes da expedição.</p>}
+      {s.fiscal_documents.map((d) => <FiscalEditor key={d.id} doc={d} canEdit={s.can_fiscal} canIssue={s.can_issue_fiscal} onChange={onChange} />)}
+      {!s.fiscal_ready && !s.can_fiscal && !s.can_issue_fiscal && <p className="adm-muted">O financeiro registra a autorização da nota antes da expedição.</p>}
     </section>
     <MelhorEnvioLabel shipmentId={s.id} label={s.label} actions={s.allowed_actions} onChange={onChange} />
     {can('label') && !s.label.pending_purchase && <section className="adm-grid"><h4>{can('buy_label') ? 'Ou registre uma etiqueta feita fora do Melhor Envio' : 'Etiqueta e rastreio'}</h4><div className="adm-form">

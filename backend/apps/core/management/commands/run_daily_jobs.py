@@ -34,12 +34,16 @@ class Command(BaseCommand):
 
         mails = send_pending()
         labels = self.melhorenvio()
+        from apps.fiscal.services import sync_processing
+
+        nfe = sync_processing()
         self.stdout.write(
             f"pedidos expirados={expired} cancelamentos aplicados={canceled} fidelidades renovadas={renewed} "
             f"trocas de box aplicadas={changes['applied']} pendentes no provedor={changes['pending']} "
             f"sugestões geradas={kits['created']} falhas={len(kits['failed'])} "
             f"e-mails reenviados={mails['sent']} com falha={mails['failed']} "
-            f"etiquetas consultadas={labels['checked']} com falha={labels['failed']}"
+            f"etiquetas consultadas={labels['checked']} com falha={labels['failed']} "
+            f"NF-e consultadas={nfe['checked']} com falha={nfe['failed']}"
         )
 
     def melhorenvio(self) -> dict:

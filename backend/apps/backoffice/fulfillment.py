@@ -255,11 +255,22 @@ class FiscalInput(serializers.Serializer):
 
 
 def fiscal_row(d) -> dict:
-    return {"id": d.pk, "status": d.status, "status_label": d.get_status_display(), "procedure_label": d.get_procedure_display(),
+    from apps.fiscal import focusnfe
+    from apps.fiscal.services import problems
+
+    issuable = d.status in ("pending", "rejected") or (d.status == "authorized" and d.is_test
+                                                      and focusnfe.environment() == "producao")
+    return {"id": d.pk, "status": d.status, "status_label": d.get_status_display(), "procedure": d.procedure,
+            "procedure_label": d.get_procedure_display(),
             "document_type": d.document_type, "number": d.number, "series": d.series, "access_key": d.access_key,
-            "file_url": d.file_url, "amount_cents": d.amount_cents, "rejection_reason": d.rejection_reason,
-            "decision_note": d.decision_note, "updated_by": _name(d.updated_by) if d.updated_by_id else None,
-            "updated_at": d.updated_at}
+            "file_url": d.file_url, "xml_url": d.xml_url, "amount_cents": d.amount_cents,
+            "rejection_reason": d.rejection_reason, "decision_note": d.decision_note,
+            "provider_ref": d.provider_ref, "provider_environment": d.provider_environment, "is_test": d.is_test,
+            "provider_message": d.provider_message, "issued_at": d.issued_at,
+            "emitter": {"configured": focusnfe.configured(), "environment": focusnfe.environment()},
+            "can_issue": focusnfe.configured() and issuable and d.shipment.status not in ("shipped", "delivered", "canceled"),
+            "problems": problems(d) if focusnfe.configured() and issuable else [],
+            "updated_by": _name(d.updated_by) if d.updated_by_id else None, "updated_at": d.updated_at}
 
 
 @api_view(["GET", "PATCH"])
