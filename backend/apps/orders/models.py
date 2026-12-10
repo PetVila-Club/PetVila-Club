@@ -70,6 +70,7 @@ class Order(TimeStampedModel):
     paid_at = models.DateTimeField(null=True, blank=True)
     canceled_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField("expira em (sem pagamento)", null=True, blank=True)
+    archived_at = models.DateTimeField("arquivado (fora do board) em", null=True, blank=True)
 
     class Meta:
         verbose_name = "pedido avulso"

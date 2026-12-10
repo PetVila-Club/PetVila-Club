@@ -291,6 +291,8 @@ class PurgeSnapshot(TimeStampedModel):
     class Kind(models.TextChoices):
         PRODUCTS = "products", "Produtos de teste"
         CUSTOMER = "customer", "Cadastro de cliente"
+        ORDER = "order", "Pedido de teste"
+        KIT = "kit", "Kit de teste"
 
     kind = models.CharField("tipo", max_length=20, choices=Kind.choices, default=Kind.PRODUCTS)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,

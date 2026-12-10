@@ -37,6 +37,7 @@ class CycleKit(TimeStampedModel):
                                     verbose_name="aprovado por")
     approved_at = models.DateTimeField("aprovado em", null=True, blank=True)
     closed_at = models.DateTimeField("fechado em", null=True, blank=True)
+    archived_at = models.DateTimeField("arquivado (fora do board) em", null=True, blank=True)
 
     class Meta:
         verbose_name = "kit do ciclo"
