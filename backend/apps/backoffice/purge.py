@@ -69,6 +69,13 @@ def _on_delete(rel):
 
 def collect(products) -> dict:
     """Mapa model -> set(pk) de tudo o que sai junto com os produtos."""
+    return collect_from(Product, [p.pk for p in products], NEVER)
+
+
+def collect_from(root, root_pks, never) -> dict:
+    """Mapa model -> set(pk) de tudo o que depende dos registros `root_pks` de `root` (descendo pelos vínculos que
+    impedem ou propagam a exclusão). Linhas de documento puxam o documento inteiro (PROMOTE); chegar num modelo de
+    `never` aborta sem apagar nada."""
     bag: dict = defaultdict(set)
 
     def add(model, pks):
@@ -76,7 +83,7 @@ def collect(products) -> dict:
         if not pks:
             return
         label = _label(model)
-        if label in NEVER:
+        if label in never:
             raise DomainError(f"A exclusão chegaria em {model._meta.verbose_name_plural}, que nunca é apagado. "
                               "Nada foi excluído; fale com o suporte técnico.")
         if label in PROMOTE:
@@ -91,7 +98,7 @@ def collect(products) -> dict:
             child_pks = child._base_manager.filter(**{f"{rel.field.name}__in": pks}).values_list("pk", flat=True)
             add(child, child_pks)
 
-    add(Product, [p.pk for p in products])
+    add(root, root_pks)
     return bag
 
 
