@@ -72,10 +72,11 @@ def collect(products) -> dict:
     return collect_from(Product, [p.pk for p in products], NEVER)
 
 
-def collect_from(root, root_pks, never) -> dict:
+def collect_from(root, root_pks, never, promote=None) -> dict:
     """Mapa model -> set(pk) de tudo o que depende dos registros `root_pks` de `root` (descendo pelos vínculos que
     impedem ou propagam a exclusão). Linhas de documento puxam o documento inteiro (PROMOTE); chegar num modelo de
     `never` aborta sem apagar nada."""
+    promote = PROMOTE if promote is None else promote
     bag: dict = defaultdict(set)
 
     def add(model, pks):
@@ -86,8 +87,8 @@ def collect_from(root, root_pks, never) -> dict:
         if label in never:
             raise DomainError(f"A exclusão chegaria em {model._meta.verbose_name_plural}, que nunca é apagado. "
                               "Nada foi excluído; fale com o suporte técnico.")
-        if label in PROMOTE:
-            field = model._meta.get_field(PROMOTE[label])
+        if label in promote:
+            field = model._meta.get_field(promote[label])
             parents = model._base_manager.filter(pk__in=pks).values_list(field.attname, flat=True)
             add(field.related_model, {p for p in parents if p is not None})
         bag[model] |= pks

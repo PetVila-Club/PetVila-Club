@@ -1,4 +1,4 @@
-from django.urls import include, path
+from django.urls import include, path, re_path
 from rest_framework.routers import DefaultRouter
 
 from apps.notifications import admin_api as emails
@@ -38,6 +38,10 @@ urlpatterns = [
     path("boards/orders/", views.board_orders, name="admin-board-orders"),
     path("boards/curation/", views.board_curation, name="admin-board-curation"),
     path("boards/shipping/", views.board_shipping, name="admin-board-shipping"),
+    re_path(r"^(?P<kind>orders|kits)/(?P<pk>\d+)/delete-preview/$", views.cleanup_delete_preview,
+            name="admin-cleanup-delete-preview"),
+    re_path(r"^(?P<kind>orders|kits)/(?P<pk>\d+)/delete/$", views.cleanup_delete, name="admin-cleanup-delete"),
+    re_path(r"^orders/(?P<pk>\d+)/(?P<verb>archive|unarchive)/$", views.order_archive, name="admin-order-archive"),
     path("orders/<int:pk>/", operations.order_detail, name="admin-order-detail"),
     path("shipments/<int:pk>/", operations.shipment_detail, name="admin-shipment-detail"),
     path("orders/<int:pk>/cancel/", views.order_cancel, name="admin-order-cancel"),

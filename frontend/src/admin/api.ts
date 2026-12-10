@@ -44,7 +44,7 @@ export interface AdminMe {
   email: string;
   roles: string[];
   is_superuser: boolean;
-  can: { finance: boolean; catalog_edit: boolean; products_purge?: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean; customers_view?: boolean; support_view?: boolean; reviews_view?: boolean; stock_view?: boolean; incidents_view?: boolean };
+  can: { finance: boolean; catalog_edit: boolean; products_purge?: boolean; test_purge?: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean; customers_view?: boolean; support_view?: boolean; reviews_view?: boolean; stock_view?: boolean; incidents_view?: boolean };
 }
 
 export interface Option { value: string; label: string }
@@ -193,17 +193,20 @@ export interface OrderCard {
   id: number; number: string; status: string; status_label: string; customer: string; total_cents: number; items: number;
   coupon_code: string; member_pricing: boolean; created_at: string; paid_at: string | null; billing_type: string;
   shipment: { id: number; number: string; status: string; tracking_code: string } | null;
+  archived: boolean; can_archive: boolean;
 }
 export interface KitCard {
   id: number; code: string; status: string; status_label: string; dog: string; customer: string; plan: string;
   plan_code: string; cost_cents: number; max_cost_cents: number | null; review_reasons: string[];
   lines: { sku_code: string; name: string; quantity: number }[]; created_at: string;
+  archived: boolean; can_archive: boolean;
 }
 export interface ShipmentCard {
   id: number; number: string; kind: string; kind_label: string; status: string; status_label: string; customer: string;
   reference: string; items: number; carrier: string; tracking_code: string; city: string;
   divergences: { sku: string; expected: number; counted: number; kind: string }[]; created_at: string;
   shipped_at: string | null;
+  archived: boolean; can_archive: boolean;
 }
 export interface SubscriptionRow {
   id: number; number: string; kind: string; status: string; status_label: string; customer: string; email: string;

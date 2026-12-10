@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { adminApi, useAdminApi } from '../api';
 import { Badge, Btn, Drawer, ErrorBox, Field, fmt, Loading, statusTone, useAction } from '../ui';
+import { DeleteTestDrawer } from './CleanupDrawer';
 
 interface Candidate { id: number; code: string; name: string; cost_cents: number; available: number }
 interface KitLineRow {
@@ -11,6 +12,7 @@ interface KitLineRow {
 interface KitDetail {
   id: number; code: string; status: string; status_label: string; dog: string; customer: string; plan: string;
   cost_cents: number; max_cost_cents: number | null; review_reasons: string[]; lines: KitLineRow[]; can_swap: boolean;
+  archived: boolean; can_archive: boolean; can_delete: boolean;
 }
 
 function SwapForm({ line, onDone }: { line: KitLineRow; onDone: () => Promise<void> }) {
@@ -39,11 +41,23 @@ function SwapForm({ line, onDone }: { line: KitLineRow; onDone: () => Promise<vo
 export default function KitDrawer({ id, onClose, onChange }: { id: number; onClose: () => void; onChange: () => void }) {
   const { data, error, loading, reload } = useAdminApi<KitDetail>(`/admin/kits/${id}/`);
   const [open, setOpen] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const { busy, run } = useAction();
   const refresh = async () => { setOpen(null); await reload(); onChange(); };
+  const archive = (verb: 'archive' | 'unarchive') => run(async () => { await adminApi.post(`/kits/${id}/${verb}/`); await refresh(); },
+    verb === 'archive' ? 'Tirado do board (fica em Arquivados)' : 'De volta ao board');
   const active = data?.lines.filter((l) => l.status === 'active') || [];
   const history = data?.lines.filter((l) => l.status !== 'active') || [];
   return (
-    <Drawer open wide title={data ? `Kit ${data.code} · ${data.dog}` : 'Kit'} onClose={onClose} footer={<Btn onClick={refresh} busy={loading}>Atualizar</Btn>}>
+    <Drawer open wide title={data ? `Kit ${data.code} · ${data.dog}` : 'Kit'} onClose={onClose} footer={<>
+      <Btn onClick={refresh} busy={loading}>Atualizar</Btn>
+      <span className="adm-spacer" />
+      {data?.archived && <Btn variant="ghost" busy={busy} onClick={() => archive('unarchive')}>Voltar ao board</Btn>}
+      {data?.can_archive && <Btn variant="ghost" busy={busy} onClick={() => archive('archive')}>Tirar do board</Btn>}
+      {data?.can_delete && <Btn variant="danger" onClick={() => setDeleting(true)}>Excluir kit de teste…</Btn>}
+    </>}>
+      {deleting && <DeleteTestDrawer kind="kits" id={id} onClose={() => setDeleting(false)}
+        onDone={() => { setDeleting(false); onChange(); onClose(); }} />}
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : (
         <div className="adm-grid">
           <section>
