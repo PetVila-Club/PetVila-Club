@@ -100,48 +100,141 @@ def _recipient(shipment: Shipment) -> dict:
     a = shipment.shipping_address or {}
     user = shipment.user
     return {"name": (a.get("recipient") or user.full_name or user.email)[:100], "phone": _digits(user.phone),
-            "email": user.email, "document": _digits(user.cpf), "address": a.get("street", ""),
-            "complement": a.get("complement", ""), "number": a.get("number", ""), "district": a.get("district", ""),
-            "city": a.get("city", ""), "state_abbr": a.get("state", ""), "country_id": "BR",
-            "postal_code": _digits(a.get("cep"))}
+            "email": user.email, "document": _digits(user.cpf), "state_register": "ISENTO",
+            "address": str(a.get("street", "")).strip(), "complement": str(a.get("complement", "")).strip(),
+            "number": str(a.get("number", "")).strip() or "S/N", "district": str(a.get("district", "")).strip(),
+            "city": str(a.get("city", "")).strip(), "state_abbr": str(a.get("state", "")).strip().upper(),
+            "country_id": "BR", "postal_code": _digits(a.get("cep"))}
+
+
+def recipient_problems(to: dict) -> list[str]:
+    labels = {"name": "nome", "postal_code": "CEP", "address": "rua", "district": "bairro", "city": "cidade",
+              "state_abbr": "UF"}
+    missing = [label for key, label in labels.items() if not to.get(key)]
+    if len(to.get("document", "")) != 11:
+        missing.append("CPF")
+    if len(to.get("phone", "")) < 10:
+        missing.append("telefone com DDD")
+    return missing
 
 
 def _sender(sender: dict, commercial: bool) -> dict:
     data = {k: str(sender.get(k, "")).strip() for k in SENDER_FIELDS}
     data.update({"complement": str(sender.get("complement", "")).strip(), "country_id": "BR",
-                 "postal_code": _digits(sender.get("postal_code")), "phone": _digits(sender.get("phone"))})
+                 "postal_code": _digits(sender.get("postal_code")), "phone": _digits(sender.get("phone")),
+                 "state_abbr": str(sender.get("state_abbr", "")).strip().upper()})
     if _digits(sender.get("company_document")):
         data["company_document"] = _digits(sender.get("company_document"))
-        data["state_register"] = str(sender.get("state_register", "")).strip() if commercial else "ISENTO"
+        # Com NF-e vai a inscrição estadual; com declaração de conteúdo o campo vai vazio (regra do Melhor Envio).
+        data["state_register"] = str(sender.get("state_register", "")).strip() if commercial else ""
+        if _digits(sender.get("economic_activity_code")):
+            data["economic_activity_code"] = _digits(sender.get("economic_activity_code"))
     else:
         data["document"] = _digits(sender.get("document"))
     return data
 
 
-def cart_body(shipment: Shipment, option: shipping.ShippingOption, mode: str, key: str) -> dict:
+def _number(value, default: float) -> float:
+    try:
+        number = float(str(value).replace(",", "."))
+    except (TypeError, ValueError):
+        return default
+    return number if number > 0 else default
+
+
+def _volume(package: dict) -> dict:
+    dims = package.get("dimensions") if isinstance(package.get("dimensions"), dict) else package
+    length, width, height = me.FALLBACK_DIMENSIONS_CM
+    return {
+        "height": _number(dims.get("height"), height),
+        "width": _number(dims.get("width"), width),
+        "length": _number(dims.get("length"), length),
+        "weight": _number(package.get("weight") or dims.get("weight"), me.FALLBACK_WEIGHT_G / 1000),
+    }
+
+
+# Envio com declaração de conteúdo (DC-e) recusado por transportadora em certos estados/cidades
+# (tabela da documentação do Melhor Envio, "Inserir fretes no carrinho").
+DCE_RESTRICTIONS = {
+    "j&t": ({"CE", "RN"}, {"CE", "RN"}, {"foz do iguacu/PR", "campo grande/MS"}),
+    "jet": ({"CE", "RN"}, {"CE", "RN"}, {"foz do iguacu/PR", "campo grande/MS"}),
+    "loggi": ({"CE", "RN"}, {"CE", "RN"}, set()),
+    "total express": ({"CE", "RN"}, {"CE", "RN"}, {"foz do iguacu/PR", "cascavel/PR"}),
+    "jadlog": ({"CE", "RN", "PR"}, {"CE", "RN"}, set()),
+    "azul": ({"CE", "RN"}, {"CE", "RN"}, set()),
+    "latam": ({"CE", "RN"}, {"CE", "RN"}, {"foz do iguacu/PR", "goiania/GO", "natal/RN", "brasilia/DF"}),
+    "buslog": ({"CE", "RN"}, {"CE", "RN"}, set()),
+    "imile": ({"CE", "RN"}, {"CE", "RN"}, set()),
+}
+# Transportadoras que pedem a agência de postagem no carrinho.
+AGENCY_COMPANIES = ("latam", "azul", "buslog")
+# Jadlog: a documentação diz que não precisa, mas o sandbox recusa sem agência; tentamos com agência se recusar.
+AGENCY_RETRY_COMPANIES = ("jadlog",)
+
+
+def _plain(text: str) -> str:
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFD", str(text or "")) if unicodedata.category(c) != "Mn").lower().strip()
+
+
+def dce_blocked(company: str, origin: dict, destination: dict) -> bool:
+    name = company.lower()
+    for carrier, (from_states, to_states, from_cities) in DCE_RESTRICTIONS.items():
+        if carrier in name:
+            city = f"{_plain(origin.get('city'))}/{origin.get('state_abbr', '')}"
+            return (origin.get("state_abbr") in from_states or destination.get("state_abbr") in to_states
+                    or city in from_cities)
+    return False
+
+
+def find_agency(option: shipping.ShippingOption, sender: dict) -> int | None:
+    if not option.company_id:
+        return None
+    state = str(sender.get("state_abbr", "")).strip().upper()
+    city = str(sender.get("city", "")).strip()
+    client = me.get_client()
+    for kwargs in ({"state": state, "city": city}, {"state": state, "city": ""}):
+        try:
+            agencies = client.agencies(option.company_id, **kwargs)
+        except me.MelhorEnvioError as exc:
+            logger.warning("Melhor Envio: agências de %s indisponíveis: %s", option.company, exc.message)
+            return None
+        if agencies:
+            return int(agencies[0]["id"])
+    return None
+
+
+def needs_agency(option: shipping.ShippingOption) -> bool:
+    return any(c in option.company.lower() for c in AGENCY_COMPANIES)
+
+
+def cart_body(shipment: Shipment, option: shipping.ShippingOption, mode: str, key: str,
+              agency: int | None = None) -> dict:
     sender = MelhorEnvioConfig.load().sender or {}
     items = _items(shipment)
     insurance = sum(price * qty for _, qty, price in items)
     packages = option.packages or [{}]
-    package = packages[0]
-    dims = package.get("dimensions") or package
-    volume = {"height": dims.get("height"), "width": dims.get("width"), "length": dims.get("length"),
-              "weight": package.get("weight") or dims.get("weight")}
     reference = shipment.order.number if shipment.order_id else (shipment.cycle.code if shipment.cycle_id else shipment.number)
     options = {"insurance_value": me.cents_to_money(insurance), "receipt": False, "own_hand": False,
                "reverse": False, "non_commercial": mode != "invoice", "platform": "PetVila Club",
+               "reminder": f"{reference} · {shipment.number}"[:100],
                "tags": [{"tag": f"{reference} · {shipment.number}", "url": None}]}
     if mode == "invoice":
         options["invoice"] = {"key": key}
-    return {
+    body = {
         "service": option.id,
         "from": _sender(sender, mode == "invoice"),
         "to": _recipient(shipment),
-        "products": [{"name": sku.display_name[:100], "quantity": qty, "unitary_value": me.cents_to_money(price)}
+        "products": [{"name": sku.display_name[:100], "quantity": str(qty),
+                      "unitary_value": f"{me.cents_to_money(price):.2f}"}
                      for sku, qty, price in items],
-        "volumes": [volume],
+        "volumes": [_volume(packages[0])],
         "options": options,
     }
+    if agency:
+        body["agency"] = agency
+    return body
 
 
 # ---------------------------------------------------------------- compra
@@ -157,7 +250,42 @@ def _check_can_buy(shipment: Shipment) -> None:
         raise DomainError("Esta expedição já tem etiqueta registrada à mão.")
 
 
+def _add_to_cart(shipment, option, mode, key, agency, sender) -> dict:
+    client = me.get_client()
+    try:
+        return client.add_to_cart(cart_body(shipment, option, mode, key, agency))
+    except me.MelhorEnvioError as exc:
+        first = exc
+    retry_agency = None
+    if not agency and any(c in option.company.lower() for c in AGENCY_RETRY_COMPANIES):
+        retry_agency = find_agency(option, sender)
+    if retry_agency:
+        try:
+            return client.add_to_cart(cart_body(shipment, option, mode, key, retry_agency))
+        except me.MelhorEnvioError as exc:
+            first = exc
+    logger.warning("Melhor Envio recusou o carrinho da expedição %s (%s): %s %s", shipment.number, option.label,
+                   first.status, str(first.payload)[:2000])
+    error = DomainError(f"Melhor Envio recusou a etiqueta ({option.label}): {first.message}", status_code=502)
+    # O alerta é gravado fora da transação da compra (que é desfeita com o erro).
+    error.me_alert = dict(title=f"Melhor Envio recusou a etiqueta de {shipment.number}",
+                          detail=f"{option.label}: {first.message} Resposta completa: {str(first.payload)[:1500]}",
+                          dedupe_key=f"me-cart:{shipment.pk}:{timezone.now():%Y%m%d%H%M}")
+    raise error from first
+
+
 def buy_label(shipment: Shipment, *, actor, service_id=None) -> Shipment:
+    try:
+        return _buy_label(shipment, actor=actor, service_id=service_id)
+    except DomainError as exc:
+        alert = getattr(exc, "me_alert", None)
+        if alert:
+            raise_alert(OperationalAlert.Kind.INTEGRATION, alert["title"], detail=alert["detail"], obj=shipment,
+                        dedupe_key=alert["dedupe_key"])
+        raise
+
+
+def _buy_label(shipment: Shipment, *, actor, service_id=None) -> Shipment:
     require_role(actor, Roles.OPERACAO, Roles.GESTOR)
     if not me.is_connected():
         raise DomainError("Conecte a conta do Melhor Envio em Configurações › Integrações.")
@@ -184,10 +312,17 @@ def buy_label(shipment: Shipment, *, actor, service_id=None) -> Shipment:
             if len(option.packages) > 1 and any(c in option.company.lower() for c in SINGLE_VOLUME_COMPANIES):
                 raise DomainError(f"{option.label} não aceita mais de um volume na mesma etiqueta. "
                                   "Escolha outra transportadora ou divida o envio.")
-            try:
-                created = me.get_client().add_to_cart(cart_body(shipment, option, mode, key))
-            except me.MelhorEnvioError as exc:
-                raise DomainError(f"Melhor Envio recusou a etiqueta: {exc.message}", status_code=502) from exc
+            sender = MelhorEnvioConfig.load().sender or {}
+            to = _recipient(shipment)
+            missing = recipient_problems(to)
+            if missing:
+                raise DomainError("Faltam dados do cliente para a etiqueta: " + ", ".join(missing)
+                                  + ". Corrija o cadastro ou o endereço do pedido.")
+            if mode != "invoice" and dce_blocked(option.company, _sender(sender, False), to):
+                raise DomainError(f"{option.label} não aceita envio com declaração de conteúdo neste trecho "
+                                  "(regra da SEFAZ). Escolha outra transportadora ou envie com NF-e.")
+            agency = find_agency(option, sender) if needs_agency(option) else None
+            created = _add_to_cart(shipment, option, mode, key, agency, sender)
             shipment.label_provider = PROVIDER
             shipment.label_external_id = str(created.get("id", ""))
             shipment.label_external_status = str(created.get("status") or "pending")

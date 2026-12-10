@@ -26,6 +26,8 @@ class FakeME:
         self.calls = []
         self.fail_checkout = False
         self.quote_error = None
+        self.with_jadlog = False
+        self.cart_needs_agency = False
 
     def calculate(self, body):
         self.calls.append(("calculate", body))
@@ -37,11 +39,17 @@ class FakeME:
              "custom_delivery_time": 2, "company": {"name": "Correios", "picture": ""}, "packages": pkg},
             {"id": 1, "name": "PAC", "price": "19.90", "custom_price": "19.90", "delivery_time": 6,
              "custom_delivery_time": 6, "company": {"name": "Correios", "picture": ""}, "packages": pkg},
-            {"id": 3, "name": ".Package", "error": "Serviço indisponível para o trecho."},
+            {"id": 3, "name": ".Package", "error": "Serviço indisponível para o trecho."}
+            if not self.with_jadlog else
+            {"id": 3, "name": ".Package", "price": "15.00", "delivery_time": 5,
+             "company": {"id": 2, "name": "Jadlog", "picture": ""}, "packages": pkg},
         ]
 
     def add_to_cart(self, body):
         self.calls.append(("cart", body))
+        if self.cart_needs_agency and not body.get("agency"):
+            raise me.MelhorEnvioError("Houve um erro ao salvar o pedido no carrinho.", status=500,
+                                      payload={"message": "Houve um erro ao salvar o pedido no carrinho."})
         return {"id": "me-label-1", "status": "pending", "price": 19.9}
 
     def checkout(self, ids):
@@ -66,6 +74,10 @@ class FakeME:
     def cancel(self, label_id, description):
         self.calls.append(("cancel", label_id))
         return {label_id: {"canceled": True}}
+
+    def agencies(self, company_id, state, city):
+        self.calls.append(("agencies", (company_id, state, city)))
+        return [{"id": 77, "name": "Agência Jadlog Itaim"}] if city else []
 
     def balance(self):
         return {"balance": "150.00"}
@@ -164,7 +176,9 @@ def test_buy_label_tracks_and_ships_on_webhook(auth, api, tutor, staff, fake_me)
     assert [c[0] for c in fake_me.calls].count("cart") == 1  # retomou sem colocar outra etiqueta no carrinho
     cart = next(c[1] for c in fake_me.calls if c[0] == "cart")
     assert cart["service"] == 1 and cart["options"]["non_commercial"] is True and "invoice" not in cart["options"]
-    assert cart["from"]["state_register"] == "ISENTO" and cart["to"]["document"]
+    assert cart["from"]["state_register"] == "" and cart["to"]["document"] and cart["to"]["state_register"] == "ISENTO"
+    assert cart["volumes"] == [{"height": 6.0, "width": 11.0, "length": 16.0, "weight": 0.7}]
+    assert all(isinstance(p["quantity"], str) and isinstance(p["unitary_value"], str) for p in cart["products"])
 
     shipment.refresh_from_db()
     assert shipment.tracking_code == "ME123BR" and shipment.label_print_url and shipment.label_registered_at
@@ -264,3 +278,38 @@ def test_invalid_invoice_key_falls_back_or_blocks(auth, api, tutor, staff, fake_
     assert operator.post(f"{base}/buy_label/", {}, format="json").status_code == 200
     cart = next(c[1] for c in fake_me.calls if c[0] == "cart")
     assert cart["options"]["non_commercial"] is True and "invoice" not in cart["options"]
+
+
+def test_jadlog_cart_retries_with_agency_and_errors_are_detailed(auth, api, tutor, staff, fake_me):
+    fake_me.with_jadlog = True
+    fake_me.cart_needs_agency = True
+    operator, shipment, base = _paid_checked_shipment(auth, api, tutor, staff)
+    ok = operator.post(f"{base}/buy_label/", {"service_id": 3}, format="json")
+    assert ok.status_code == 200, ok.json()
+    carts = [c[1] for c in fake_me.calls if c[0] == "cart"]
+    assert len(carts) == 2 and "agency" not in carts[0] and carts[1]["agency"] == 77
+    assert ("agencies", (2, "SP", "São Paulo")) in fake_me.calls
+
+
+def test_cart_refusal_shows_full_reason_and_raises_alert(auth, api, tutor, staff, fake_me, monkeypatch):
+    operator, shipment, base = _paid_checked_shipment(auth, api, tutor, staff)
+
+    def refuse(body):
+        raise me.MelhorEnvioError(me._error_message(payload, 422), status=422, payload=payload)
+
+    payload = {"message": "The given data was invalid.", "errors": {"to.postal_code": ["CEP não corresponde à UF."]}}
+    monkeypatch.setattr(fake_me, "add_to_cart", refuse)
+    failed = operator.post(f"{base}/buy_label/", {}, format="json")
+    assert failed.status_code == 502
+    assert "CEP não corresponde à UF" in failed.json()["detail"] and "Correios PAC" in failed.json()["detail"]
+    alert = OperationalAlert.objects.get(kind="integration", title__contains=shipment.number)
+    assert "to.postal_code" in alert.detail
+
+
+def test_missing_customer_cpf_is_explained(auth, api, tutor, staff, fake_me):
+    operator, shipment, base = _paid_checked_shipment(auth, api, tutor, staff)
+    shipment.user.cpf = ""
+    shipment.user.save(update_fields=["cpf"])
+    failed = operator.post(f"{base}/buy_label/", {}, format="json")
+    assert failed.status_code == 400 and "CPF" in failed.json()["detail"]
+    assert not [c for c in fake_me.calls if c[0] == "cart"]
