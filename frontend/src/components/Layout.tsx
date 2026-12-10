@@ -101,12 +101,16 @@ export function Layout() {
     <>
       <a href="#conteudo" className="skip-link">Pular para o conteúdo</a>
       <div className="topbar">
-        <div className="wrap topbar__in">
-          {user?.is_member ? (
-            <p>Você é membro do Club: o preço de membro já aparece nos produtos.</p>
-          ) : (
-            <p>Membros do Club pagam <strong>preço de membro</strong> em produtos da loja. <Link to="/planos">Conheça o Club</Link></p>
-          )}
+        <div className="topbar__track">
+          {[false, true].map((duplicate) => (
+            <div className="topbar__in" key={String(duplicate)} aria-hidden={duplicate || undefined}>
+              {user?.is_member ? (
+                <p>Você é membro do Club: o preço de membro já aparece nos produtos.</p>
+              ) : (
+                <p>Membros do Club pagam <strong>preço de membro</strong> em produtos da loja. <Link to="/planos" tabIndex={duplicate ? -1 : undefined}>Conheça o Club</Link></p>
+              )}
+            </div>
+          ))}
         </div>
       </div>
       <header className="hdr" onMouseLeave={() => setHover(null)}>
