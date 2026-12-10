@@ -69,7 +69,7 @@ export function ProductRow({ title, link, products }: { title: string; link?: st
 export function PlanCard({ plan, cta = true }: { plan: Plan; cta?: boolean }) {
   const categories = plan.composition?.categories ?? [];
   return (
-    <article className={`plan ${plan.highlight ? 'plan--core' : ''}`} aria-labelledby={`plan-${plan.code}`}>
+    <article className={`plan plan--${plan.code} ${plan.highlight ? 'plan--core' : ''}`} aria-labelledby={`plan-${plan.code}`}>
       <div className="plan__blob" aria-hidden="true" />
       {plan.highlight && <span className="badge badge--brand plan__flag">Mais completo</span>}
       <h3 id={`plan-${plan.code}`} className="plan__name">{plan.name}</h3>

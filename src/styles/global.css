@@ -14,7 +14,9 @@
   --terra: #562a22;
   --fucinho: #301f03;
 
-  --bg: var(--chamego);
+  /* Fundo papel, como a loja (store.petvilaclub.com.br); blocos chamego por cima. */
+  --paper: color-mix(in srgb, #fff 62%, var(--chamego));
+  --bg: var(--paper);
   --ink: var(--fucinho);
   --ink-soft: color-mix(in srgb, var(--fucinho) 78%, var(--chamego));
   --line: color-mix(in srgb, var(--fucinho) 22%, transparent);
@@ -223,4 +225,49 @@ button {
     transition-duration: 1ms !important;
     transition-delay: 0ms !important;
   }
+}
+
+/* Peças do visual da loja (home nova) usadas na LP */
+.vila-label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+.vila-em {
+  display: inline-block;
+  position: relative;
+  color: var(--patinha);
+}
+.vila-em::after {
+  content: '';
+  position: absolute;
+  height: 5px;
+  background: currentColor;
+  bottom: -0.1em;
+  left: 0;
+  width: 100%;
+  border-radius: 50%;
+  transform: rotate(-3deg);
+}
+.vila-perks {
+  position: relative;
+  background: var(--terra);
+  color: var(--chamego);
+}
+.vila-perks .wrap {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding-block: 1.25rem;
+}
+.vila-perks span {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+@media (max-width: 759px) {
+  .vila-perks .wrap { overflow: auto; justify-content: start; gap: 2rem; }
+  .vila-perks span { flex: 0 0 auto; font-size: 0.65rem; }
 }

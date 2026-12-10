@@ -203,4 +203,10 @@ const tones = ['patinha', 'terra', 'fucinho', 'patinha'] as const;
       opacity: 1;
     }
   }
+
+  /* Visual da loja: cada categoria vira um bloco chamego arredondado */
+  .cur__list { display: grid; gap: 0.7rem; }
+  .cur__item { background: var(--chamego); border-radius: 1.25rem; padding-inline: clamp(1.1rem, 3vw, 2rem); overflow: hidden; }
+  .cur__item::before { border-radius: inherit; }
+  .cur__name { font-size: clamp(1.8rem, 1.2rem + 2.4vw, 3.2rem); letter-spacing: -0.045em; }
 </style>

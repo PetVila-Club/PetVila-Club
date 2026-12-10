@@ -3,6 +3,7 @@ import type { Order, Subscription } from '../api/types';
 import { Alert, Spinner, StatusBadge } from '../components/common';
 import { PaymentBox } from '../components/PaymentBox';
 import { money } from '../lib/format';
+import { PageHero } from '../components/PageHero';
 import { useApi } from '../lib/useApi';
 
 export default function SubscriptionConfirmation() {
@@ -18,20 +19,13 @@ export default function SubscriptionConfirmation() {
   const onlyFood = subs.every((s) => s.kind === 'food');
 
   return (
+    <>
+    <PageHero tone="patinha" compact art={onlyFood ? 'dog' : 'boxes'} title={onlyFood ? 'Ração todo mês,' : 'Bem-vindos'} emphasis={onlyFood ? 'confirmada.' : 'à Vila.'}>
+      <p>{onlyFood
+        ? 'Cada ração tem número e cobrança mensal próprios no cartão. A primeira entrega sai assim que o pagamento é confirmado.'
+        : 'Cada assinatura tem número próprio e cobrança própria. O estado abaixo é o real: a curadoria só começa depois que o pagamento é confirmado.'}</p>
+    </PageHero>
     <div className="wrap page">
-      <header className="page__head">
-        {onlyFood ? (
-          <>
-            <h1>Ração todo mês, confirmada.</h1>
-            <p>Cada ração tem número e cobrança mensal próprios no cartão. A primeira entrega sai assim que o pagamento é confirmado.</p>
-          </>
-        ) : (
-          <>
-            <h1>Bem-vindos à Vila.</h1>
-            <p>Cada assinatura tem número próprio e cobrança própria. O estado abaixo é o real: a curadoria só começa depois que o pagamento é confirmado.</p>
-          </>
-        )}
-      </header>
       <div className="grid grid--2">
         {subs.map((s) => (
           <section className="card stack" key={s.id}>
@@ -67,5 +61,6 @@ export default function SubscriptionConfirmation() {
         <Link to="/minha-vila/assinaturas" className="btn">Ir para Minha Vila</Link>
       </div>
     </div>
+    </>
   );
 }

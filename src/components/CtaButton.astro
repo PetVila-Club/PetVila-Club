@@ -37,8 +37,7 @@ const { origin, plan, label = cta.primary, size = 'lg', class: cls = '' } = Astr
     color: var(--chamego);
     font-weight: 700;
     font-size: 0.95rem;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    letter-spacing: 0.01em;
     text-align: left;
     line-height: 1.2;
     transform: translate3d(var(--mx), var(--my), 0);
@@ -49,7 +48,7 @@ const { origin, plan, label = cta.primary, size = 'lg', class: cls = '' } = Astr
     touch-action: manipulation;
   }
   .cta--lg {
-    font-size: clamp(0.9rem, 0.85rem + 0.25vw, 1.05rem);
+    font-size: clamp(1rem, 0.95rem + 0.25vw, 1.12rem);
     padding: 0.65rem 0.65rem 0.65rem 1.8rem;
     min-height: 3.75rem;
   }
@@ -60,8 +59,9 @@ const { origin, plan, label = cta.primary, size = 'lg', class: cls = '' } = Astr
     width: 2.75rem;
     height: 2.75rem;
     border-radius: 50%;
-    background: var(--patinha);
+    background: var(--chamego);
     color: var(--fucinho);
+    rotate: -45deg;
     transition: transform 500ms var(--ease-spring);
   }
   .cta--lg .cta__dot {
@@ -73,7 +73,7 @@ const { origin, plan, label = cta.primary, size = 'lg', class: cls = '' } = Astr
   }
   .cta:hover .cta__dot,
   .cta:focus-visible .cta__dot {
-    transform: scale(1.12) rotate(-12deg);
+    transform: scale(1.12);
   }
   .cta:active {
     transform: translate3d(var(--mx), var(--my), 0) scale(0.97);

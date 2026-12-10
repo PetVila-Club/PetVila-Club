@@ -4,6 +4,7 @@ import type { Product, ProductSummary } from '../api/types';
 import { ProductPicture, ProductRow } from '../components/Cards';
 import { ClubNote } from '../components/Club';
 import { Alert, Spinner } from '../components/common';
+import { VilaPerks } from '../components/PageHero';
 import { useAuth } from '../lib/auth';
 import { pct, RecurringChoiceDialog } from '../components/Recurring';
 import { useCart } from '../lib/cart';
@@ -49,6 +50,8 @@ export default function ProductPage() {
   const start = (mode: 'cart' | 'buy') => (canRecur ? setChoosing(mode) : put(false, mode));
 
   return (
+    <>
+    <section className="pdp-top">
     <div className="wrap pdp">
       <nav className="small muted pdp__crumbs" aria-label="Trilha">
         <Link to="/">Início</Link> / <Link to="/loja">Loja</Link>
@@ -58,7 +61,7 @@ export default function ProductPage() {
       <div className="pdp__grid">
         <div className="pdp__media"><Gallery product={product} /></div>
         <div className="pdp__info">
-          <p className="pdp__cat">{sc?.name ?? product.category.name}</p>
+          <p className="pdp__cat vila-label">{sc?.name ?? product.category.name}</p>
           <h1 className="pdp__name">{product.name}</h1>
           {sku && (
             <p className="pdp__price">
@@ -95,8 +98,8 @@ export default function ProductPage() {
                 <span aria-live="polite">{qty}</span>
                 <button type="button" onClick={() => setQty((q) => Math.min(sku.available, q + 1))} aria-label="Aumentar">+</button>
               </div>
-              <button type="button" className="btn btn--brand pdp__buy" onClick={() => start('buy')}>Comprar</button>
-              <button type="button" className="btn pdp__add" onClick={() => start('cart')}>Adicionar ao carrinho</button>
+              <button type="button" className="btn vila-button pdp__buy" onClick={() => start('buy')}>Comprar</button>
+              <button type="button" className="btn btn--ghost pdp__add" onClick={() => start('cart')}>Adicionar ao carrinho</button>
             </div>
           ) : (
             <Alert tone="warn">Indisponível para venda no momento.</Alert>
@@ -129,11 +132,16 @@ export default function ProductPage() {
           </div>
         </div>
       </div>
+    </div>
+    </section>
+    <VilaPerks />
+    <div className="wrap pdp-bottom">
       <div className="pdp__related">
         <ProductRow title="Você também pode gostar" link={sc ? `/loja?section=${sc.parent?.slug ?? sc.slug}` : '/loja'}
           products={(related.data || []).filter((p) => p.slug !== product.slug).slice(0, 4)} />
       </div>
     </div>
+    </>
   );
 }
 

@@ -1,4 +1,7 @@
+import { Link } from 'react-router-dom';
 import type { Plan } from '../api/types';
+import { PageHero } from '../components/PageHero';
+import { FAQ, FaqList } from './Static';
 import { COMMITMENT_LABEL, money } from '../lib/format';
 import { PlanCard } from '../components/Cards';
 import { Alert, Spinner } from '../components/common';
@@ -8,17 +11,27 @@ export default function Plans() {
   const { data, loading, error } = useApi<Plan[]>('/plans/');
 
   return (
-    <div className="wrap page">
-      <header className="page__head">
-        <h1>Escolha o box do seu cão</h1>
-        <p>São três boxes, cada um com um propósito: brincar, a rotina ou cuidar. Todo mês chega um box montado a partir do perfil do seu cão, com frete grátis. Enquanto a assinatura estiver ativa, você paga preço de membro nos produtos marcados da loja.</p>
-      </header>
+    <>
+    <PageHero tone="terra" label="Club PetVila" title="Escolha o box" emphasis="do seu cão." art="boxes">
+      <p>São três boxes, cada um com um propósito: brincar, a rotina ou cuidar. Todo mês chega um box montado a partir do perfil do seu cão, com frete grátis. Enquanto a assinatura estiver ativa, você paga preço de membro nos produtos marcados da loja.</p>
+    </PageHero>
+    <div className="wrap page plans">
       {loading && <Spinner />}
       {error && <Alert tone="error">{error.message}</Alert>}
       {data && <div className="grid grid--3">{data.map((p) => <PlanCard key={p.code} plan={p} />)}</div>}
       {data && data.some((p) => p.offer) && <PriceTable plans={data} />}
       <p className="small muted" style={{ marginTop: '1.5rem' }}>A curadoria respeita as restrições declaradas de cada cão, mas não substitui orientação veterinária.</p>
     </div>
+    <section className="wrap vila-faq" aria-labelledby="plans-faq">
+      <div>
+        <p className="vila-label">Pode chegar, a gente ajuda</p>
+        <h2 id="plans-faq">Ficou com<br />alguma dúvida?</h2>
+        <p>Assinatura, modalidades, troca de box e cancelamento.</p>
+        <Link to="/ajuda" className="btn vila-button">Ver todas as dúvidas ↗</Link>
+      </div>
+      <FaqList items={FAQ.slice(0, 6)} />
+    </section>
+    </>
   );
 }
 
@@ -26,7 +39,7 @@ export default function Plans() {
 function PriceTable({ plans }: { plans: Plan[] }) {
   const months = [1, 3, 6, 12];
   return (
-    <section className="price-table" aria-labelledby="price-table-title">
+    <section className="price-table card" aria-labelledby="price-table-title">
       <h2 id="price-table-title">Mensalidade por modalidade</h2>
       <div className="table-scroll">
         <table className="table">

@@ -3,11 +3,12 @@ import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import type { FoodQuote, Quote } from '../api/types';
 import { ClubCartOffer } from '../components/Club';
-import { Alert, Empty, Spinner } from '../components/common';
+import { Alert, Spinner } from '../components/common';
 import { pct, RecurringToggle } from '../components/Recurring';
 import { RECURRING_MAX_QTY, useCart } from '../lib/cart';
 import { money } from '../lib/format';
 import { errorMessage } from '../lib/useApi';
+import { PageHero } from '../components/PageHero';
 import '../components/recurring.css';
 
 export default function Cart() {
@@ -28,7 +29,12 @@ export default function Cart() {
   }, [cart.items]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!cart.items.length) {
-    return <div className="wrap page"><Empty title="Seu carrinho está vazio"><Link to="/loja" className="btn">Ir para a loja</Link></Empty></div>;
+    return (
+      <PageHero tone="patinha" art="dog" label="Sua sacola da Vila" title="Seu carrinho" emphasis="está vazio.">
+        <p>Brinquedos, snacks, higiene e alimentação esperando por ele.</p>
+        <Link to="/loja" className="btn vila-button">Explorar a loja ↗</Link>
+      </PageHero>
+    );
   }
 
   const ready = (!cart.oneTime.length || quote) && (!cart.recurring.length || food);
@@ -36,11 +42,11 @@ export default function Cart() {
   const problems = [...(quote?.problems || []), ...(food?.problems || [])];
 
   return (
+    <>
+    <PageHero tone="chamego" compact art="dog" label="Sua sacola da Vila" title="Seu" emphasis="carrinho">
+      <p>Ração pode vir só desta vez ou todo mês{rate > 0 ? `, com ${pct(rate)} de desconto` : ''}. Os boxes do Club têm contratação própria.</p>
+    </PageHero>
     <div className="wrap page">
-      <header className="page__head">
-        <h1>Carrinho</h1>
-        <p>Ração pode vir só desta vez ou todo mês{rate > 0 ? `, com ${pct(rate)} de desconto` : ''}. Os boxes do Club têm contratação própria.</p>
-      </header>
       {error && <Alert tone="error">{error}</Alert>}
       {!ready && !error && <Spinner />}
       {ready && (
@@ -110,5 +116,6 @@ export default function Cart() {
         </div>
       )}
     </div>
+    </>
   );
 }

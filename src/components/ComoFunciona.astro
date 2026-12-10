@@ -342,4 +342,11 @@ const caption = (n: number) => cf.cycleCaptions[n];
       grid-template-columns: repeat(12, minmax(0, 1fr));
     }
   }
+
+  /* Visual da loja: faixa chamego com os passos em blocos papel */
+  .how { background: var(--chamego); padding-block: var(--section); }
+  .how__steps { display: grid; gap: 0.9rem; }
+  .how__step { background: var(--paper); border-radius: 1.5rem; padding: clamp(1.4rem, 3vw, 2.5rem); border: 0; }
+  .how__vila { background: var(--chamego); border-color: transparent; }
+  .how__vila--core { background: var(--terra); }
 </style>

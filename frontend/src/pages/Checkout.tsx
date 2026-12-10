@@ -9,6 +9,7 @@ import { pct } from '../components/Recurring';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
 import { money } from '../lib/format';
+import { PageHero } from '../components/PageHero';
 import { errorMessage } from '../lib/useApi';
 
 export default function Checkout() {
@@ -145,11 +146,11 @@ export default function Checkout() {
   };
 
   return (
+    <>
+    <PageHero tone="chamego" compact art={null} label="Quase lá" title="Finalizar" emphasis="pedido">
+      <p>{hasRecurring ? (hasOnce ? 'Ração todo mês e compra única. Confira cada parte, o frete e o total antes de confirmar.' : 'Ração todo mês. Confira o valor por entrega, o frete e as condições antes de confirmar.') : 'Compra avulsa da loja. Confira produtos, frete, prazo e total antes de confirmar.'}</p>
+    </PageHero>
     <div className="wrap page">
-      <header className="page__head">
-        <h1>Checkout</h1>
-        <p>{hasRecurring ? (hasOnce ? 'Ração todo mês e compra única. Confira cada parte, o frete e o total antes de confirmar.' : 'Ração todo mês. Confira o valor por entrega, o frete e as condições antes de confirmar.') : 'Compra avulsa da loja. Confira produtos, frete, prazo e total antes de confirmar.'}</p>
-      </header>
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
         <div className="stack" style={{ ['--stack' as string]: '1.75rem' }}>
           {(quote || food) && <ClubCartOffer quote={quote} food={food} compact />}
@@ -242,5 +243,6 @@ export default function Checkout() {
         </aside>
       </div>
     </div>
+    </>
   );
 }

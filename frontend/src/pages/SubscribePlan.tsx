@@ -9,6 +9,7 @@ import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
 import { commitmentLabel, money, SIZE_LABEL } from '../lib/format';
 import { errorMessage, useApi } from '../lib/useApi';
+import { PageHero } from '../components/PageHero';
 import './subscribe.css';
 
 interface FoodOption { product: Product; sku: SKU; list: number; member: number }
@@ -140,11 +141,11 @@ export default function SubscribePlan() {
   };
 
   return (
+    <>
+    <PageHero tone="terra" compact art="boxes" label="Assinar o Club" title={p.name}>
+      <p>{p.tagline} Um kit por mês para cada cão, com curadoria humana a partir do perfil dele.</p>
+    </PageHero>
     <div className="wrap page">
-      <header className="page__head">
-        <h1>{p.name}</h1>
-        <p>{p.tagline} Um kit por mês para cada cão, com curadoria humana a partir do perfil dele.</p>
-      </header>
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
         <div className="stack" style={{ ['--stack' as string]: '1.75rem' }}>
           <fieldset className="stack">
@@ -297,5 +298,6 @@ export default function SubscribePlan() {
         </aside>
       </div>
     </div>
+    </>
   );
 }
