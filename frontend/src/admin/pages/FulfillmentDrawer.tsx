@@ -3,6 +3,7 @@ import type { Order } from '../../api/types';
 import { BILLING_LABEL, dateTime } from '../../lib/format';
 import { adminApi, useAdminApi } from '../api';
 import { Badge, Btn, Drawer, ErrorBox, Field, fmt, Loading, statusTone, useAction } from '../ui';
+import { DeleteTestDrawer } from './CleanupDrawer';
 import { MelhorEnvioLabel, type LabelInfo } from './MelhorEnvio';
 import { FiscalEditor, IncidentsPanel, ReturnForm, type FiscalRow, type IncidentRow } from './ShipmentExtras';
 
@@ -21,6 +22,7 @@ type ShipmentDetail = {
 };
 type OrderDetail = Omit<Order, 'shipments' | 'payment'> & {
   payment: { status_label: string } | null; customer: Customer; shipments: ShipmentDetail[]; can_cancel: boolean; coupon_code: string; coupon_discount_cents: number;
+  archived: boolean; can_archive: boolean; can_delete: boolean;
 };
 
 function Address({ address: a }: { address: Record<string, string> }) {
@@ -98,11 +100,23 @@ export default function FulfillmentDrawer({ kind, id, onClose, onChange }: {
 }) {
   const { data, loading, error, reload } = useAdminApi<OrderDetail | ShipmentDetail>(`/admin/${kind === 'orders' ? 'orders' : 'shipments'}/${id}/`);
   const { busy, run } = useAction();
+  const [deleting, setDeleting] = useState(false);
   const refresh = async () => { await reload(); await onChange(); };
   const order = kind === 'orders' ? data as OrderDetail | null : null;
+  const archiveBase = order ? `/orders/${order.id}` : data ? `/shipments/${data.id}` : '';
+  const archived = (data as { archived?: boolean } | null)?.archived;
+  const canArchive = (data as { can_archive?: boolean } | null)?.can_archive;
   const shipments = order ? order.shipments : data ? [data as ShipmentDetail] : [];
   return <Drawer open wide title={data?.number || 'Detalhes'} onClose={onClose}
-    footer={<Btn onClick={refresh} busy={loading}>Atualizar detalhes</Btn>}>
+    footer={<>
+      <Btn onClick={refresh} busy={loading}>Atualizar detalhes</Btn>
+      <span className="adm-spacer" />
+      {archived && <Btn variant="ghost" busy={busy} onClick={() => run(async () => { await adminApi.post(`${archiveBase}/unarchive/`); await refresh(); }, 'De volta ao board')}>Voltar ao board</Btn>}
+      {canArchive && <Btn variant="ghost" busy={busy} onClick={() => run(async () => { await adminApi.post(`${archiveBase}/archive/`); await refresh(); }, 'Tirado do board (fica em Arquivados)')}>Tirar do board</Btn>}
+      {order?.can_delete && <Btn variant="danger" onClick={() => setDeleting(true)}>Excluir pedido de teste…</Btn>}
+    </>}>
+    {deleting && order && <DeleteTestDrawer kind="orders" id={order.id} onClose={() => setDeleting(false)}
+      onDone={() => { setDeleting(false); onChange(); onClose(); }} />}
     {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : <div className="adm-grid">
       <section className="adm-grid adm-grid--2"><div><h3>Cliente</h3><strong>{data.customer.name}</strong><p>{data.customer.email}</p><p>{data.customer.phone}</p></div>
         <div><h3>Endereço de entrega</h3><Address address={data.shipping_address} /></div></section>

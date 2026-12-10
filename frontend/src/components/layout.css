@@ -133,3 +133,21 @@
   .hdr__in { padding-block: 0.5rem; }
 }
 .box-photo { display: block; width: 100%; height: auto; }
+
+/* Navegação flutuante e assinatura ampliada da Store. */
+.hdr { margin: 1rem clamp(.75rem, 2.4vw, 2.5rem); top: .75rem; border-radius: 1.25rem; box-shadow: 0 5px 0 #301f0317; border: 1px solid var(--line); }
+.hdr .depts { border-radius: 0 0 1.25rem 1.25rem; }
+.hdr .depts__in { justify-content: center; gap: clamp(1rem, 3vw, 3rem); }
+.hdr .depts__link { padding-block: .7rem; font-size: .82rem; font-weight: 800; }
+.hdr .mega { border-radius: 0 0 1.25rem 1.25rem; }
+.hdr--home { background: var(--chamego); }
+.ftr { margin-top: 0; padding-top: 4rem; }
+.ftr__signature { padding-top: 3rem; overflow: hidden; }
+.ftr__signature .logo { width: 100%; }
+.ftr__signature .logo svg { width: 100%; height: auto; }
+@media (max-width: 55.99rem) {
+  .hdr { margin: .65rem; top: .5rem; }
+  .hdr__home .logo { max-width: 8rem; }
+  .hdr__in { gap: .25rem; }
+  .ftr__signature { padding-top: 2rem; }
+}

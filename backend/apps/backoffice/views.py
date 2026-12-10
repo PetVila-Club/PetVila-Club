@@ -16,7 +16,7 @@ from apps.core.services import Roles, audit, has_role, require_role
 from apps.catalog.store_tree import FOOD_SECTIONS
 from apps.inventory.models import StockLevel
 
-from . import catalog, finance, purge
+from . import board_cleanup, catalog, finance, purge
 from .models import Campaign, CostItem, Coupon, ProjectionScenario
 from .serializers import (AdminProductSerializer, AdminSKUSerializer, CampaignSerializer, CostItemSerializer,
                           CouponSerializer, ScenarioSerializer)
@@ -61,6 +61,7 @@ def me(request):
                          "catalog_edit": has_role(request.user, *CATALOG_EDIT),
                          "plans_edit": has_role(request.user, Roles.GESTOR),
                          "products_purge": has_role(request.user, Roles.GESTOR),
+                         "test_purge": has_role(request.user, Roles.GESTOR),
                          "marketing_edit": has_role(request.user, Roles.GESTOR),
                          "marketing_view": has_role(request.user, *MARKETING_VIEW),
                          "operations": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR),
@@ -458,19 +459,60 @@ def _customer(user) -> str:
     return user.full_name or user.email
 
 
+def _archived(request) -> bool:
+    return request.query_params.get("archived") in ("1", "true")
+
+
+@api_view(["POST"])
+def order_archive(request, pk, verb: str):
+    """Tira do board (ou devolve) um pedido que já terminou. Não apaga nada."""
+    require_role(request.user, *OPS)
+    from apps.orders.models import Order
+
+    board_cleanup.set_archived(get_object_or_404(Order, pk=pk), request.user, verb == "archive")
+    return Response({"ok": True})
+
+
+def _cleanup_target(kind: str, pk: int):
+    from apps.curation.models import CycleKit
+    from apps.orders.models import Order
+
+    if kind == "orders":
+        return get_object_or_404(Order.objects.select_related("user"), pk=pk)
+    return get_object_or_404(CycleKit.objects.select_related("cycle", "dog"), pk=pk)
+
+
+@api_view(["GET"])
+def cleanup_delete_preview(request, kind: str, pk):
+    """O que sai junto se o pedido/kit de teste for excluído e o que impede. Só gestor."""
+    require_role(request.user, Roles.GESTOR)
+    return Response(board_cleanup.preview(_cleanup_target(kind, pk)))
+
+
+@api_view(["POST"])
+def cleanup_delete(request, kind: str, pk):
+    """Exclusão definitiva de pedido/kit de teste: {"confirm": "EXCLUIR"}. Só gestor."""
+    require_role(request.user, Roles.GESTOR)
+    return Response(board_cleanup.delete(_cleanup_target(kind, pk), request.user, request.data.get("confirm", "")))
+
+
 @api_view(["GET"])
 def board_orders(request):
     require_role(request.user, *OPS)
     from apps.orders.models import Order
 
     since = timezone.now() - timezone.timedelta(days=int(request.query_params.get("days") or 45))
-    qs = (Order.objects.filter(Q(created_at__gte=since) | Q(status__in=["paid", "fulfilling"])).select_related("user").prefetch_related("lines", "shipments")
-          .order_by("-created_at")[:400])
+    if _archived(request):
+        qs = Order.objects.filter(archived_at__isnull=False)
+    else:
+        qs = Order.objects.filter(Q(created_at__gte=since) | Q(status__in=["paid", "fulfilling"]), archived_at__isnull=True)
+    qs = qs.select_related("user").prefetch_related("lines", "shipments").order_by("-created_at")[:400]
     return Response([
         {"id": o.pk, "number": o.number, "status": o.status, "status_label": o.get_status_display(),
          "customer": _customer(o.user), "total_cents": o.total_cents, "items": sum(line.quantity for line in o.lines.all()),
          "coupon_code": o.coupon_code, "member_pricing": o.member_pricing, "created_at": o.created_at,
          "paid_at": o.paid_at, "billing_type": o.billing_type,
+         "archived": o.archived_at is not None, "can_archive": board_cleanup.can_archive(o),
          "shipment": next(({"id": s.pk, "number": s.number, "status": s.status, "tracking_code": s.tracking_code}
                            for s in o.shipments.all() if s.resend_of_id is None), None)}
         for o in qs
@@ -494,8 +536,11 @@ def board_curation(request):
     from apps.curation.services import kit_cost_cents, kit_plan
 
     since = timezone.now() - timezone.timedelta(days=60)
-    qs = (CycleKit.objects.filter(Q(created_at__gte=since) | ~Q(status="closed"))
-          .select_related("dog", "cycle__subscription__user", "cycle__plan", "composition__plan")
+    if _archived(request):
+        qs = CycleKit.objects.filter(archived_at__isnull=False)
+    else:
+        qs = CycleKit.objects.filter(Q(created_at__gte=since) | ~Q(status="closed"), archived_at__isnull=True)
+    qs = (qs.select_related("dog", "cycle__subscription__user", "cycle__plan", "composition__plan")
           .prefetch_related("lines__sku__product").order_by("-created_at")[:300])
     out = []
     for k in qs:
@@ -507,7 +552,8 @@ def board_curation(request):
                     "max_cost_cents": plan.max_cost_cents if plan else None, "review_reasons": k.review_reasons,
                     "lines": [{"sku_code": line.sku.code, "name": line.sku.display_name, "quantity": line.quantity}
                               for line in lines],
-                    "created_at": k.created_at})
+                    "created_at": k.created_at, "archived": k.archived_at is not None,
+                    "can_archive": board_cleanup.can_archive(k)})
     return Response(out)
 
 
@@ -527,6 +573,9 @@ def kit_action(request, pk: int, verb: str):
     elif verb == "regenerate":
         require_role(request.user, Roles.CURADOR, Roles.GESTOR)
         services.generate_kit(kit.cycle, actor=request.user, regenerate=True)
+    elif verb in ("archive", "unarchive"):
+        require_role(request.user, *OPS)
+        board_cleanup.set_archived(kit, request.user, verb == "archive")
     else:
         raise DomainError("Ação desconhecida.")
     return Response({"ok": True})
@@ -538,15 +587,20 @@ def board_shipping(request):
     from apps.logistics.models import Shipment
 
     since = timezone.now() - timezone.timedelta(days=30)
-    qs = (Shipment.objects.filter(Q(created_at__gte=since) | ~Q(status__in=["delivered", "canceled"]))
-          .select_related("user", "order", "cycle").prefetch_related("lines").order_by("created_at")[:400])
+    if _archived(request):
+        qs = Shipment.objects.filter(archived_at__isnull=False)
+    else:
+        qs = Shipment.objects.filter(Q(created_at__gte=since) | ~Q(status__in=["delivered", "canceled"]),
+                                     archived_at__isnull=True)
+    qs = (qs.select_related("user", "order", "cycle").prefetch_related("lines").order_by("created_at")[:400])
     return Response([
         {"id": s.pk, "number": s.number, "kind": s.kind, "kind_label": s.get_kind_display(), "status": s.status,
          "status_label": s.get_status_display(), "customer": _customer(s.user),
          "reference": s.order.number if s.order else (s.cycle.code if s.cycle else ""),
          "items": sum(line.quantity for line in s.lines.all()), "carrier": s.carrier, "tracking_code": s.tracking_code,
          "city": (s.shipping_address or {}).get("city", ""), "divergences": s.divergences, "created_at": s.created_at,
-         "shipped_at": s.shipped_at}
+         "shipped_at": s.shipped_at, "archived": s.archived_at is not None,
+         "can_archive": board_cleanup.can_archive(s)}
         for s in qs
     ])
 
@@ -591,6 +645,9 @@ def shipment_action(request, pk: int, verb: str):
         services.ship(shipment, actor=request.user)
     elif verb == "deliver":
         services.mark_delivered(shipment, actor=request.user, source=request.data.get("source") or "operation")
+    elif verb in ("archive", "unarchive"):
+        require_role(request.user, *OPS)
+        board_cleanup.set_archived(shipment, request.user, verb == "archive")
     elif verb in ("incident", "return"):
         from .fulfillment import shipment_extra
 

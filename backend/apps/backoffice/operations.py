@@ -11,6 +11,7 @@ from apps.orders.models import Order
 from apps.orders.views import OrderSerializer
 
 from .fulfillment import incident_row
+from . import board_cleanup
 
 READ_ROLES = (Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR, Roles.ATENDIMENTO, Roles.FINANCEIRO)
 
@@ -83,6 +84,7 @@ def shipment_data(shipment, user):
         "can_return": s.status in ("shipped", "delivered", "exception") and has_role(user, Roles.GESTOR, Roles.OPERACAO),
         "can_fiscal": has_role(user, Roles.GESTOR, Roles.FINANCEIRO),
         "can_issue_fiscal": has_role(user, Roles.GESTOR, Roles.FINANCEIRO, Roles.OPERACAO),
+        "archived": s.archived_at is not None, "can_archive": board_cleanup.can_archive(s),
     }
 
 
@@ -96,7 +98,9 @@ def order_detail(request, pk):
     return Response({**data, "customer": customer(order.user),
                      "shipments": [shipment_data(s, request.user) for s in order.shipments.order_by("created_at")],
                      "can_cancel": order.status == "pending_payment" and has_role(
-                         request.user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO)})
+                         request.user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO),
+                     "archived": order.archived_at is not None, "can_archive": board_cleanup.can_archive(order),
+                     "can_delete": has_role(request.user, Roles.GESTOR)})
 
 
 @api_view(["GET"])

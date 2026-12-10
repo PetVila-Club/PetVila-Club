@@ -51,6 +51,7 @@ class Shipment(TimeStampedModel):
     label_cost_cents = models.PositiveIntegerField("custo da etiqueta (centavos)", null=True, blank=True)
     label_print_url = models.URLField("link de impressão", max_length=500, blank=True)
     label_commercial = models.BooleanField("envio com NF-e", null=True, blank=True)
+    archived_at = models.DateTimeField("arquivado (fora do board) em", null=True, blank=True)
 
     class Meta:
         verbose_name = "expedição"

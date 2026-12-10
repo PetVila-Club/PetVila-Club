@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from apps.catalog.models import SKU
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, has_role, require_role
+from . import board_cleanup
 from apps.inventory.models import Lot, StockLevel, StockMovement
 
 STOCK_READ = (Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR, Roles.FINANCEIRO)
@@ -340,7 +341,9 @@ def kit_detail(request, pk: int):
     return Response({"id": kit.pk, "code": kit.cycle.code, "status": kit.status, "status_label": kit.get_status_display(),
                      "dog": kit.dog.name, "customer": _name(kit.cycle.subscription.user), "plan": plan.name if plan else "",
                      "cost_cents": kit_cost_cents(kit), "max_cost_cents": plan.max_cost_cents if plan else None,
-                     "review_reasons": kit.review_reasons, "profile": profile, "lines": lines, "can_swap": can_swap})
+                     "review_reasons": kit.review_reasons, "profile": profile, "lines": lines, "can_swap": can_swap,
+                     "archived": kit.archived_at is not None, "can_archive": board_cleanup.can_archive(kit),
+                     "can_delete": has_role(request.user, Roles.GESTOR)})
 
 
 class SwapInput(serializers.Serializer):

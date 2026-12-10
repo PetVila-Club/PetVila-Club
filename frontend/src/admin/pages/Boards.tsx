@@ -1,7 +1,8 @@
 import { useLiveRefresh } from '../../lib/useLiveRefresh';
 import FulfillmentDrawer from './FulfillmentDrawer';
 import KitDrawer from './KitDrawer';
-import { useMemo, useState, type ReactNode } from 'react';
+import { DeleteTestDrawer } from './CleanupDrawer';
+import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { adminApi, type KitCard, type OrderCard, type ShipmentCard, useAdminApi } from '../api';
 import { Badge, Btn, ErrorBox, fmt, Loading, PageHeader, useAction, useAdmin } from '../ui';
 
@@ -43,13 +44,16 @@ const META: Record<Kind, { title: string; subtitle: string; path: string }> = {
 type Card = OrderCard | KitCard | ShipmentCard;
 
 export default function Boards({ kind }: { kind: Kind }) {
-  const { data, error, loading, reload } = useAdminApi<Card[]>(META[kind].path);
+  const [archived, setArchived] = useState(false);
+  const { data, error, loading, reload } = useAdminApi<Card[]>(META[kind].path + (archived ? '?archived=1' : ''));
   useLiveRefresh(reload);
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<number | null>(null);
   const { busy, run } = useAction();
   const { me } = useAdmin();
   const canAct = me.can.operations;
+  const canPurge = !!me.can.test_purge;
 
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -58,6 +62,16 @@ export default function Boards({ kind }: { kind: Kind }) {
   }, [data, q]);
 
   const act = (path: string, body: unknown, ok: string) => run(async () => { await adminApi.post(path, body); await reload(); }, ok);
+  const base = kind === 'orders' ? 'orders' : kind === 'curation' ? 'kits' : 'shipments';
+  /** Tirar do board (só o que terminou) ou devolver. Não apaga nada. */
+  const archiveBtn = (c: Card) => {
+    if (!canAct) return null;
+    const stop = (e: MouseEvent) => e.stopPropagation();
+    if (c.archived) return <Btn size="sm" variant="ghost" busy={busy} onClick={(e) => { stop(e); act(`/${base}/${c.id}/unarchive/`, {}, 'De volta ao board'); }}>Voltar ao board</Btn>;
+    if (!c.can_archive) return null;
+    return <Btn size="sm" variant="ghost" busy={busy} title="Some do board, mas continua no histórico, nos relatórios e na ficha do cliente"
+      onClick={(e) => { stop(e); act(`/${base}/${c.id}/archive/`, {}, 'Tirado do board (fica em Arquivados)'); }}>Tirar do board</Btn>;
+  };
 
   const renderCard = (c: Card): ReactNode => {
     if (kind === 'orders') {
@@ -72,7 +86,10 @@ export default function Boards({ kind }: { kind: Kind }) {
             {o.member_pricing && <Badge tone="info">membro</Badge>}{o.coupon_code && <Badge>{o.coupon_code}</Badge>}
           </div>
           {o.shipment && <div className="adm-tile__meta"><span>{o.shipment.number}</span>{o.shipment.tracking_code && <span>rastreio {o.shipment.tracking_code}</span>}</div>}
-          <Btn size="sm" onClick={() => setSelected(o.id)}>Abrir pedido e operar</Btn>
+          <div className="adm-tile__actions">
+            <Btn size="sm" onClick={() => setSelected(o.id)}>Abrir pedido e operar</Btn>
+            {archiveBtn(o)}
+          </div>
         </article>
       );
     }
@@ -107,6 +124,8 @@ export default function Boards({ kind }: { kind: Kind }) {
               )}
               {k.status === 'rejected' && <Btn size="sm" busy={busy} onClick={() => act(`/kits/${k.id}/regenerate/`, {}, 'Nova sugestão gerada')}>Gerar nova sugestão</Btn>}
               <Btn size="sm" variant="ghost" onClick={() => setSelected(k.id)}>Ver e trocar itens</Btn>
+              {archiveBtn(k)}
+              {canPurge && <Btn size="sm" variant="ghost" onClick={() => setDeleting(k.id)}>Excluir…</Btn>}
             </div>
           )}
         </article>
@@ -121,7 +140,10 @@ export default function Boards({ kind }: { kind: Kind }) {
         {s.tracking_code && <div className="adm-tile__meta"><span>{s.carrier} · {s.tracking_code}</span></div>}
         {s.status === 'divergent' && <div className="adm-callout adm-callout--warn" style={{ fontSize: '0.78rem', padding: '0.4rem 0.55rem' }}>
           Divergência: {s.divergences.map((d) => `${d.sku} ${d.kind} (${d.counted}/${d.expected})`).join(', ')}</div>}
-        <Btn size="sm" onClick={() => setSelected(s.id)}>Abrir expedição e conferir itens</Btn>
+        <div className="adm-tile__actions">
+          <Btn size="sm" onClick={() => setSelected(s.id)}>Abrir expedição e conferir itens</Btn>
+          {archiveBtn(s)}
+        </div>
       </article>
     );
   };
@@ -131,9 +153,13 @@ export default function Boards({ kind }: { kind: Kind }) {
       {selected !== null && kind !== 'curation' && <FulfillmentDrawer key={`${kind}-${selected}`} kind={kind} id={selected}
         onClose={() => setSelected(null)} onChange={reload} />}
       {selected !== null && kind === 'curation' && <KitDrawer key={`kit-${selected}`} id={selected} onClose={() => setSelected(null)} onChange={reload} />}
-      <PageHeader title={META[kind].title} subtitle={META[kind].subtitle}
+      {deleting !== null && <DeleteTestDrawer kind="kits" id={deleting} onClose={() => setDeleting(null)}
+        onDone={() => { setDeleting(null); reload(); }} />}
+      <PageHeader title={archived ? `${META[kind].title} · arquivados` : META[kind].title}
+        subtitle={archived ? 'Fora do board, mas guardados no histórico. “Voltar ao board” devolve o card.' : META[kind].subtitle}
         actions={<><input className="adm-search" type="search" placeholder="Buscar cliente, número, cão…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <Btn onClick={reload} busy={loading}>Atualizar</Btn></>} />
+          <Btn onClick={reload} busy={loading}>Atualizar</Btn>
+          <Btn variant="ghost" onClick={() => setArchived((v) => !v)}>{archived ? 'Voltar ao board' : 'Ver arquivados'}</Btn></>} />
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : (
         <div className="adm-board" style={{ opacity: loading ? 0.6 : 1 }}>
           {COLUMNS[kind].map((col) => {
