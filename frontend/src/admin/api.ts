@@ -166,7 +166,7 @@ export interface AdminSKU {
   id: number; product: number; code: string; variant_name: string; unit_description: string; price_cents: number | null;
   member_price_cents: number | null; cost_cents: number; weight_g: number | null; net_weight_g: number | null;
   length_cm: string | null; width_cm: string | null; height_cm: string | null; suitable_sizes: string[];
-  attributes_complete: boolean; requires_refrigeration: boolean; tracks_lots: boolean; ncm: string; is_active: boolean;
+  attributes_complete: boolean; requires_refrigeration: boolean; tracks_lots: boolean; ncm: string; icms_origin: number | null; is_active: boolean;
   sellable_in_store: boolean; available: number; physical: number; reserved: number; margin: number | null;
   member_margin: number | null; missing_sale_data: string[]; sellable: boolean;
 }

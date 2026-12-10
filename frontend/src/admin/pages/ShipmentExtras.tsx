@@ -119,14 +119,52 @@ interface FiscalDoc {
   updated_by: string | null; updated_at: string; can_edit: boolean; statuses: { value: string; label: string }[];
 }
 
-export function FiscalEditor({ doc, canEdit, onChange }: {
-  doc: { id: number; type: string; number: string; status_label: string; rejection_reason: string }; canEdit: boolean; onChange: () => Promise<void>;
+export interface FiscalRow {
+  id: number; type: string; number: string; series: string; status: string; status_label: string; rejection_reason: string;
+  access_key: string; file_url: string; xml_url: string; amount_cents: number; procedure: string; is_test: boolean;
+  provider_ref: string; provider_environment: string; provider_message: string; issued_at: string | null;
+  emitter: { configured: boolean; environment: string }; can_issue: boolean; problems: string[];
+}
+
+const STATUS_TONE: Record<string, 'ok' | 'warn' | 'danger' | 'info' | undefined> = {
+  authorized: 'ok', processing: 'info', rejected: 'danger', pending: 'warn', canceled: undefined, not_required: 'ok',
+};
+
+/** Documento fiscal da expedição: emitir NF-e pela Focus NFe, acompanhar, baixar DANFE/XML, cancelar ou registrar à mão. */
+export function FiscalEditor({ doc, canEdit, canIssue, onChange }: {
+  doc: FiscalRow; canEdit: boolean; canIssue: boolean; onChange: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const { busy, run } = useAction();
+  const act = (verb: string, body: unknown, message: string) => run(async () => {
+    await adminApi.post(`/fiscal/${doc.id}/${verb}/`, body);
+    await onChange();
+  }, message);
+  const production = doc.emitter.environment === 'producao';
   return (
     <div className="adm-grid">
-      <p style={{ margin: 0 }}>{doc.type} {doc.number || '(sem número)'} · {doc.status_label}{doc.rejection_reason && <> · {doc.rejection_reason}</>}
-        {canEdit && <> · <button type="button" className="adm-link" onClick={() => setOpen(!open)}>{open ? 'Fechar' : 'Registrar nota'}</button></>}</p>
+      <p style={{ margin: 0 }}>{doc.type} {doc.number ? `nº ${doc.number}${doc.series ? ` série ${doc.series}` : ''}` : '(sem número)'}{' '}
+        <Badge tone={STATUS_TONE[doc.status]}>{doc.status_label}</Badge>
+        {doc.is_test && <> <Badge tone="warn">Teste (homologação)</Badge></>}
+        {doc.amount_cents > 0 && <span className="adm-muted"> · {fmt.money(doc.amount_cents)}</span>}</p>
+      {doc.access_key && <p className="adm-muted" style={{ margin: 0, wordBreak: 'break-all' }}>Chave: {doc.access_key}</p>}
+      {doc.rejection_reason && <div className="adm-callout adm-callout--warn">SEFAZ recusou: {doc.rejection_reason}</div>}
+      {doc.is_test && doc.status === 'authorized' && <p className="adm-muted" style={{ margin: 0 }}>Nota de teste, sem valor fiscal: não libera etiqueta nem envio.{production && ' Emita de novo para gerar a nota real.'}</p>}
+      {canIssue && doc.can_issue && doc.problems.length > 0 && <div className="adm-callout adm-callout--warn">Para emitir a NF-e, falta: <ul>{doc.problems.map((p) => <li key={p}>{p}</li>)}</ul></div>}
+      {canIssue && !doc.emitter.configured && doc.status === 'pending' && <p className="adm-muted" style={{ margin: 0 }}>Emissão automática ainda não configurada (Configurações › Integrações › Nota fiscal). Por enquanto, registre a nota à mão.</p>}
+      <div className="adm-row">
+        {canIssue && doc.can_issue && <Btn variant="primary" busy={busy} disabled={doc.problems.length > 0} onClick={() =>
+          window.confirm(production ? 'Emitir a NF-e real desta expedição? Ela vai para a SEFAZ e tem valor fiscal.' : 'Emitir NF-e de teste (homologação, sem valor fiscal)?')
+          && act('issue', {}, 'NF-e enviada para a SEFAZ')}>{doc.status === 'rejected' ? 'Corrigi, emitir de novo' : production ? 'Emitir NF-e' : 'Emitir NF-e de teste'}</Btn>}
+        {doc.provider_ref && ['processing', 'authorized', 'rejected'].includes(doc.status) && <Btn busy={busy} onClick={() => act('sync', {}, 'Situação atualizada')}>Atualizar</Btn>}
+        {doc.file_url && <a className="adm-btn" href={doc.file_url} target="_blank" rel="noreferrer">DANFE (PDF) ↗</a>}
+        {doc.xml_url && <a className="adm-btn adm-btn--ghost" href={doc.xml_url} target="_blank" rel="noreferrer">XML ↗</a>}
+        {canEdit && doc.provider_ref && doc.status === 'authorized' && <Btn variant="danger" busy={busy} onClick={() => {
+          const reason = window.prompt('Motivo do cancelamento da NF-e (15 a 255 caracteres; vai para a SEFAZ)');
+          if (reason?.trim()) act('cancel', { reason }, 'NF-e cancelada');
+        }}>Cancelar NF-e</Btn>}
+        {canEdit && <button type="button" className="adm-link" onClick={() => setOpen(!open)}>{open ? 'Fechar registro manual' : 'Registrar à mão'}</button>}
+      </div>
       {open && <FiscalForm id={doc.id} onSaved={async () => { setOpen(false); await onChange(); }} />}
     </div>
   );

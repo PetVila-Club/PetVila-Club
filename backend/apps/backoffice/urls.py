@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from apps.notifications import admin_api as emails
 
-from . import api_keys, billing, customers, fulfillment, operations, recurring, settings_admin, shipping_admin, team, views
+from . import api_keys, billing, customers, fiscal_admin, fulfillment, operations, recurring, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -71,6 +71,7 @@ urlpatterns = [
     path("incidents/", fulfillment.incidents_list, name="admin-incidents"),
     path("incidents/<int:pk>/<str:verb>/", fulfillment.incident_action, name="admin-incident-action"),
     path("fiscal/<int:pk>/", fulfillment.fiscal_detail, name="admin-fiscal-detail"),
+    path("fiscal/<int:pk>/<str:verb>/", fiscal_admin.fiscal_action, name="admin-fiscal-action"),
     path("kits/<int:pk>/", fulfillment.kit_detail, name="admin-kit-detail"),
     path("kit-lines/<int:pk>/swap/", fulfillment.kit_line_swap, name="admin-kit-line-swap"),
     path("recurring-food/", recurring.recurring_food, name="admin-recurring-food"),
@@ -80,6 +81,8 @@ urlpatterns = [
     path("alerts/<int:pk>/", settings_admin.alert_detail, name="admin-alert-detail"),
     path("audit/", settings_admin.audit_log, name="admin-audit"),
     path("integrations/", settings_admin.integrations, name="admin-integrations"),
+    path("integrations/nfe/", fiscal_admin.fiscal_settings, name="admin-nfe"),
+    path("integrations/nfe/webhook/", fiscal_admin.fiscal_register_webhook, name="admin-nfe-webhook"),
     path("integrations/melhorenvio/", shipping_admin.melhorenvio_status, name="admin-melhorenvio"),
     path("integrations/melhorenvio/connect/", shipping_admin.melhorenvio_connect, name="admin-melhorenvio-connect"),
     path("integrations/melhorenvio/disconnect/", shipping_admin.melhorenvio_disconnect, name="admin-melhorenvio-disconnect"),

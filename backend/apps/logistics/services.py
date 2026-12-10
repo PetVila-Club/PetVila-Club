@@ -150,6 +150,11 @@ def check_shipment(shipment: Shipment, counted: dict[str, int], *, actor) -> lis
     shipment.save(update_fields=["divergences", "checked_by", "status", "updated_at"])
     _propagate(shipment, "picking")
     audit(actor, "shipment_checked", shipment, changes={"divergences": divergences})
+    if not divergences:
+        from apps.fiscal.services import auto_issue
+
+        shipment_id = shipment.pk
+        transaction.on_commit(lambda: auto_issue(shipment_id))
     return divergences
 
 
@@ -189,8 +194,15 @@ def fiscal_ok(shipment: Shipment) -> tuple[bool, str]:
     if not get_setting("fiscal_required_for_shipping"):
         return True, ""
     docs = list(shipment.fiscal_documents.all())
-    if any(d.status in (FiscalDocument.Status.AUTHORIZED, FiscalDocument.Status.NOT_REQUIRED) for d in docs):
+    if any(d.status == FiscalDocument.Status.NOT_REQUIRED for d in docs):
         return True, ""
+    if any(d.status == FiscalDocument.Status.AUTHORIZED and not d.is_test for d in docs):
+        return True, ""
+    if any(d.status == FiscalDocument.Status.AUTHORIZED for d in docs):
+        return False, ("A NF-e desta expedição foi emitida em homologação (teste, sem valor fiscal). "
+                       "Emita de novo com o emissor em produção.")
+    if any(d.status == FiscalDocument.Status.PROCESSING for d in docs):
+        return False, "NF-e em processamento na SEFAZ. Em geral leva poucos segundos."
     if any(d.status == FiscalDocument.Status.REJECTED for d in docs):
         return False, "Documento fiscal rejeitado: corrija e reemita antes de expedir."
     return False, "Documento fiscal ainda não autorizado."

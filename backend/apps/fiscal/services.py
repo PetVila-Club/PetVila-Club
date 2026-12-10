@@ -1,0 +1,349 @@
+"""
+Emissão de NF-e de produto (modelo 55) pela Focus NFe a partir da expedição.
+
+Uma NF-e por expedição (cada pacote que sai): pedido avulso, box do Club ou ração recorrente.
+Valores:
+- pedido avulso: preço cobrado de cada item, frete e descontos do pedido (crédito PetVila é forma de pagamento,
+  não desconto);
+- box do Club: valor do ciclo rateado entre os itens pelo custo de cada um, mais o frete do ciclo;
+- ração recorrente: valor do ciclo e frete do ciclo.
+Reenvio (troca em garantia) não é venda: fica com registro manual, decidido com o contador.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from decimal import ROUND_HALF_UP, Decimal
+
+from django.db import transaction
+from django.utils import timezone
+
+from apps.core.exceptions import DomainError
+from apps.core.models import OperationalAlert
+from apps.core.services import Roles, audit, raise_alert, require_role
+
+from . import focusnfe
+from .models import FiscalDocument, FiscalEvent, FiscalSettings
+
+logger = logging.getLogger(__name__)
+
+ISSUE_ROLES = (Roles.GESTOR, Roles.FINANCEIRO, Roles.OPERACAO)
+CANCEL_ROLES = (Roles.GESTOR, Roles.FINANCEIRO)
+HOMOLOG_NAME = "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL"
+PAYMENT_FORMS = {"PIX": "17", "CREDIT_CARD": "03", "BOLETO": "15"}
+
+
+def _digits(value) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())
+
+
+def _money(cents: int) -> float:
+    return float((Decimal(int(cents)) / 100).quantize(Decimal("0.01")))
+
+
+def allocate(total: int, weights: list[int]) -> list[int]:
+    """Reparte `total` centavos proporcionalmente aos pesos, sem sobrar nem faltar centavo."""
+    if not weights:
+        return []
+    if total <= 0:
+        return [0] * len(weights)
+    weights = [max(int(w), 0) for w in weights]
+    if sum(weights) == 0:
+        weights = [1] * len(weights)
+    base = sum(weights)
+    raw = [Decimal(total) * w / base for w in weights]
+    parts = [int(r) for r in raw]
+    leftover = total - sum(parts)
+    for i in sorted(range(len(raw)), key=lambda i: raw[i] - parts[i], reverse=True)[:leftover]:
+        parts[i] += 1
+    return parts
+
+
+# ---------------------------------------------------------------- montagem da nota
+
+
+def _lines_with_values(shipment) -> tuple[list[dict], int, int, str]:
+    """[(linha, total_cents)], frete, desconto e meio de pagamento da venda desta expedição."""
+    lines = list(shipment.lines.select_related("sku__product", "order_line", "kit_line").order_by("pk"))
+    if shipment.kind == "store" and shipment.order_id:
+        order = shipment.order
+        gross = [(line.order_line.unit_price_cents if line.order_line_id else 0) * line.quantity for line in lines]
+        discount = max(sum(gross) + order.shipping_cents - order.total_cents, 0)
+        return ([{"line": line, "cents": cents} for line, cents in zip(lines, gross)], order.shipping_cents, discount,
+                order.billing_type)
+    if shipment.kind in ("kit", "food") and shipment.cycle_id:
+        cycle = shipment.cycle
+        if shipment.kind == "kit":
+            weights = [((line.kit_line.unit_cost_cents if line.kit_line_id else 0) or line.sku.cost_cents
+                        or line.sku.price_cents or 1) * line.quantity for line in lines]
+        else:
+            weights = [line.quantity for line in lines]
+        values = allocate(cycle.price_cents, weights)
+        return ([{"line": line, "cents": cents} for line, cents in zip(lines, values)], cycle.shipping_cents, 0,
+                "CREDIT_CARD")
+    raise DomainError("Esta expedição não é uma venda (reenvio). Registre a nota à mão, como o contador orientar.")
+
+
+def problems(doc: FiscalDocument) -> list[str]:
+    """O que falta para emitir: aparece no /admin antes do botão."""
+    issues: list[str] = []
+    if not focusnfe.configured():
+        issues.append("Emissor não configurado no servidor (FOCUS_NFE_TOKEN no .env).")
+    cfg = FiscalSettings.load()
+    if len(_digits(cfg.cnpj)) != 14:
+        issues.append("CNPJ do emitente nas regras da NF-e (Configurações › Integrações).")
+    shipment = doc.shipment
+    if shipment.kind == "resend":
+        issues.append("Reenvio não é venda: registre a nota à mão, como o contador orientar.")
+        return issues
+    a = shipment.shipping_address or {}
+    missing = [label for key, label in (("street", "rua"), ("district", "bairro"), ("city", "cidade"), ("state", "UF"),
+                                        ("cep", "CEP")) if not str(a.get(key) or "").strip()]
+    if missing:
+        issues.append("Endereço de entrega sem " + ", ".join(missing) + ".")
+    if len(_digits(shipment.user.cpf)) != 11:
+        issues.append(f"CPF do cliente ({shipment.user.email}).")
+    no_ncm = sorted({line.sku.code for line in shipment.lines.select_related("sku") if len(_digits(line.sku.ncm)) != 8})
+    if no_ncm:
+        issues.append("NCM (8 dígitos) nos produtos: " + ", ".join(no_ncm) + ".")
+    return issues
+
+
+def build_payload(doc: FiscalDocument) -> dict:
+    cfg = FiscalSettings.load()
+    shipment = doc.shipment
+    user = shipment.user
+    a = shipment.shipping_address or {}
+    state = str(a.get("state", "")).strip().upper()
+    interstate = state != cfg.state.upper()
+    cfop = cfg.cfop_interstate if interstate else cfg.cfop_internal
+    rows, freight, discount, billing = _lines_with_values(shipment)
+    freights = allocate(freight, [r["cents"] for r in rows])
+    discounts = allocate(discount, [r["cents"] for r in rows])
+    items = []
+    for n, (row, item_freight, item_discount) in enumerate(zip(rows, freights, discounts), start=1):
+        line, cents = row["line"], row["cents"]
+        unit = (Decimal(cents) / 100 / line.quantity).quantize(Decimal("0.0000000001"), rounding=ROUND_HALF_UP)
+        origin = line.sku.icms_origin if line.sku.icms_origin is not None else cfg.default_origin
+        item = {
+            "numero_item": n, "codigo_produto": line.sku_code, "descricao": line.product_name[:120],
+            "cfop": cfop, "codigo_ncm": _digits(line.sku.ncm), "unidade_comercial": cfg.commercial_unit,
+            "quantidade_comercial": line.quantity, "valor_unitario_comercial": float(unit),
+            "unidade_tributavel": cfg.commercial_unit, "quantidade_tributavel": line.quantity,
+            "valor_unitario_tributavel": float(unit), "valor_bruto": _money(cents), "inclui_no_total": 1,
+            "icms_origem": origin, "icms_situacao_tributaria": cfg.icms_cst,
+            "pis_situacao_tributaria": cfg.pis_cst, "cofins_situacao_tributaria": cfg.cofins_cst,
+        }
+        if item_freight:
+            item["valor_frete"] = _money(item_freight)
+        if item_discount:
+            item["valor_desconto"] = _money(item_discount)
+        items.append(item)
+    total = sum(r["cents"] for r in rows) + freight - discount
+    name = (a.get("recipient") or user.full_name or user.email)[:60]
+    if focusnfe.environment() != "producao":
+        name = HOMOLOG_NAME
+    reference = shipment.order.number if shipment.order_id else (shipment.cycle.code if shipment.cycle_id else "")
+    info = " ".join(part for part in [cfg.additional_info.strip(), f"Pedido {reference} · {shipment.number}."] if part)
+    payment = {"forma_pagamento": PAYMENT_FORMS.get(billing, "99"), "valor_pagamento": _money(total)}
+    if payment["forma_pagamento"] == "03":
+        payment["tipo_integracao"] = 2  # pagamento não integrado ao emissor (cartão processado pelo Asaas)
+    now = timezone.localtime()
+    return {
+        "natureza_operacao": cfg.nature_of_operation, "data_emissao": now.isoformat(timespec="seconds"),
+        "data_entrada_saida": now.isoformat(timespec="seconds"), "tipo_documento": 1, "finalidade_emissao": 1,
+        "local_destino": 2 if interstate else 1, "consumidor_final": 1, "presenca_comprador": 2,
+        "cnpj_emitente": _digits(cfg.cnpj), "regime_tributario_emitente": cfg.tax_regime,
+        "nome_destinatario": name, "cpf_destinatario": _digits(user.cpf),
+        "indicador_inscricao_estadual_destinatario": 9,
+        "logradouro_destinatario": str(a.get("street", "")).strip()[:60],
+        "numero_destinatario": str(a.get("number", "")).strip()[:60] or "S/N",
+        "complemento_destinatario": str(a.get("complement", "")).strip()[:60],
+        "bairro_destinatario": str(a.get("district", "")).strip()[:60],
+        "municipio_destinatario": str(a.get("city", "")).strip()[:60], "uf_destinatario": state,
+        "cep_destinatario": _digits(a.get("cep")), "pais_destinatario": "Brasil",
+        "telefone_destinatario": _digits(user.phone) or None, "email_destinatario": user.email,
+        "modalidade_frete": cfg.freight_mode, "items": items, "formas_pagamento": [payment],
+        "informacoes_adicionais_contribuinte": info[:2000],
+    }
+
+
+# ---------------------------------------------------------------- emissão, consulta e cancelamento
+
+
+def _reset_for_new_environment(doc: FiscalDocument) -> None:
+    """Nota de teste (homologação) não vale em produção: a expedição recebe uma nota nova."""
+    doc.status = FiscalDocument.Status.PENDING
+    doc.number = doc.series = doc.access_key = doc.file_url = doc.xml_url = ""
+    doc.provider_status = doc.provider_message = doc.rejection_reason = ""
+    doc.issued_at = None
+
+
+def make_ref(doc: FiscalDocument) -> str:
+    return f"pv{doc.pk}" if doc.attempts <= 1 else f"pv{doc.pk}n{doc.attempts}"
+
+
+def issue(doc: FiscalDocument, *, actor=None, system: bool = False) -> FiscalDocument:
+    if not system:
+        require_role(actor, *ISSUE_ROLES)
+    env = focusnfe.environment()
+    with transaction.atomic():
+        doc = FiscalDocument.objects.select_for_update().select_related("shipment__user").get(pk=doc.pk)
+        if doc.provider_environment and doc.provider_environment != env:
+            _reset_for_new_environment(doc)
+            doc.attempts += 1  # outro token, mas uma referência nova evita confusão nos registros
+        if doc.status == FiscalDocument.Status.AUTHORIZED:
+            raise DomainError("Esta NF-e já está autorizada.")
+        if doc.status == FiscalDocument.Status.PROCESSING:
+            raise DomainError("Esta NF-e já está em processamento. Use Atualizar para ver o resultado.")
+        if doc.status in (FiscalDocument.Status.CANCELED, FiscalDocument.Status.NOT_REQUIRED):
+            raise DomainError("Documento cancelado ou dispensado não é reemitido. Crie um novo documento fiscal.")
+        issues = problems(doc)
+        if issues:
+            raise DomainError("Antes de emitir, falta: " + " ".join(issues), code="fiscal_incomplete")
+        if doc.shipment.status in ("shipped", "delivered", "canceled"):
+            raise DomainError("Expedição já enviada ou cancelada: registre a nota à mão.")
+        payload = build_payload(doc)
+        if not doc.provider_ref or doc.provider_environment != env:
+            doc.attempts = max(doc.attempts, 1)
+            doc.provider_ref = make_ref(doc)
+        doc.procedure = FiscalDocument.Procedure.PROVIDER
+        doc.document_type = "NF-e"
+        doc.provider_environment = env
+        doc.amount_cents = int(round(sum(i["valor_bruto"] + i.get("valor_frete", 0) - i.get("valor_desconto", 0)
+                                         for i in payload["items"]) * 100))
+        doc.updated_by = actor if actor and getattr(actor, "is_authenticated", False) else None
+        doc.save()
+    try:
+        response = focusnfe.get_client().issue(doc.provider_ref, payload)
+    except focusnfe.FocusNFeError as exc:
+        if exc.status == 422 and isinstance(exc.payload, dict) and exc.payload.get("codigo") in (
+                "already_processed", "pending_operation"):
+            return sync(doc)
+        doc.provider_message = exc.message
+        doc.save(update_fields=["provider_message", "updated_at"])
+        raise DomainError(f"Focus NFe: {exc.message}", status_code=502) from exc
+    apply_status(doc, response)
+    audit(actor if not system else None, "nfe_issue_requested", doc,
+          changes={"ref": doc.provider_ref, "environment": env, "status": doc.status})
+    return doc
+
+
+def sync(doc: FiscalDocument) -> FiscalDocument:
+    if not doc.provider_ref:
+        raise DomainError("Esta nota não foi emitida pelo emissor integrado.")
+    try:
+        data = focusnfe.get_client().get(doc.provider_ref)
+    except focusnfe.FocusNFeError as exc:
+        raise DomainError(f"Focus NFe: {exc.message}", status_code=502) from exc
+    apply_status(doc, data)
+    return doc
+
+
+def cancel(doc: FiscalDocument, *, actor, reason: str) -> FiscalDocument:
+    require_role(actor, *CANCEL_ROLES)
+    reason = (reason or "").strip()
+    if not 15 <= len(reason) <= 255:
+        raise DomainError("A justificativa do cancelamento precisa ter de 15 a 255 caracteres (regra da SEFAZ).")
+    if doc.status != FiscalDocument.Status.AUTHORIZED or not doc.provider_ref:
+        raise DomainError("Só NF-e autorizada pelo emissor integrado pode ser cancelada por aqui.")
+    if doc.shipment.status in ("shipped", "delivered"):
+        raise DomainError("O pacote já saiu com esta nota. Cancelar agora exige devolução: fale com o contador.")
+    if doc.shipment.label_registered_at and doc.shipment.label_provider == "melhorenvio" and \
+            doc.shipment.label_external_status not in ("canceled", "cancelled"):
+        raise DomainError("Cancele a etiqueta do Melhor Envio antes: ela foi comprada com a chave desta nota.")
+    try:
+        data = focusnfe.get_client().cancel(doc.provider_ref, reason)
+    except focusnfe.FocusNFeError as exc:
+        raise DomainError(f"Focus NFe: {exc.message}", status_code=502) from exc
+    if data.get("status") != "cancelado":
+        raise DomainError(f"SEFAZ não cancelou: {data.get('mensagem_sefaz') or data.get('status') or 'sem resposta'}")
+    apply_status(doc, data)
+    doc.decision_note = f"Cancelada: {reason}"
+    doc.updated_by = actor
+    doc.save(update_fields=["decision_note", "updated_by", "updated_at"])
+    audit(actor, "nfe_canceled", doc, reason=reason)
+    return doc
+
+
+def apply_status(doc: FiscalDocument, data: dict) -> FiscalDocument:
+    status = str(data.get("status") or "")
+    doc.provider_status = status
+    message = data.get("mensagem_sefaz") or ""
+    erros = [e.get("mensagem", "") for e in data.get("erros") or [] if isinstance(e, dict)]
+    if erros:
+        message = "; ".join([m for m in [message, *erros] if m])
+    doc.provider_message = message[:2000]
+    if status == "processando_autorizacao":
+        doc.status = FiscalDocument.Status.PROCESSING
+    elif status == "autorizado":
+        doc.status = FiscalDocument.Status.AUTHORIZED
+        doc.access_key = _digits(data.get("chave_nfe"))
+        doc.number = str(data.get("numero") or "")[:20]
+        doc.series = str(data.get("serie") or "")[:5]
+        doc.file_url = focusnfe.file_url(data.get("caminho_danfe"))[:500]
+        doc.xml_url = focusnfe.file_url(data.get("caminho_xml_nota_fiscal"))[:500]
+        doc.issued_at = doc.issued_at or timezone.now()
+        doc.rejection_reason = ""
+    elif status in ("erro_autorizacao", "denegado"):
+        doc.status = FiscalDocument.Status.REJECTED
+        doc.rejection_reason = (message or status)[:1000]
+        raise_alert(OperationalAlert.Kind.INTEGRATION, f"NF-e rejeitada na expedição {doc.shipment.number}",
+                    detail=f"{doc.rejection_reason} Corrija e emita de novo na Expedição.", obj=doc.shipment,
+                    dedupe_key=f"nfe-rejected:{doc.pk}:{doc.provider_ref}")
+    elif status == "cancelado":
+        doc.status = FiscalDocument.Status.CANCELED
+    doc.save()
+    return doc
+
+
+def auto_issue(shipment_id: int) -> None:
+    """Chamado depois da conferência sem divergência, se a emissão automática estiver ligada."""
+    if not focusnfe.configured() or not FiscalSettings.load().auto_issue:
+        return
+    doc = FiscalDocument.objects.filter(shipment_id=shipment_id, status__in=[FiscalDocument.Status.PENDING]).first()
+    if doc is None:
+        return
+    try:
+        issue(doc, system=True)
+    except DomainError as exc:
+        raise_alert(OperationalAlert.Kind.INTEGRATION, f"NF-e não emitida sozinha na expedição {doc.shipment.number}",
+                    detail=f"{exc.message} Emita pela Expedição depois de corrigir.", obj=doc.shipment,
+                    dedupe_key=f"nfe-auto:{doc.pk}")
+    except Exception:  # nunca derruba a conferência
+        logger.exception("Falha inesperada na emissão automática da NF-e")
+
+
+def sync_processing() -> dict:
+    """Rotina: consulta notas paradas em processamento (webhook perdido)."""
+    result = {"checked": 0, "failed": 0}
+    if not focusnfe.configured():
+        return result
+    limit = timezone.now() - timedelta(minutes=2)
+    for doc in FiscalDocument.objects.filter(status=FiscalDocument.Status.PROCESSING, updated_at__lte=limit) \
+            .exclude(provider_ref="")[:100]:
+        result["checked"] += 1
+        try:
+            sync(doc)
+        except DomainError:
+            result["failed"] += 1
+    return result
+
+
+def handle_webhook(payload: dict) -> FiscalEvent:
+    """O aviso só diz qual nota mudou; a situação vem da consulta à API (não confiamos no corpo)."""
+    ref = str(payload.get("ref") or "")[:60]
+    event = FiscalEvent.objects.create(ref=ref, status=str(payload.get("status") or "")[:40], payload=payload)
+    doc = FiscalDocument.objects.filter(provider_ref=ref).order_by("-pk").first() if ref else None
+    if doc is None:
+        event.error = "Nota não encontrada"
+        event.save(update_fields=["error"])
+        return event
+    event.document = doc
+    try:
+        sync(doc)
+    except DomainError as exc:
+        event.error = exc.message[:255]
+    event.save(update_fields=["document", "error"])
+    return event
