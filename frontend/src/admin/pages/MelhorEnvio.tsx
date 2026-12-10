@@ -87,6 +87,7 @@ type Status = {
 };
 const SENDER_FIELDS: [string, string, boolean?][] = [
   ['name', 'Nome no remetente'], ['company_document', 'CNPJ'], ['state_register', 'Inscrição estadual'],
+  ['document', 'CPF (só se não houver CNPJ)'],
   ['phone', 'Telefone'], ['email', 'E-mail'], ['postal_code', 'CEP de postagem'], ['address', 'Logradouro', true],
   ['number', 'Número'], ['complement', 'Complemento'], ['district', 'Bairro'], ['city', 'Cidade'], ['state_abbr', 'UF'],
 ];
@@ -128,6 +129,7 @@ export function MelhorEnvioCard() {
         run(async () => { await adminApi.post('/integrations/melhorenvio/disconnect/', {}); await reload(); }, 'Conta desconectada')}>Desconectar</Btn>}
     </div>}
     <h4>Remetente das etiquetas</h4>
+    <p className="adm-muted">Use o mesmo documento da conta conectada no Melhor Envio: conta de empresa → CNPJ e inscrição estadual; conta de pessoa física → deixe o CNPJ vazio e preencha o CPF.</p>
     {data.sender_missing.length > 0 && <div className="adm-callout adm-callout--warn">Falta preencher: {data.sender_missing.join(', ')}. Sem isso não dá para comprar etiqueta nem cotar frete (o CEP de postagem é a origem).</div>}
     <div className="adm-form">{SENDER_FIELDS.map(([key, label, wide]) => <Field key={key} label={label} wide={wide}>
       <input value={form[key] || ''} disabled={!data.can_edit} onChange={(e) => setSender({ ...form, [key]: e.target.value })} />
