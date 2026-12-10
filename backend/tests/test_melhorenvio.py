@@ -251,3 +251,16 @@ def test_oauth_callback_stores_tokens(api, staff, settings, monkeypatch, db):
     config = MelhorEnvioConfig.load()
     assert config.access_token == "novo" and config.account_name == "Felipe PetVila"
     assert config.connected_by == staff["gestor"] and me.access_token() == "novo"
+
+
+def test_invalid_invoice_key_falls_back_or_blocks(auth, api, tutor, staff, fake_me, settings):
+    operator, shipment, base = _paid_checked_shipment(auth, api, tutor, staff)
+    nfce = "35261212345678000195650010000001231000001234"  # modelo 65 (NFC-e)
+    FiscalDocument.objects.filter(shipment=shipment).update(status="authorized", number="1", access_key=nfce)
+    settings.MELHOR_ENVIO_ENV = "production"
+    blocked = operator.post(f"{base}/buy_label/", {}, format="json")
+    assert blocked.status_code == 400 and "modelo 55" in blocked.json()["detail"]
+    settings.MELHOR_ENVIO_ENV = "sandbox"
+    assert operator.post(f"{base}/buy_label/", {}, format="json").status_code == 200
+    cart = next(c[1] for c in fake_me.calls if c[0] == "cart")
+    assert cart["options"]["non_commercial"] is True and "invoice" not in cart["options"]
