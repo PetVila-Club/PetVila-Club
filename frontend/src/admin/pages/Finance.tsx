@@ -40,7 +40,7 @@ export default function Finance() {
           <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mês">
             {monthOptions.map((m) => <option key={m} value={m}>{fmt.month(m, true)}</option>)}
           </select>
-          <Link to="/admin/custos" className="adm-btn">Cadastrar custos</Link>
+          <Link to="/admin/resultado/custos" className="adm-btn">Cadastrar custos</Link>
         </>} />
 
       {result.error && <ErrorBox error={result.error} retry={result.reload} />}

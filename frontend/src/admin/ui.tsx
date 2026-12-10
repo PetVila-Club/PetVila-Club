@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { errorMessage } from '../lib/useApi';
 import type { AdminMe, Lookups } from './api';
 
@@ -276,5 +277,28 @@ export function MarginBar({ value, target = 0.3 }: { value: number | null; targe
       <span className="adm-margin__track"><span style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} /></span>
       <span className="adm-margin__val">{fmt.pct(value)}</span>
     </span>
+  );
+}
+
+export interface SectionTab { path: string; label: string; element: ReactNode; show?: (me: AdminMe) => boolean }
+
+/** Abas de uma seção do menu (ex.: Produtos › Lotes). Cada aba tem endereço próprio: base ou base/path. */
+export function Section({ base, tabs, active }: { base: string; tabs: SectionTab[]; active: string }) {
+  const { me } = useAdmin();
+  const visible = tabs.filter((t) => !t.show || t.show(me));
+  const current = visible.find((t) => t.path === active) ?? visible[0];
+  if (!current) return <EmptyState title="Sem acesso a esta área" />;
+  const href = (t: SectionTab) => (t.path ? `${base}/${t.path}` : base);
+  return (
+    <div>
+      {visible.length > 1 && (
+        <nav className="adm-section-tabs" aria-label="Abas da seção">
+          {visible.map((t) => (
+            <Link key={t.path} to={href(t)} className={t === current ? 'is-active' : ''} aria-current={t === current ? 'page' : undefined}>{t.label}</Link>
+          ))}
+        </nav>
+      )}
+      {current.element}
+    </div>
   );
 }

@@ -402,3 +402,9 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-color__swatches { display: flex; gap: 0.25rem; align-items: center; }
 .adm-color__swatches button { width: 1.1rem; height: 1.1rem; border-radius: 50%; border: 1px solid #0003; padding: 0; cursor: pointer; }
 .adm-color__swatches .adm-color__reset { width: auto; height: auto; border: 0; background: none; font-size: 0.9rem; margin-left: auto; }
+
+/* Abas da seção (itens do menu que juntam mais de uma tela) */
+.adm-section-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--a-line-2); margin: -0.25rem 0 1.25rem; overflow-x: auto; scrollbar-width: none; }
+.adm-section-tabs a { padding: 0.55rem 0.9rem; font-size: 0.9rem; font-weight: 600; color: var(--a-ink-2); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.adm-section-tabs a:hover { color: var(--a-ink); }
+.adm-section-tabs a.is-active { color: var(--a-ink); border-bottom-color: var(--a-accent); }
