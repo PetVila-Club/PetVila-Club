@@ -9,7 +9,6 @@ const tones = ['patinha', 'terra', 'fucinho', 'patinha'] as const;
   <div class="wrap">
     <div class="cur__head">
       <h2 id="cur-title" class="cur__title">
-        <span class="vila-label cur__label" aria-hidden="true" data-reveal>Uma seleção cheia de intenção</span>
         <span class="cur__line" data-reveal>{curadoria.headline[0]}</span>
         <span class="cur__line" data-reveal style="--reveal-i:1">
           Mais coisas <span class="cur__mark">certas.<svg viewBox="0 0 300 24" preserveAspectRatio="none" aria-hidden="true"><path d="M4 16 C 60 6, 120 4, 180 10 S 270 20, 296 8" fill="none" stroke="var(--patinha)" stroke-width="7" stroke-linecap="round" pathLength="1" /></svg></span>
@@ -206,7 +205,6 @@ const tones = ['patinha', 'terra', 'fucinho', 'patinha'] as const;
   }
 
   /* Visual da loja: cada categoria vira um bloco chamego arredondado */
-  .cur__label { margin-bottom: 1.25rem; }
   .cur__list { display: grid; gap: 0.7rem; }
   .cur__item { background: var(--chamego); border-radius: 1.25rem; padding-inline: clamp(1.1rem, 3vw, 2rem); overflow: hidden; }
   .cur__item::before { border-radius: inherit; }

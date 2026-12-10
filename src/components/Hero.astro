@@ -20,7 +20,6 @@ const emphasisFrom = words.length - 2;
   </div>
 
   <div class="hero__content wrap">
-    <p class="vila-label hero__in" style="--i:0">PetVila Club</p>
     <h1 class="hero__title" aria-label={hero.headline}>
       {words.map((w, i) => (
         <span class:list={['hero__word', { 'hero__word--em': i >= emphasisFrom }]} aria-hidden="true"><span style={`--i:${i}`}>{w}</span></span>
@@ -99,9 +98,6 @@ const emphasisFrom = words.length - 2;
     letter-spacing: 0.08em;
     margin-top: 0.7rem;
     font-weight: 500;
-  }
-  .hero .vila-label {
-    margin-bottom: 1.25rem;
   }
   .hero__word--em {
     color: var(--chamego);
