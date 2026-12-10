@@ -45,7 +45,13 @@ def sender_problems(sender: dict) -> list[str]:
     return missing
 
 
+def is_nfe_key(key: str) -> bool:
+    """Chave de NF-e: 44 dígitos, modelo 55 nas posições 21-22 (65 é NFC-e, que o Melhor Envio não aceita)."""
+    return len(key) == 44 and key[20:22] == "55"
+
+
 def invoice_key(shipment: Shipment) -> str:
+    """Chave da NF-e autorizada mais recente da expedição (como foi digitada, só os números)."""
     doc = (shipment.fiscal_documents.filter(status=FiscalDocument.Status.AUTHORIZED).exclude(access_key="")
            .order_by("-updated_at").first())
     return "".join(ch for ch in doc.access_key if ch.isdigit()) if doc else ""
@@ -54,10 +60,13 @@ def invoice_key(shipment: Shipment) -> str:
 def fiscal_mode(shipment: Shipment) -> tuple[str, str]:
     """('invoice', chave) | ('declaration', '') | ('blocked', motivo)."""
     key = invoice_key(shipment)
-    if key:
+    if key and is_nfe_key(key):
         return "invoice", key
     if settings.MELHOR_ENVIO_ENV != "production" or get_setting("melhorenvio_allow_content_declaration"):
         return "declaration", ""
+    if key:
+        return "blocked", ("A chave registrada no documento fiscal não é de NF-e (precisa ter 44 dígitos e modelo 55). "
+                           "Corrija a chave antes de comprar a etiqueta.")
     return "blocked", ("Registre a NF-e autorizada, com a chave de acesso, no documento fiscal desta expedição "
                        "antes de comprar a etiqueta.")
 
