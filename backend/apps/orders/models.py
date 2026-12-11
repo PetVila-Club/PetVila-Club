@@ -5,33 +5,6 @@ from apps.catalog.models import SKU
 from apps.core.models import TimeStampedModel
 
 
-class ShippingZone(TimeStampedModel):
-    """CHK-02: atendimento por faixa de CEP. CEP fora de faixa ativa bloqueia a compra."""
-
-    name = models.CharField("nome", max_length=80)
-    cep_start = models.CharField("CEP inicial", max_length=8)
-    cep_end = models.CharField("CEP final", max_length=8)
-    price_cents = models.PositiveIntegerField("frete (centavos)")
-    eta_days = models.PositiveSmallIntegerField("prazo (dias úteis)")
-    free_above_cents = models.PositiveIntegerField("frete grátis acima de (centavos)", null=True, blank=True)
-    is_active = models.BooleanField("ativa", default=True)
-
-    class Meta:
-        verbose_name = "região de entrega"
-        verbose_name_plural = "regiões de entrega"
-        ordering = ["cep_start"]
-
-    def __str__(self):
-        return f"{self.name} ({self.cep_start}–{self.cep_end})"
-
-    @classmethod
-    def for_cep(cls, cep: str) -> "ShippingZone | None":
-        digits = "".join(ch for ch in cep if ch.isdigit())
-        if len(digits) != 8:
-            return None
-        return cls.objects.filter(is_active=True, cep_start__lte=digits, cep_end__gte=digits).order_by("price_cents").first()
-
-
 class FreeShippingRule(TimeStampedModel):
     """Regra de frete grátis da loja avulsa, editável no /admin › Configurações › Frete.
 

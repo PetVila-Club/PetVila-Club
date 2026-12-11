@@ -114,7 +114,9 @@ class Refund(TimeStampedModel):
     reason = models.TextField("motivo")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.REQUESTED)
     idempotency_key = models.CharField(max_length=120, unique=True)
-    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    # Vazio quando o estorno foi feito direto no painel do Asaas e chegou pelo webhook ou pela conciliação.
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                     related_name="+")
     error = models.TextField(blank=True)
 
     class Meta:

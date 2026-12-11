@@ -14,7 +14,6 @@ from apps.catalog.models import SKU
 from apps.core.exceptions import ConflictError, DomainError
 from apps.core.models import OperationalAlert
 from apps.core.services import Roles, audit, get_setting, has_role, raise_alert
-from apps.orders.models import ShippingZone
 from apps.orders.pricing import recurring_discount_rate
 from apps.payments.asaas import AsaasError, get_client
 from apps.plans.models import Plan
@@ -55,8 +54,11 @@ def _check_address(user, address_id: int):
     address = user.addresses.filter(pk=address_id).first()
     if address is None:
         raise DomainError("Endereço não encontrado.")
-    if ShippingZone.for_cep(address.cep_digits) is None:
-        raise DomainError("Ainda não entregamos neste CEP. Estamos ampliando as regiões atendidas.", code="cep_not_served")
+    from apps.orders.delivery import check_served
+
+    problem = check_served(address.cep_digits)
+    if problem:
+        raise DomainError(problem, code="cep_not_served")
     return address
 
 
@@ -215,14 +217,21 @@ def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, addr
     if dog_id and dog is None:
         raise DomainError("Cão não encontrado.")
     address = _check_address(user, address_id)
-    zone = ShippingZone.for_cep(address.cep_digits)
+    if shipping_cents is None:
+        from apps.orders.delivery import quote_delivery
+
+        delivery = quote_delivery(address.cep_digits, [(sku, quantity, price // max(quantity, 1))], merchandise_cents=price,
+                                  member=member_price, cheapest=True, context="ração todo mês")
+        if delivery.problem:
+            raise DomainError(delivery.problem, code="cep_not_served")
+        shipping_cents = delivery.price_cents
 
     with transaction.atomic():
         sub, created = Subscription.objects.get_or_create(
             user=user, checkout_key=checkout_key, dog=dog, kind=Subscription.Kind.FOOD,
             defaults=dict(
                 sku=sku, quantity=quantity, frequency_days=frequency_days, price_cents=price,
-                shipping_cents=shipping_cents if shipping_cents is not None else (zone.price_cents if zone else 0),
+                shipping_cents=shipping_cents,
                 billing_type=billing_type,
                 shipping_address=address.snapshot(),
                 accepted_terms={
@@ -263,14 +272,6 @@ def _food_items(items) -> list[tuple[int, int]]:
     return list(merged.items())
 
 
-def _food_shipping(cep: str, merchandise_cents: int) -> tuple[ShippingZone | None, int]:
-    zone = ShippingZone.for_cep(cep) if cep else None
-    if zone is None:
-        return None, 0
-    free = zone.free_above_cents and merchandise_cents >= zone.free_above_cents
-    return zone, 0 if free else zone.price_cents
-
-
 def quote_food(user, items, cep: str | None = None) -> dict:
     """Resumo da ração recorrente do carrinho: preço por entrega com desconto de recorrência e frete único."""
     from apps.catalog.originals import sku_blocked
@@ -300,20 +301,26 @@ def quote_food(user, items, cep: str | None = None) -> dict:
                       "total_cents": unit * qty, "discount_cents": (base - unit) * qty,
                       "member_unit_price_cents": member_unit})
     merchandise = sum(line["total_cents"] for line in lines)
-    zone, shipping = _food_shipping(cep or "", merchandise)
+    from apps.orders.delivery import quote_delivery
+
+    delivery = quote_delivery(cep if quote_lines else None,
+                              [(q.sku, q.quantity, q.unit_price_cents) for q in quote_lines],
+                              merchandise_cents=merchandise, member=member, cheapest=True, context="ração todo mês")
+    shipping = delivery.price_cents
     # Funil: a recorrência sozinha tem desconto; com o Club (preço de membro + recorrência) o desconto é maior.
     club_offer = None
     if not subscriber and quote_lines:
         from apps.plans.services import recommend_plan_for_cart
 
         club_offer = recommend_plan_for_cart(quote_lines)
-    if cep and zone is None:
-        problems.append("Ainda não entregamos neste CEP. Estamos ampliando as regiões atendidas.")
+    if delivery.problem:
+        problems.append(delivery.problem)
     return {
         "lines": lines, "discount_rate": recurring_discount_rate(), "member_pricing": member,
         "merchandise_cents": merchandise, "discount_cents": sum(line["discount_cents"] for line in lines),
         "shipping_cents": shipping, "total_per_delivery_cents": merchandise + shipping,
-        "zone": zone.name if zone else None, "eta_days": zone.eta_days if zone else None,
+        "zone": delivery.label or None, "eta_days": delivery.eta_days,
+        "shipping_quoted_cents": delivery.quoted_cents, "free_shipping_rule": delivery.free_rule,
         "problems": problems, "can_checkout": bool(lines) and not problems,
         "subscriber": subscriber, "member_merchandise_cents": member_merchandise,
         "club_savings_cents": 0 if member else max(0, merchandise - member_merchandise),

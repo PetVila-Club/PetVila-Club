@@ -3,7 +3,6 @@
 from apps.catalog.models import Category, StoreCategory
 from apps.core.models import OperationalAlert
 from apps.core.services import get_setting
-from apps.orders.models import ShippingZone
 from apps.plans.models import Plan
 from apps.plans.services import clone_composition
 
@@ -35,7 +34,7 @@ def test_alerts_resolve_needs_resolution_and_audit(auth, staff):
     assert integ["asaas"]["mode"] == "fake" and "provider" in integ["email"]
 
 
-def test_taxonomy_and_zones(auth, staff):
+def test_taxonomy(auth, staff):
     op = auth(staff["operacao"])
     dept = StoreCategory.objects.filter(parent=None).first()
     data = op.post("/api/v1/admin/taxonomy/store-category/", {"name": "Camas", "parent": dept.pk}, format="json").json()
@@ -47,14 +46,7 @@ def test_taxonomy_and_zones(auth, staff):
     assert StoreCategory.objects.get(pk=new["id"]).is_active is False
     assert op.post("/api/v1/admin/taxonomy/tag/", {"name": "Sem glúten", "kind": "feature"}, format="json").status_code == 200
     assert auth(staff["atendimento"]).post("/api/v1/admin/taxonomy/tag/", {"name": "x", "kind": "feature"}, format="json").status_code == 403
-
-    bad = {"name": "Sul", "cep_start": "90000000", "cep_end": "80000000", "price_cents": 2500, "eta_days": 5}
-    assert op.post("/api/v1/admin/shipping-zones/", bad, format="json").status_code == 400
-    resp = op.post("/api/v1/admin/shipping-zones/", {**bad, "cep_start": "80000000", "cep_end": "99999999"}, format="json")
-    assert resp.status_code == 200
-    z = ShippingZone.objects.get(name="Sul")
-    op.patch(f"/api/v1/admin/shipping-zones/{z.pk}/", {"price_cents": 1990}, format="json")
-    assert ShippingZone.objects.get(pk=z.pk).price_cents == 1990
+    assert op.get("/api/v1/admin/shipping-zones/").status_code == 404  # tabela de regiões saiu (11/12/2026)
 
 
 def test_composition_slots_only_in_draft(auth, staff):

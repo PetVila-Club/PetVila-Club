@@ -210,7 +210,7 @@ O código implementa os comportamentos, mas não inventa regras comerciais. Ante
 - **P04**: campos obrigatórios do perfil (parâmetro `dog_required_fields`), janela de variedade (`variety_window_cycles`).
 - **P07/P08**: homologar no sandbox Asaas os cenários aprovado, recusado, pendente, vencido, cancelado, estorno,
   pausa e cancelamento de recorrência. Emissão fiscal está como procedimento assistido.
-- **P09**: transportadoras e regiões. As regiões de entrega são cadastradas no painel (seed: Grande São Paulo).
+- **P09**: transportadoras e regiões. Frete pelo Melhor Envio para o Brasil todo; a tabela de regiões saiu em 11/12/2026 (ver docs/frete-gratis.md).
   Etiqueta e rastreio são registrados manualmente até a integração com transportador.
 - Textos de privacidade e termos são bases para revisão jurídica.
 - O PDR lista aplicativo nativo como fora da primeira entrega; o app em `mobile/` foi incluído a pedido e usa a
