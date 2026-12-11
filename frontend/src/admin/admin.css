@@ -432,3 +432,42 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-mailbrand__frame { height: calc(100vh - 11rem); min-height: 560px; transition: width .2s; }
 .adm-mailbrand__device--cel .adm-mailbrand__frame { width: 390px; max-width: 100%; }
 @media (max-width: 1100px) { .adm-mailbrand { grid-template-columns: 1fr; } .adm-mailbrand__preview { position: static; } }
+
+/* ------------------------------------------------ lista de vendas (Vendas e cobranças) */
+.adm-sales-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin: 1rem 0 0.75rem; flex-wrap: wrap; }
+.adm-sales-head h2 { margin: 0; font-size: 1.35rem; }
+.adm-sales-head h2 span { font-size: 0.9rem; font-weight: 500; color: var(--a-ink-3); margin-left: 0.35rem; }
+.adm-sales-bar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.adm-sales-bar .adm-search { flex: 0 1 280px; }
+.adm-chips { display: flex; gap: 2px; background: #ebe4db; padding: 3px; border-radius: 10px; overflow-x: auto; max-width: 100%; flex: 1 1 0; min-width: 0; scrollbar-width: thin; }
+.adm-chip { border: 0; background: transparent; padding: 0.35rem 0.7rem; border-radius: 8px; font-size: 0.85rem; font-weight: 600; color: var(--a-ink-2); white-space: nowrap; display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+.adm-chip.is-active { background: #fff; color: var(--a-ink); box-shadow: 0 1px 2px rgb(42 29 7 / 0.1); }
+.adm-chip__n { background: var(--a-ink-2, #5a4a35); color: #fff; border-radius: 6px; padding: 0 0.4rem; font-size: 0.72rem; min-width: 1.2rem; text-align: center; line-height: 1.35rem; }
+.adm-chip.is-active .adm-chip__n { background: var(--a-ink); }
+.adm-sales-filters { margin-top: 0.6rem; padding: 0.6rem 0.75rem; background: var(--a-surface); border: 1px solid var(--a-line); border-radius: var(--a-radius); }
+.adm-bulk { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.6rem; padding: 0.5rem 0.75rem; background: var(--a-info-bg); color: var(--a-info); border-radius: var(--a-radius); }
+.adm-sales td { vertical-align: top; }
+.adm-sales tr.is-selected td { background: #fbf6ee; }
+.adm-sales__check { width: 2rem; }
+.adm-sales__check input { width: 1rem; height: 1rem; accent-color: var(--a-ink); }
+.adm-sales .adm-link { font-size: inherit; padding: 0; }
+.adm-sales__items td { background: var(--a-surface-2); padding-top: 0.35rem; }
+.adm-sales__items ul { margin: 0; padding-left: 1rem; display: grid; gap: 0.2rem; }
+.adm-th-sort { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+.adm-sales__menu-cell { position: relative; width: 2.5rem; }
+.adm-kebab { width: 2rem; height: 2rem; border-radius: 999px; border: 1px solid var(--a-line); background: var(--a-surface); font-size: 1.1rem; line-height: 1; cursor: pointer; color: var(--a-ink-2); }
+.adm-kebab:hover, .adm-kebab[aria-expanded="true"] { background: var(--a-surface-2); color: var(--a-ink); }
+.adm-menu { position: fixed; z-index: 60; min-width: 230px; background: var(--a-surface); border: 1px solid var(--a-line); border-radius: 10px; box-shadow: 0 10px 30px rgb(42 29 7 / 0.16); padding: 0.3rem; display: grid; text-align: left; }
+.adm-menu button, .adm-menu a { border: 0; background: none; text-align: left; padding: 0.5rem 0.65rem; border-radius: 7px; font-size: 0.86rem; color: var(--a-ink); text-decoration: none; cursor: pointer; white-space: nowrap; }
+.adm-menu button:hover, .adm-menu a:hover { background: var(--a-surface-2); }
+.adm-menu.is-up { transform: translateY(-100%); }
+.adm-sales-pages { justify-content: center; margin-top: 0.75rem; }
+.adm-nowrap { white-space: nowrap; }
+.adm-sales__num { white-space: nowrap; text-align: left; }
+.adm-sales-bar select.adm-sales__sort, .adm-sales-filters select, .adm-sales-filters input[type=date] { width: auto; flex: 0 0 auto; }
+.adm-sales-bar .adm-btn { flex: 0 0 auto; }
+.adm-units { white-space: nowrap; }
+@media (max-width: 720px) {
+  .adm-sales-bar .adm-search { flex: 1 1 100%; max-width: none; }
+}
+@media (max-width: 720px) { .adm-chips { flex-basis: 100%; } }

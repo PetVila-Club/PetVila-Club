@@ -295,6 +295,20 @@ export interface PaymentRow {
   net_value_cents: number | null; refunded_cents: number; due_date: string | null; confirmed_at: string | null;
   created_at: string; order_id: number | null; subscription_id: number | null;
 }
+export interface SaleItem { name: string; quantity: number; sku: string }
+export interface SaleShipment {
+  id: number | null; number: string; status: string; status_label: string; carrier: string; tracking_code: string;
+  tracking_url: string; has_label: boolean; label_print_url: string;
+}
+export interface SaleRow extends PaymentRow {
+  invoice_url: string; items: SaleItem[]; units: number; cycle_number: number | null; shipment: SaleShipment;
+  order: { id: number; number: string; status: string; status_label: string; coupon_code: string } | null;
+  subscription: { id: number; number: string } | null;
+}
+export interface SalesList {
+  results: SaleRow[]; total: number; page: number; pages: number; page_size: number;
+  tabs: { key: string; label: string; count: number }[];
+}
 export interface RefundRow { id: number; value_cents: number; reason: string; status: string; status_label: string; error: string; requested_by: string; created_at: string }
 export interface PaymentEventRow {
   id: number; external_event_id: string; event_type: string; payment_external_id: string; received_at: string;
