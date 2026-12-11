@@ -16,10 +16,10 @@ from django.db import transaction
 from apps.accounts.models import Address, User
 from apps.catalog.models import SKU, Category, Product, StoreCategory, Tag
 from apps.catalog.store_tree import FOOD_SECTIONS, build_tree
+from apps.core.models import OperationalSetting
 from apps.core.services import Roles
 from apps.inventory import services as stock
 from apps.inventory.models import StockLevel
-from apps.orders.models import ShippingZone
 from apps.pets.models import Dog
 from apps.plans import services as plan_services
 from apps.plans.models import CompositionVersion, KitModel, OfferVersion, Plan
@@ -136,10 +136,9 @@ class Command(BaseCommand):
         admin = self.seed_users(options["no_users"])
         plans = self.seed_plans(admin, categories)
         self.seed_offers(plans, admin, options["demo_approve"])
-        ShippingZone.objects.get_or_create(name="São Paulo capital", cep_start="01000000", cep_end="05999999",
-                                           defaults={"price_cents": 1490, "eta_days": 2})
-        ShippingZone.objects.get_or_create(name="Grande São Paulo", cep_start="06000000", cep_end="09999999",
-                                           defaults={"price_cents": 2290, "eta_days": 3})
+        # Frete de reserva da demonstração (o Melhor Envio fica desligado fora da produção).
+        for key, value in (("shipping_reserve_price_cents", 1490), ("shipping_reserve_eta_days", 2)):
+            OperationalSetting.objects.update_or_create(key=key, defaults={"value": value})
         if not options["no_users"]:
             self.seed_tutor(tags)
         self.stdout.write(self.style.SUCCESS("Dados de demonstração prontos."))

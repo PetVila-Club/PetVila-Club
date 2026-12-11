@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { dateTime } from '../../lib/format';
 import { adminApi, useAdminApi } from '../api';
+import { FreeShippingCard } from './FreeShipping';
 import { MelhorEnvioCard } from './MelhorEnvio';
 import { NotaFiscalCard } from './NotaFiscal';
-import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Loading, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
+import { Badge, Btn, Card, ErrorBox, fmt, Loading, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
 
 type Value = number | boolean | string | string[];
 interface SettingRow { key: string; value: Value; default: Value; description: string; customized: boolean; updated_at: string | null; type: string }
-interface Zone { id: number; name: string; cep_start: string; cep_end: string; price_cents: number; eta_days: number; free_above_cents: number | null; is_active: boolean }
 interface Integrations {
   asaas: { mode: string; label: string; base_url: string; webhook_token_set: boolean; webhook_url: string; last_event_at: string | null; last_event_type: string | null; events_7d: number; errors: number };
   email: { provider: string; from: string; reply_to: string; sent_7d: number; failed_7d: number; pending: number; last_sent_at: string | null };
@@ -28,7 +28,8 @@ const LABELS: Record<string, string> = {
   originals_enabled: 'PetVila Originals ligados',
   melhorenvio_quote_enabled: 'Frete pelo Melhor Envio no checkout',
   melhorenvio_handling_days: 'Dias de separação somados ao prazo do frete',
-  melhorenvio_free_shipping_above_cents: 'Frete grátis (opção mais barata) a partir de',
+  shipping_reserve_price_cents: 'Frete de reserva (Melhor Envio fora do ar)',
+  shipping_reserve_eta_days: 'Prazo do frete de reserva (dias úteis)',
   melhorenvio_allow_content_declaration: 'Etiqueta real sem NF-e (declaração de conteúdo)',
   melhorenvio_auto_ship_on_post: 'Confirmar envio sozinho quando a transportadora postar',
   food_recurring_discount_rate: 'Desconto da ração todo mês',
@@ -63,7 +64,7 @@ function SettingEditor({ s, onDone }: { s: SettingRow; onDone: () => void }) {
   );
 }
 
-function SettingsTab() {
+function SettingsTab({ only }: { only?: string[] }) {
   const { data, error, reload } = useAdminApi<{ settings: SettingRow[]; can_edit: boolean }>('/admin/settings/');
   const [edit, setEdit] = useState<string | null>(null);
   return (
@@ -71,7 +72,7 @@ function SettingsTab() {
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : (
         <div className="adm-table-wrap"><table className="adm-table">
           <thead><tr><th>Parâmetro</th><th>Valor</th><th /></tr></thead>
-          <tbody>{data.settings.map((s) => (
+          <tbody>{data.settings.filter((s) => !only || only.includes(s.key)).map((s) => (
             <tr key={s.key}>
               <td className="adm-cell-title">{LABELS[s.key] || s.key}<div className="adm-cell-sub">{s.description}</div></td>
               <td>{edit === s.key ? <SettingEditor s={s} onDone={() => { setEdit(null); reload(); }} /> : <>{show(s)} {s.customized && <Badge tone="info">ajustado</Badge>}</>}</td>
@@ -83,50 +84,15 @@ function SettingsTab() {
   );
 }
 
-function ZoneForm({ zone, onClose, onSaved }: { zone: Partial<Zone>; onClose: () => void; onSaved: () => void }) {
-  const { busy, run } = useAction();
-  const [z, setZ] = useState<Partial<Zone>>({ is_active: true, ...zone });
-  const save = () => run(async () => {
-    const body = { ...z, cep_start: (z.cep_start || '').replace(/\D/g, ''), cep_end: (z.cep_end || '').replace(/\D/g, '') };
-    if (z.id) await adminApi.patch(`/shipping-zones/${z.id}/`, body); else await adminApi.post('/shipping-zones/', body);
-    onSaved(); onClose();
-  }, 'Região de frete salva');
-  return (
-    <Drawer open title={z.id ? `Frete · ${z.name}` : 'Nova região de frete'} onClose={onClose} footer={<Btn variant="primary" busy={busy} onClick={save}>Salvar</Btn>}>
-      <div className="adm-form">
-        <Field label="Nome" wide><input value={z.name || ''} onChange={(e) => setZ({ ...z, name: e.target.value })} placeholder="Ex.: Grande São Paulo" /></Field>
-        <Field label="CEP inicial"><input value={z.cep_start || ''} maxLength={9} onChange={(e) => setZ({ ...z, cep_start: e.target.value })} /></Field>
-        <Field label="CEP final"><input value={z.cep_end || ''} maxLength={9} onChange={(e) => setZ({ ...z, cep_end: e.target.value })} /></Field>
-        <Field label="Valor do frete"><MoneyInput value={z.price_cents ?? null} onChange={(c) => setZ({ ...z, price_cents: c ?? 0 })} /></Field>
-        <Field label="Prazo (dias úteis)"><input type="number" min="0" value={z.eta_days ?? ''} onChange={(e) => setZ({ ...z, eta_days: Number(e.target.value) })} /></Field>
-        <Field label="Frete grátis acima de (opcional)"><MoneyInput value={z.free_above_cents ?? null} onChange={(c) => setZ({ ...z, free_above_cents: c })} /></Field>
-        <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!z.is_active} onChange={(e) => setZ({ ...z, is_active: e.target.checked })} /> Ativa</label>
-      </div>
-    </Drawer>
-  );
-}
+const SHIPPING_KEYS = ['melhorenvio_quote_enabled', 'melhorenvio_handling_days', 'shipping_reserve_price_cents', 'shipping_reserve_eta_days'];
 
-function ZonesTab() {
-  const { data, error, reload } = useAdminApi<{ zones: Zone[]; can_edit: boolean }>('/admin/shipping-zones/');
-  const [open, setOpen] = useState<Partial<Zone> | null>(null);
+function ShippingTab() {
   return (
     <>
-      <p className="adm-muted adm-section">Regiões atendidas pela entrega, por faixa de CEP. Com o Melhor Envio ligado, o checkout da loja usa a cotação das transportadoras e esta tabela vira reserva (se o Melhor Envio não responder) e continua valendo para os boxes e a ração todo mês.</p>
-      {data?.can_edit && <Btn variant="primary" onClick={() => setOpen({})}>Nova região</Btn>}
-      <Card className="adm-section" flush>
-        {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : data.zones.length === 0 ? <EmptyState title="Nenhuma região de frete" /> : (
-          <div className="adm-table-wrap"><table className="adm-table">
-            <thead><tr><th>Região</th><th>CEPs</th><th className="r">Frete</th><th>Prazo</th><th>Grátis acima de</th><th>Situação</th></tr></thead>
-            <tbody>{data.zones.map((z) => (
-              <tr key={z.id} className={data.can_edit ? 'is-click' : ''} onClick={() => data.can_edit && setOpen(z)}>
-                <td className="adm-cell-title">{z.name}</td><td>{z.cep_start} a {z.cep_end}</td><td className="r">{fmt.money(z.price_cents)}</td>
-                <td>{z.eta_days} dias úteis</td><td>{z.free_above_cents ? fmt.money(z.free_above_cents) : '—'}</td>
-                <td>{z.is_active ? <Badge tone="ok">Ativa</Badge> : <Badge>Inativa</Badge>}</td>
-              </tr>))}</tbody>
-          </table></div>
-        )}
-      </Card>
-      {open && <ZoneForm zone={open} onClose={() => setOpen(null)} onSaved={reload} />}
+      <FreeShippingCard />
+      <h3 className="adm-section">Cotação e frete de reserva</h3>
+      <p className="adm-muted">O frete de cada entrega (loja e ração todo mês) vem do Melhor Envio, para qualquer CEP com transportadora. Se o Melhor Envio estiver desligado ou não responder, vale o frete de reserva abaixo, também com as regras de frete grátis.</p>
+      <SettingsTab only={SHIPPING_KEYS} />
     </>
   );
 }
@@ -162,10 +128,10 @@ export default function Settings() {
     () => new URLSearchParams(window.location.search).get('aba') === 'integracoes' ? 'integrations' : 'params');
   return (
     <div>
-      <PageHeader title="Configurações da operação" subtitle="Regras do dia a dia (prazos, alçadas, curadoria), regiões de frete e situação das integrações." />
+      <PageHeader title="Configurações da operação" subtitle="Regras do dia a dia (prazos, alçadas, curadoria), frete e situação das integrações." />
       <Tabs value={tab} onChange={setTab} items={[{ value: 'params', label: 'Parâmetros' }, { value: 'zones', label: 'Frete' },
         ...(me.can.finance ? [{ value: 'integrations' as const, label: 'Integrações' }] : [])]} />
-      {tab === 'params' ? <SettingsTab /> : tab === 'zones' ? <ZonesTab /> : <IntegrationsTab />}
+      {tab === 'params' ? <SettingsTab /> : tab === 'zones' ? <ShippingTab /> : <IntegrationsTab />}
     </div>
   );
 }

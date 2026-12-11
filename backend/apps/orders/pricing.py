@@ -11,7 +11,6 @@ from apps.catalog.models import SKU
 from apps.core.exceptions import DomainError
 from apps.core.services import get_setting
 
-from .models import ShippingZone
 
 from typing import TYPE_CHECKING
 
@@ -143,14 +142,15 @@ class Quote:
     member_pricing: bool
     shipping_cents: int
     eta_days: int | None
-    zone: ShippingZone | None
     problems: list[str] = field(default_factory=list)
     coupon: "CouponResult | None" = None
     subscriber: bool = False
-    shipping_provider: str = "zones"
+    shipping_provider: str = ""
     shipping_options: list = field(default_factory=list)
     shipping_service_id: int | None = None
     shipping_service: str = ""
+    shipping_quoted_cents: int = 0
+    free_shipping_rule: str = ""
 
     @property
     def subtotal_cents(self) -> int:
@@ -205,11 +205,13 @@ class Quote:
             "shipping_cents": self.shipping_cents,
             "total_cents": self.total_cents,
             "eta_days": self.eta_days,
-            "zone": self.zone.name if self.zone else (self.shipping_service or None),
+            "zone": self.shipping_service or None,
             "shipping_provider": self.shipping_provider,
             "shipping_options": [o.as_dict() for o in self.shipping_options],
             "shipping_service_id": self.shipping_service_id,
             "shipping_service": self.shipping_service,
+            "shipping_quoted_cents": self.shipping_quoted_cents,
+            "free_shipping_rule": self.free_shipping_rule,
             "problems": self.problems,
             "can_checkout": not self.problems,
             "recurring_discount_rate": recurring_discount_rate(),
@@ -247,26 +249,14 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
         lines.append(QuoteLine(sku=sku, quantity=qty, list_price_cents=sku.price_cents,
                                unit_price_cents=unit_price(sku, member), member=member))
 
-    zone = None
-    shipping = 0
-    eta = None
-    provider = "zones"
-    options: list = []
-    chosen = None
     merchandise = sum(line.total_cents for line in lines)
-    if cep and lines:
-        options = _melhorenvio_options(cep, lines, merchandise)
-        if options:
-            provider = "melhorenvio"
-            chosen = pick_option(options, shipping_service_id)
-            shipping, eta = chosen.price_cents, chosen.eta_days
-    if cep and chosen is None:
-        zone = ShippingZone.for_cep(cep)
-        if zone is None:
-            problems.append("Ainda não entregamos neste CEP. Estamos ampliando as regiões atendidas.")
-        else:
-            shipping = 0 if (zone.free_above_cents and merchandise >= zone.free_above_cents) else zone.price_cents
-            eta = zone.eta_days
+    from .delivery import quote_delivery
+
+    delivery = quote_delivery(cep if lines else None, [(line.sku, line.quantity, line.unit_price_cents) for line in lines],
+                              merchandise_cents=merchandise, member=member, service_id=shipping_service_id)
+    if delivery.problem:
+        problems.append(delivery.problem)
+    shipping = delivery.price_cents
     coupon = None
     if coupon_code:
         from apps.backoffice.coupons import evaluate
@@ -274,34 +264,9 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
         coupon = evaluate(coupon_code, user, merchandise_cents=sum(line.total_cents for line in lines),
                           shipping_cents=shipping, member_pricing=member)
         shipping -= coupon.shipping_discount_cents
-    return Quote(lines=lines, member_pricing=member, shipping_cents=shipping, eta_days=eta, zone=zone, problems=problems,
-                 coupon=coupon, subscriber=member or has_kit_subscription(user), shipping_provider=provider,
-                 shipping_options=options, shipping_service_id=chosen.id if chosen else None,
-                 shipping_service=chosen.label if chosen else "")
+    return Quote(lines=lines, member_pricing=member, shipping_cents=shipping, eta_days=delivery.eta_days,
+                 problems=problems, coupon=coupon, subscriber=member or has_kit_subscription(user),
+                 shipping_provider=delivery.provider, shipping_options=delivery.options,
+                 shipping_service_id=delivery.service_id, shipping_service=delivery.label,
+                 shipping_quoted_cents=delivery.quoted_cents, free_shipping_rule=delivery.free_rule)
 
-
-def _melhorenvio_options(cep: str, lines: list[QuoteLine], merchandise_cents: int) -> list:
-    """Opções do Melhor Envio para o carrinho. Qualquer falha cai na tabela de regiões (e vira alerta)."""
-    from apps.logistics import shipping as me_shipping
-    from apps.logistics.melhorenvio import MelhorEnvioError
-
-    if not me_shipping.enabled():
-        return []
-    try:
-        options = me_shipping.quote(cep, [(line.sku, line.quantity, line.unit_price_cents) for line in lines])
-    except MelhorEnvioError as exc:
-        from apps.core.models import OperationalAlert
-        from apps.core.services import raise_alert
-
-        raise_alert(OperationalAlert.Kind.INTEGRATION, "Cotação do Melhor Envio falhou no checkout",
-                    detail=f"{exc.message} O checkout usou a tabela de regiões por CEP.",
-                    dedupe_key=f"me-quote-failed:{exc.status or 'x'}")
-        return []
-    me_shipping.apply_free_shipping(options, merchandise_cents)
-    return options
-
-
-def pick_option(options, service_id):
-    from apps.logistics.shipping import pick
-
-    return pick(options, service_id)

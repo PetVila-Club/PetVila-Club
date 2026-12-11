@@ -39,7 +39,9 @@ def test_quote_math_and_cep(auth, tutor):
     assert q["subtotal_cents"] == 2 * 3990
     assert q["shipping_cents"] == 1490
     assert q["total_cents"] == q["subtotal_cents"] - q["discount_cents"] + q["shipping_cents"]
-    blocked = quote(client, [{"sku_id": s.pk, "quantity": 1}], cep="69900000")
+    # Sem tabela de regiões (11/12/2026): atende o Brasil todo; CEP sem transportadora é barrado pelo Melhor Envio.
+    assert quote(client, [{"sku_id": s.pk, "quantity": 1}], cep="69900000")["can_checkout"] is True
+    blocked = quote(client, [{"sku_id": s.pk, "quantity": 1}], cep="6990")
     assert blocked["can_checkout"] is False
     assert any("CEP" in p for p in blocked["problems"])
 

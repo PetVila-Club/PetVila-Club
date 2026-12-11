@@ -156,6 +156,8 @@ export interface MonthResult {
   lines: ResultLine[];
   boxes: BoxResult[];
   estimated_cogs_cents: number;
+  /** Frete das entregas da loja: etiqueta ou cotação; absorbed = frete grátis pago pela PetVila. */
+  store_freight?: { cost_cents: number; estimated_cents: number; absorbed_cents: number; free_orders: number; manual_per_order?: boolean };
 }
 export interface ResultPoint {
   month: string; revenue: Revenue & { adjustment: number; total: number }; gross_profit: number; contribution: number;

@@ -28,6 +28,7 @@ class ShippingOption:
     free: bool = False
     full_price_cents: int = 0
     company_id: int | None = None
+    free_rule: str = ""
 
     @property
     def label(self) -> str:
@@ -36,7 +37,7 @@ class ShippingOption:
     def as_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "company": self.company, "picture": self.picture,
                 "label": self.label, "price_cents": self.price_cents, "full_price_cents": self.full_price_cents,
-                "eta_days": self.eta_days, "free": self.free}
+                "eta_days": self.eta_days, "free": self.free, "free_rule": self.free_rule}
 
 
 def _int(value) -> int | None:
@@ -106,13 +107,6 @@ def quote(cep: str, items: list[tuple], *, use_cache: bool = True) -> list[Shipp
         ))
     options.sort(key=lambda o: (o.price_cents, o.eta_days or 99))
     return options
-
-
-def apply_free_shipping(options: list[ShippingOption], merchandise_cents: int) -> None:
-    threshold = int(get_setting("melhorenvio_free_shipping_above_cents") or 0)
-    if threshold and options and merchandise_cents >= threshold:
-        options[0].price_cents = 0
-        options[0].free = True
 
 
 def pick(options: list[ShippingOption], service_id) -> ShippingOption | None:

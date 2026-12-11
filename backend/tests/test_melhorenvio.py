@@ -11,7 +11,7 @@ from apps.core.models import OperationalAlert, OperationalSetting
 from apps.fiscal.models import FiscalDocument
 from apps.logistics import melhorenvio as me
 from apps.logistics.models import MelhorEnvioConfig, Shipment, TrackingEvent
-from apps.orders.models import Order
+from apps.orders.models import FreeShippingRule, Order
 
 from .conftest import webhook
 from .test_backoffice import checkout, sku
@@ -127,10 +127,10 @@ def test_checkout_quotes_melhorenvio_and_keeps_chosen_service(auth, api, tutor, 
     assert stale.status_code == 409
 
 
-def test_free_shipping_and_fallback_to_zones(auth, tutor, fake_me):
+def test_free_shipping_and_fallback_to_reserve(auth, tutor, fake_me):
     client = auth(tutor)
     product = sku("bolinha-vila")
-    OperationalSetting.objects.update_or_create(key="melhorenvio_free_shipping_above_cents", defaults={"value": 100})
+    FreeShippingRule.objects.create(name="Pedido a partir de R$ 1,00", min_merchandise_cents=100, options="cheapest")
     quote = _quote(client, product)
     assert quote["shipping_cents"] == 0 and quote["shipping_options"][0]["free"] is True
 
@@ -139,7 +139,7 @@ def test_free_shipping_and_fallback_to_zones(auth, tutor, fake_me):
 
     cache.clear()
     fallback = _quote(client, product)
-    assert fallback["shipping_provider"] == "zones" and fallback["can_checkout"]
+    assert fallback["shipping_provider"] == "reserve" and fallback["can_checkout"]
     assert OperationalAlert.objects.filter(kind="integration").exists()
 
 

@@ -57,7 +57,7 @@ export default function Finance() {
 
           <div className="adm-grid adm-grid--main adm-section">
             <Card title={`DRE gerencial · ${fmt.month(r.month, true)}`} flush
-              subtitle={r.estimated_cogs_cents > 0 ? `Inclui ${fmt.money(r.estimated_cogs_cents)} de custo estimado de kits ainda não fechados.` : undefined}>
+              subtitle={dreNotes(r) || undefined}>
               <div className="adm-table-wrap">
                 <table className="adm-table adm-dre">
                   <thead><tr><th>Linha</th><th className="r">Valor</th><th className="r">% receita</th></tr></thead>
@@ -174,4 +174,14 @@ export default function Finance() {
       )}
     </div>
   );
+}
+
+function dreNotes(r: { estimated_cogs_cents: number; store_freight?: { estimated_cents: number; absorbed_cents: number; free_orders: number; manual_per_order?: boolean } }): string {
+  const notes: string[] = [];
+  if (r.estimated_cogs_cents > 0) notes.push(`Inclui ${fmt.money(r.estimated_cogs_cents)} de custo estimado de kits ainda não fechados.`);
+  const f = r.store_freight;
+  if (f && f.absorbed_cents > 0) notes.push(`Frete grátis absorvido pela PetVila: ${fmt.money(f.absorbed_cents)} em ${f.free_orders} pedido(s) da loja.`);
+  if (f?.manual_per_order) notes.push('O frete da loja entra pelo "frete médio por pedido" cadastrado em Custos. Encerre esse custo para o DRE usar o frete real de cada pedido.');
+  else if (f && f.estimated_cents > 0) notes.push(`${fmt.money(f.estimated_cents)} do frete da loja é cotação (etiqueta ainda não comprada).`);
+  return notes.join(' ');
 }

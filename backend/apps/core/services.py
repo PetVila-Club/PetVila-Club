@@ -27,11 +27,12 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
     "food_recurring_discount_with_member_price": (True, "Ração recorrente: somar o desconto de recorrência ao preço de "
                                                         "membro do Club. Desligado, o membro paga o menor dos dois."),
     "melhorenvio_quote_enabled": (False, "Frete: cotar no Melhor Envio no checkout da loja (transportadoras e prazos "
-                                         "reais). Desligado, ou se o Melhor Envio não responder, vale a tabela de "
-                                         "regiões por CEP."),
+                                         "reais). Desligado, ou se o Melhor Envio não responder, vale o frete de "
+                                         "reserva."),
+    "shipping_reserve_price_cents": (2290, "Frete de reserva: valor cobrado quando o Melhor Envio está desligado ou não "
+                                           "responde (loja e ração todo mês). As regras de frete grátis valem sobre ele."),
+    "shipping_reserve_eta_days": (5, "Frete de reserva: prazo em dias úteis mostrado ao cliente"),
     "melhorenvio_handling_days": (1, "Frete: dias úteis de separação somados ao prazo da transportadora"),
-    "melhorenvio_free_shipping_above_cents": (0, "Frete: a opção mais barata do Melhor Envio sai grátis a partir deste "
-                                                 "valor de produtos (0 = sem frete grátis)"),
     "melhorenvio_allow_content_declaration": (False, "Etiqueta: permitir declaração de conteúdo sem NF-e em produção. "
                                                      "Decisão de 09/12/2026: desligado (etiqueta real exige NF-e)."),
     "melhorenvio_auto_ship_on_post": (True, "Rastreio: confirmar o envio sozinho (baixa de estoque e e-mail ao cliente) "
