@@ -123,6 +123,7 @@ SAMPLE_CONTEXT = {
     "carrier": "Correios", "tracking_code": "BR123456789BR", "tracking_url": "", "is_resend": False,
     "message": "Assinatura cancelada. Nenhuma nova cobrança será feita. Ciclos já pagos serão entregues.",
     "effective": "03/12/2026", "valid_hours": 2, "reason": "Pedido expirado sem pagamento",
+    "credit": "",
 }
 
 
@@ -213,7 +214,9 @@ def _safe_send(pk: int, secret_context: dict | None = None) -> None:
         logger.exception("Falha inesperada ao enviar o e-mail %s", pk)
 
 
-def render(email: OutboundEmail, secret_context: dict | None = None) -> tuple[str, str]:
+def render(email: OutboundEmail, secret_context: dict | None = None, brand_override: dict | None = None) -> tuple[str, str]:
+    from . import brand
+
     ctx = {
         **email.context,
         **(secret_context or {}),
@@ -221,6 +224,7 @@ def render(email: OutboundEmail, secret_context: dict | None = None) -> tuple[st
         "site_url": site_url(),
         "help_url": site_url("/ajuda"),
         "support_email": settings.EMAIL_REPLY_TO,
+        "brand": brand.resolve(brand_override),
     }
     if not ctx.get("intro"):  # avisos gravados antes dos modelos editáveis
         ctx["intro"] = fill(CATALOG[email.kind]["intro"], ctx)
@@ -229,14 +233,16 @@ def render(email: OutboundEmail, secret_context: dict | None = None) -> tuple[st
     return html, text
 
 
-def preview(kind: str, *, subject: str | None = None, intro: str | None = None, context: dict | None = None) -> dict:
+def preview(kind: str, *, subject: str | None = None, intro: str | None = None, context: dict | None = None,
+            brand_override: dict | None = None) -> dict:
     """Assunto e HTML do aviso com dados de exemplo (ou do `context` dado), usando o texto informado ou o vigente."""
     _, cur_subject, cur_intro = effective_texts(kind)
-    ctx = {**SAMPLE_CONTEXT, **(context or {})}
+    ctx = {**SAMPLE_CONTEXT, "url": site_url("/minha-vila"), "plans_url": site_url("/planos"), **(context or {})}
     subject = fill((subject if subject is not None and subject.strip() else cur_subject), ctx)
     ctx["intro"] = fill((intro if intro is not None and intro.strip() else cur_intro), ctx)
     email = OutboundEmail(kind=kind, to_email="exemplo@petvilaclub.com.br", subject=subject, context=ctx)
-    html, text = render(email, {"reset_url": site_url("/redefinir-senha?exemplo")})
+    html, text = render(email, {"reset_url": site_url("/redefinir-senha?exemplo"),
+                                "confirm_url": site_url("/confirmar-email?exemplo")}, brand_override)
     return {"subject": subject, "html": html, "text": text}
 
 

@@ -1,17 +1,28 @@
 {% extends "emails/base.html" %}
 {% block preheader %}Pagamento confirmado. Já estamos separando seu pedido.{% endblock %}
+{% block title %}Oba! Pedido {{ order_number }} confirmado{% endblock %}
 {% block content %}
-<h1 style="margin:0 0 12px;font-size:24px;color:#562a22;">Pedido {{ order_number }} confirmado</h1>
-<p style="margin:0 0 12px;">{{ intro|linebreaksbr }}</p>
-{% if eta_days %}<p style="margin:0 0 18px;font-size:14px;color:#562a22;">Prazo de entrega: até {{ eta_days }} dias úteis depois do envio.</p>{% endif %}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;border-top:1px solid #f1dcc4;">
-{% for line in lines %}<tr><td style="padding:9px 0;border-bottom:1px solid #f1dcc4;">{{ line.quantity }} × {{ line.name }}</td><td align="right" style="padding:9px 0;border-bottom:1px solid #f1dcc4;white-space:nowrap;">{{ line.total }}</td></tr>{% endfor %}
-<tr><td style="padding:9px 0 3px;color:#562a22;">Subtotal</td><td align="right" style="padding:9px 0 3px;">{{ subtotal }}</td></tr>
-{% if discount %}<tr><td style="padding:3px 0;color:#562a22;">Descontos</td><td align="right" style="padding:3px 0;">− {{ discount }}</td></tr>{% endif %}
-<tr><td style="padding:3px 0;color:#562a22;">Frete</td><td align="right" style="padding:3px 0;">{{ shipping }}</td></tr>
-{% if credit %}<tr><td style="padding:3px 0;color:#562a22;">Crédito PetVila</td><td align="right" style="padding:3px 0;">− {{ credit }}</td></tr>{% endif %}
-<tr><td style="padding:9px 0;font-weight:700;">Total pago</td><td align="right" style="padding:9px 0;font-weight:700;">{{ total }}</td></tr>
+<p style="margin:0 0 20px;">{{ intro|linebreaksbr }}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ brand.box_bg }};border-radius:18px;">
+  <tr><td style="padding:20px 22px 6px;font-weight:800;font-size:17px;color:{{ brand.title_color }};">Resumo do pedido</td></tr>
+  <tr><td style="padding:0 22px 16px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size:15px;line-height:1.45;">
+      {% for line in lines %}<tr><td style="padding:9px 0;border-bottom:1px dashed {{ brand.title_color }}33;"><strong>{{ line.quantity }}×</strong> {{ line.name }}</td><td align="right" style="padding:9px 0;border-bottom:1px dashed {{ brand.title_color }}33;white-space:nowrap;">{{ line.total }}</td></tr>{% endfor %}
+      <tr><td style="padding:12px 0 3px;opacity:0.8;">Subtotal</td><td align="right" style="padding:12px 0 3px;">{{ subtotal }}</td></tr>
+      {% if discount %}<tr><td style="padding:3px 0;opacity:0.8;">Descontos</td><td align="right" style="padding:3px 0;">− {{ discount }}</td></tr>{% endif %}
+      <tr><td style="padding:3px 0;opacity:0.8;">Frete</td><td align="right" style="padding:3px 0;">{{ shipping }}</td></tr>
+      {% if credit %}<tr><td style="padding:3px 0;opacity:0.8;">Crédito PetVila</td><td align="right" style="padding:3px 0;">− {{ credit }}</td></tr>{% endif %}
+      <tr><td style="padding:12px 0 0;font-weight:800;font-size:17px;color:{{ brand.title_color }};">Total pago</td><td align="right" style="padding:12px 0 0;font-weight:800;font-size:17px;color:{{ brand.title_color }};white-space:nowrap;">{{ total }}</td></tr>
+    </table>
+  </td></tr>
 </table>
-{% if address %}<p style="margin:14px 0 0;font-size:14px;color:#562a22;"><strong>Entrega:</strong> {{ address }}</p>{% endif %}
+{% if address or eta_days %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">
+  <tr>
+    {% if address %}<td class="pv-col" valign="top" style="padding-right:12px;font-size:14px;line-height:1.5;"><strong style="color:{{ brand.title_color }};">Entrega em</strong><br>{{ address }}</td>{% endif %}
+    {% if eta_days %}<td class="pv-col" valign="top" style="font-size:14px;line-height:1.5;{% if address %}width:38%;{% endif %}"><strong style="color:{{ brand.title_color }};">Prazo</strong><br>até {{ eta_days }} dias úteis depois do envio</td>{% endif %}
+  </tr>
+</table>
+{% endif %}
 {% include "emails/_button.html" with href=url label="Acompanhar pedido" %}
 {% endblock %}

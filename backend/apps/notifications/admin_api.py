@@ -4,17 +4,20 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, parser_classes
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, has_role, require_role
 
+from . import brand as brand_mod
 from . import services
-from .models import EmailTemplate, OutboundEmail
+from .models import EmailBrand, EmailTemplate, OutboundEmail
 
 VIEW = (Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO, Roles.OPERACAO)
 EDIT = (Roles.GESTOR,)
@@ -182,3 +185,112 @@ def email_resend(request, pk: int):
     if not ok:
         raise DomainError(f"Não foi possível enviar: {email.error}", status_code=502)
     return Response(_row(email))
+
+
+# ---------------- visual (logo, cores, rodapé) ----------------
+
+
+
+def _brand_response(request) -> Response:
+    row = EmailBrand.current()
+    return Response({
+        **brand_mod.payload(),
+        "can_edit": has_role(request.user, *EDIT),
+        "kinds": [{"value": k, "label": OutboundEmail.Kind(k).label} for k in services.CATALOG],
+        "updated_at": row.updated_at if row.pk else None,
+        "updated_by": (row.updated_by.full_name or row.updated_by.email) if row.pk and row.updated_by else None,
+    })
+
+
+@api_view(["GET", "PATCH"])
+def brand(request):
+    """GET: visual atual e opções. PATCH {options: {...}}: salva (só o que difere do padrão fica gravado)."""
+    if request.method == "GET":
+        require_role(request.user, *VIEW)
+        return _brand_response(request)
+    require_role(request.user, *EDIT)
+    clean = brand_mod.validate(request.data.get("options") or {})
+    row = EmailBrand.current()
+    before = dict(row.options or {})
+    merged = {**brand_mod.DEFAULTS, **before, **clean}
+    if merged.get("logo") == "custom" and not row.logo_image:
+        raise DomainError("Envie o arquivo do logo próprio antes de escolher essa opção.")
+    row.options = {k: v for k, v in merged.items() if v != brand_mod.DEFAULTS[k]}
+    row.updated_by = request.user
+    row.save()
+    audit(request.user, "email_brand_changed", row, changes={"before": before, "after": row.options})
+    return _brand_response(request)
+
+
+@api_view(["POST"])
+def brand_reset(request):
+    """Volta tudo ao visual padrão da PetVila (o logo próprio enviado continua guardado)."""
+    require_role(request.user, *EDIT)
+    row = EmailBrand.current()
+    before = dict(row.options or {})
+    row.options = {}
+    row.updated_by = request.user
+    row.save()
+    audit(request.user, "email_brand_changed", row, changes={"before": before, "after": {}, "reset": True})
+    return _brand_response(request)
+
+
+@api_view(["POST", "DELETE"])
+@parser_classes([MultiPartParser, FormParser, JSONParser])
+def brand_logo(request):
+    """POST com o arquivo em `image` guarda o logo próprio e passa a usá-lo; DELETE remove e volta ao logo da marca."""
+    from apps.backoffice.banners import _check_image
+
+    require_role(request.user, *EDIT)
+    row = EmailBrand.current()
+    old = row.logo_image.name if row.logo_image else ""
+    opts = dict(row.options or {})
+    if request.method == "POST":
+        f = request.FILES.get("image")
+        if not f:
+            raise DomainError("Escolha uma imagem.")
+        _check_image(f)
+        if (getattr(f, "content_type", "") or "").lower() not in ("image/png", "image/jpeg", "image/jpg", "image/gif"):
+            raise DomainError("Use PNG ou JPG: muitos programas de e-mail não mostram WebP nem SVG.")
+        row.logo_image = f
+        opts["logo"] = "custom"
+    else:
+        row.logo_image = None
+        if opts.get("logo") == "custom":
+            opts.pop("logo")
+    row.options = opts
+    row.updated_by = request.user
+    row.save()
+    new = row.logo_image.name if row.logo_image else ""
+    if old and old != new:
+        storage = EmailBrand._meta.get_field("logo_image").storage
+        transaction.on_commit(lambda: storage.delete(old))
+    audit(request.user, "email_brand_logo_changed", row, changes={"removed": request.method == "DELETE"})
+    return _brand_response(request)
+
+
+def _kind_or_default(data) -> str:
+    kind = data.get("kind") or OutboundEmail.Kind.ORDER_PAID
+    return _kind(kind)
+
+
+@api_view(["POST"])
+def brand_preview(request):
+    """Prévia de um aviso com o visual que está sendo editado (ainda sem salvar)."""
+    require_role(request.user, *VIEW)
+    kind = _kind_or_default(request.data)
+    return Response(services.preview(kind, brand_override=request.data.get("options") or {}))
+
+
+@api_view(["POST"])
+def brand_test(request):
+    """Manda para o próprio gestor o aviso escolhido com o visual que está na tela."""
+    require_role(request.user, *EDIT)
+    kind = _kind_or_default(request.data)
+    data = services.preview(kind, context={"first_name": services.first_name(request.user)},
+                            brand_override=request.data.get("options") or {})
+    try:
+        services.send_raw(request.user.email, "[Teste] " + data["subject"], data["text"], data["html"])
+    except Exception as exc:  # noqa: BLE001
+        raise DomainError(f"O provedor recusou o envio: {exc}", status_code=502) from exc
+    return Response({"detail": f"Teste enviado para {request.user.email}."})

@@ -1,4 +1,8 @@
-
+{% if brand.signature %}
+{{ brand.signature }}
+{% endif %}
 --
 PetVila Club · {{ site_url }}
-Dúvidas: {{ help_url }}{% if support_email %} ou {{ support_email }}{% endif %}
+Dúvidas: {{ help_url }}{% if support_email %} ou {{ support_email }}{% endif %}{% for s in brand.social %}
+{{ s.label }}: {{ s.url }}{% endfor %}{% if brand.company %}
+{{ brand.company }}{% endif %}

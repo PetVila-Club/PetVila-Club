@@ -211,3 +211,77 @@ def test_admin_history_detail_and_resend(auth, tutor, staff, monkeypatch, django
     atendimento.post(f"/api/v1/admin/emails/{row['id']}/resend/")
     assert OutboundEmail.objects.count() == 2 and len(mail.outbox) == 2
     assert auth(staff["financeiro"]).post(f"/api/v1/admin/emails/{row['id']}/resend/").status_code == 403
+
+
+# ---------------- /admin: visual dos e-mails ----------------
+
+
+def test_brand_defaults_appear_in_every_email(db):
+    html, text = emails.render(OutboundEmail(kind="welcome", to_email="a@b.com", subject="x",
+                                             context={"first_name": "Ana", "url": "https://x"}))
+    assert "/img/email/logo-club-chamego.png" in html and "/img/email/cao-chamego.png" in html
+    assert "#e25d28" in html and "instagram.com/petvilaclub" in html
+    assert "Equipe PetVila" in html and "Equipe PetVila" in text
+
+
+def test_admin_brand_edit_preview_and_reset(auth, staff, tutor, django_capture_on_commit_callbacks):
+    gestor = auth(staff["gestor"])
+    data = gestor.get("/api/v1/admin/emails/brand/").json()
+    assert data["can_edit"] and data["options"]["logo"] == "club-chamego" and len(data["logos"]) >= 4
+
+    bad = gestor.patch("/api/v1/admin/emails/brand/", {"options": {"header_bg": "laranja"}}, format="json")
+    assert bad.status_code == 400
+    assert gestor.patch("/api/v1/admin/emails/brand/", {"options": {"logo": "custom"}}, format="json").status_code == 400
+
+    prev = gestor.post("/api/v1/admin/emails/brand/preview/",
+                       {"kind": "shipped", "options": {"header_bg": "#301f03", "illustration": "none"}}, format="json").json()
+    assert "background:#301f03" in prev["html"] and "cao-chamego.png" not in prev["html"]
+    # prévia não grava nada
+    assert gestor.get("/api/v1/admin/emails/brand/").json()["options"]["header_bg"] == "#e25d28"
+
+    saved = gestor.patch("/api/v1/admin/emails/brand/", {"options": {
+        "header_bg": "#562A22", "signature": "Beijos,\nTime Vila", "whatsapp": "(11) 91234-5678",
+        "instagram": "https://instagram.com/petvila.teste/", "logo_width": 999}}, format="json").json()
+    opts = saved["options"]
+    assert opts["header_bg"] == "#562a22" and opts["whatsapp"] == "11912345678"
+    assert opts["instagram"] == "petvila.teste" and opts["logo_width"] == 280
+    from apps.notifications.models import EmailBrand
+    assert set(EmailBrand.current().options) == {"header_bg", "signature", "whatsapp", "instagram", "logo_width"}
+
+    with django_capture_on_commit_callbacks(execute=True):
+        emails.notify(OutboundEmail.Kind.WELCOME, tutor, dedupe_key="brand1", url="https://x")
+    msg = mail.outbox[-1]
+    html = msg.alternatives[0][0]
+    assert "background:#562a22" in html and "Time Vila" in html and "wa.me/5511912345678" in html
+    assert "Time Vila" in msg.body
+
+    gestor.post("/api/v1/admin/emails/brand/reset/", {}, format="json")
+    assert EmailBrand.current().options == {}
+
+
+def test_admin_brand_permissions_logo_and_test(auth, staff, settings, tmp_path):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from PIL import Image
+    import io
+
+    settings.MEDIA_ROOT = tmp_path
+    atendimento = auth(staff["atendimento"])
+    assert atendimento.get("/api/v1/admin/emails/brand/").json()["can_edit"] is False
+    assert atendimento.patch("/api/v1/admin/emails/brand/", {"options": {}}, format="json").status_code == 403
+    assert auth(staff["curador"]).get("/api/v1/admin/emails/brand/").status_code == 403
+
+    gestor = auth(staff["gestor"])
+    buf = io.BytesIO()
+    Image.new("RGBA", (300, 80), (255, 0, 0, 0)).save(buf, "PNG")
+    up = gestor.post("/api/v1/admin/emails/brand/logo/",
+                     {"image": SimpleUploadedFile("logo.png", buf.getvalue(), "image/png")}, format="multipart")
+    assert up.status_code == 200, up.json()
+    assert up.json()["options"]["logo"] == "custom" and "/media/emails/" in up.json()["custom_logo_url"]
+    html = emails.preview("welcome")["html"]
+    assert "/media/emails/" in html
+
+    sent = gestor.post("/api/v1/admin/emails/brand/test/", {"kind": "shipped"}, format="json")
+    assert sent.status_code == 200 and mail.outbox[-1].subject.startswith("[Teste]")
+
+    gone = gestor.delete("/api/v1/admin/emails/brand/logo/").json()
+    assert gone["options"]["logo"] == "club-chamego" and not gone["custom_logo_url"]

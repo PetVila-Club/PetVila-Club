@@ -66,3 +66,25 @@ class EmailTemplate(models.Model):
 
     def __str__(self):
         return self.get_kind_display()
+
+
+class EmailBrand(models.Model):
+    """Visual de todos os e-mails (logo, cores, assinatura, rodapé e redes). Linha única, editada em /admin/emails."""
+
+    options = models.JSONField("ajustes", default=dict, blank=True,
+                                help_text="Só o que difere do padrão da marca; o resto vem de brand.DEFAULTS.")
+    logo_image = models.ImageField("logo próprio", upload_to="emails/", blank=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+", verbose_name="alterado por")
+    updated_at = models.DateTimeField("alterado em", auto_now=True)
+
+    class Meta:
+        verbose_name = "visual dos e-mails"
+        verbose_name_plural = "visual dos e-mails"
+
+    def __str__(self):
+        return "Visual dos e-mails"
+
+    @classmethod
+    def current(cls) -> "EmailBrand":
+        return cls.objects.filter(pk=1).first() or cls(pk=1)

@@ -54,3 +54,13 @@ Sem chave nenhuma, os e-mails só aparecem no log do backend (desenvolvimento).
 
 6. Confira: `curl -s https://store.petvilaclub.com.br/api/health/` deve mostrar `"email_provider": "resend"`.
    Depois use **Esqueci minha senha** na loja com o seu e-mail.
+
+## Visual dos e-mails (/admin → Marketing → E-mails → aba Visual)
+
+Todos os avisos usam o mesmo layout (`backend/templates/emails/base.html`): faixa do topo com logo e ilustração,
+título, texto, quadros de resumo, botão, assinatura e rodapé com frase, redes e linha da empresa.
+O gestor escolhe logo (versões da marca ou um PNG próprio), tamanho do logo, ilustração, 10 cores, assinatura,
+frase do rodapé, Instagram/TikTok/WhatsApp e a linha da empresa, com prévia de qualquer aviso no computador e no celular
+e teste para o próprio e-mail. No banco (`EmailBrand.options`) fica só o que difere do padrão (`apps/notifications/brand.py`).
+As imagens da marca ficam em `frontend/public/img/email/` e são carregadas pelo endereço da loja (`FRONTEND_URL`),
+então precisam estar publicadas antes de aparecerem nos e-mails.

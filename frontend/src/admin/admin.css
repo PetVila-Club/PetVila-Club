@@ -408,3 +408,27 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-section-tabs a { padding: 0.55rem 0.9rem; font-size: 0.9rem; font-weight: 600; color: var(--a-ink-2); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .adm-section-tabs a:hover { color: var(--a-ink); }
 .adm-section-tabs a.is-active { color: var(--a-ink); border-bottom-color: var(--a-accent); }
+
+/* E-mails > Visual: logo, cores e rodapé de todos os avisos */
+.adm-mailbrand { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 1.2rem; align-items: start; }
+.adm-mailbrand__form { display: grid; gap: 1rem; min-width: 0; }
+.adm-mailbrand__choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 0.5rem; margin: 0.35rem 0 0.9rem; }
+.adm-mailbrand__choice { font: inherit; color: inherit; display: grid; gap: 0.3rem; padding: 0.35rem; border: 1.5px solid var(--a-line); border-radius: 10px;
+  background: var(--a-surface); cursor: pointer; text-align: left; }
+.adm-mailbrand__choice small { font-size: 0.74rem; line-height: 1.25; color: var(--a-ink-2); }
+.adm-mailbrand__choice.is-active { border-color: var(--a-accent, #e25d28); box-shadow: 0 0 0 2px color-mix(in srgb, var(--a-accent, #e25d28) 25%, transparent); }
+.adm-mailbrand__choice:disabled { cursor: default; }
+.adm-mailbrand__thumb { display: flex; align-items: center; justify-content: center; height: 46px; border-radius: 7px; padding: 0.35rem 0.5rem; overflow: hidden; }
+.adm-mailbrand__thumb img { height: 100%; width: 100%; object-fit: contain; display: block; min-height: 0; }
+.adm-mailbrand__thumb--tall { height: 64px; }
+.adm-mailbrand__upload { gap: 0.5rem; flex-wrap: wrap; margin: -0.2rem 0 0.9rem; }
+.adm-mailbrand__upload label { cursor: pointer; }
+.adm-mailbrand__actions { gap: 0.5rem; flex-wrap: wrap; position: sticky; bottom: 0; padding: 0.75rem; background: var(--a-surface);
+  border: 1px solid var(--a-line); border-radius: 12px; box-shadow: 0 -4px 16px rgb(42 29 7 / 0.06); }
+.adm-mailbrand__preview { display: grid; gap: 0.5rem; position: sticky; top: 0.5rem; min-width: 0; }
+.adm-mailbrand__preview-bar { gap: 0.6rem; flex-wrap: wrap; justify-content: space-between; }
+.adm-mailbrand__preview-bar .adm-tabs { margin: 0; }
+.adm-mailbrand__device { display: flex; justify-content: center; }
+.adm-mailbrand__frame { height: calc(100vh - 11rem); min-height: 560px; transition: width .2s; }
+.adm-mailbrand__device--cel .adm-mailbrand__frame { width: 390px; max-width: 100%; }
+@media (max-width: 1100px) { .adm-mailbrand { grid-template-columns: 1fr; } .adm-mailbrand__preview { position: static; } }

@@ -1,27 +1,83 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" xmlns="http://www.w3.org/1999/xhtml">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light only">
+<meta name="x-apple-disable-message-reformatting">
 <title>{{ subject }}</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+  body { margin:0; padding:0; -webkit-text-size-adjust:100%; }
+  a { color: {{ brand.accent_color }}; }
+  .pv-font { font-family: 'Bricolage Grotesque', Helvetica, Arial, sans-serif; }
+  @media (max-width: 520px) {
+    .pv-pad { padding-left: 20px !important; padding-right: 20px !important; }
+    .pv-head { padding: 22px 20px 0 !important; }
+    .pv-h1 { font-size: 25px !important; line-height: 1.2 !important; }
+    .pv-ill { height: 92px !important; width: auto !important; }
+    .pv-col { display: block !important; width: 100% !important; padding: 0 0 10px !important; }
+  }
+</style>
 </head>
-<body style="margin:0;padding:0;background:#ffe1bc;font-family:Helvetica,Arial,sans-serif;color:#301f03;">
-<span style="display:none;max-height:0;overflow:hidden;opacity:0;">{% block preheader %}{% endblock %}</span>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffe1bc;">
-  <tr><td align="center" style="padding:28px 16px;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">
-      <tr><td style="padding:0 4px 18px;">
-        <a href="{{ site_url }}" style="text-decoration:none;color:#562a22;font-size:22px;font-weight:800;letter-spacing:-0.5px;">PetVila <span style="color:#e25d28;">Club</span></a>
+<body style="margin:0;padding:0;background:{{ brand.page_bg }};">
+<span style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all;">{% block preheader %}{% endblock %}&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;&#8203;&nbsp;</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ brand.page_bg }};">
+  <tr><td align="center" style="padding:28px 12px 36px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="pv-font" style="max-width:600px;font-family:'Bricolage Grotesque',Helvetica,Arial,sans-serif;">
+
+      <!-- topo: logo e ilustração -->
+      <tr><td style="background:{{ brand.header_bg }};border-radius:24px 24px 0 0;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+          <tr>
+            <td class="pv-head" valign="middle" style="padding:30px 32px {% if brand.illustration_url %}0{% else %}28px{% endif %};">
+              <a href="{{ site_url }}" style="text-decoration:none;">
+                {% if brand.logo_url %}<img src="{{ brand.logo_url }}" width="{{ brand.logo_width }}"{% if brand.logo_height %} height="{{ brand.logo_height }}"{% endif %} alt="PetVila Club" style="display:block;border:0;outline:none;width:{{ brand.logo_width }}px;max-width:100%;height:auto;">{% else %}<span style="font-size:28px;font-weight:800;color:{{ brand.page_bg }};">petvila club.</span>{% endif %}
+              </a>
+            </td>
+            {% if brand.illustration_url %}
+            <td valign="bottom" align="right" style="padding:14px 28px 0 0;width:120px;">
+              <img class="pv-ill" src="{{ brand.illustration_url }}" height="124" alt="" style="display:block;border:0;height:124px;width:auto;">
+            </td>
+            {% endif %}
+          </tr>
+        </table>
       </td></tr>
-      <tr><td style="background:#ffffff;border-radius:18px;padding:30px 28px;font-size:16px;line-height:1.55;">
+
+      <!-- conteúdo -->
+      <tr><td class="pv-pad" style="background:{{ brand.card_bg }};padding:34px 36px 30px;font-size:16px;line-height:1.6;color:{{ brand.text_color }};">
+        <h1 class="pv-h1" style="margin:0 0 16px;font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-0.5px;color:{{ brand.title_color }};">{% block title %}{% endblock %}</h1>
         {% block content %}{% endblock %}
+        {% if brand.signature %}
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:28px;">
+          <tr><td style="border-top:1px solid {{ brand.box_bg }};padding-top:20px;font-size:16px;line-height:1.45;color:{{ brand.title_color }};font-weight:600;">{{ brand.signature|linebreaksbr }}</td></tr>
+        </table>
+        {% endif %}
       </td></tr>
-      <tr><td style="padding:18px 6px 0;font-size:12px;line-height:1.5;color:#562a22;">
-        Você recebeu este e-mail porque tem uma conta na PetVila Club e ele trata de um pedido, assinatura ou acesso seu.
-        Dúvidas? <a href="{{ help_url }}" style="color:#562a22;">Fale com a gente</a>{% if support_email %} ou responda para {{ support_email }}{% endif %}.
-        <br>PetVila Club · <a href="{{ site_url }}" style="color:#562a22;">store.petvilaclub.com.br</a>
+
+      <!-- rodapé -->
+      <tr><td class="pv-pad" style="background:{{ brand.footer_bg }};border-radius:0 0 24px 24px;padding:28px 36px 30px;color:{{ brand.footer_text }};font-size:13px;line-height:1.55;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+          <tr>
+            {% if brand.footer_p_url %}<td valign="top" style="width:44px;padding-right:14px;"><img src="{{ brand.footer_p_url }}" width="31" height="40" alt="" style="display:block;border:0;width:31px;height:40px;"></td>{% endif %}
+            <td valign="top" style="color:{{ brand.footer_text }};">
+              {% if brand.tagline %}<div style="font-size:17px;font-weight:800;line-height:1.3;margin:0 0 8px;">{{ brand.tagline }}</div>{% endif %}
+              {% if brand.social %}<div style="margin:0 0 14px;">{% for s in brand.social %}<a href="{{ s.url }}" style="display:inline-block;margin:4px 6px 0 0;padding:6px 12px;border:1px solid {{ brand.footer_text }};border-radius:999px;color:{{ brand.footer_text }};text-decoration:none;font-size:13px;font-weight:600;">{{ s.label }} {{ s.handle }}</a>{% endfor %}</div>{% endif %}
+              <div style="margin:0 0 10px;">
+                <a href="{{ site_url }}" style="color:{{ brand.footer_text }};font-weight:600;">{{ brand.site_label }}</a> &nbsp;·&nbsp;
+                <a href="{{ site_url }}/minha-vila" style="color:{{ brand.footer_text }};">Minha Vila</a> &nbsp;·&nbsp;
+                <a href="{{ help_url }}" style="color:{{ brand.footer_text }};">Ajuda</a>
+              </div>
+              <div style="opacity:0.85;font-size:12px;">
+                Você recebeu este e-mail porque tem uma conta na PetVila Club e ele trata de um pedido, assinatura ou acesso seu.{% if support_email %} Dúvidas? Responda este e-mail ou escreva para {{ support_email }}.{% endif %}
+                {% if brand.company %}<br>{{ brand.company }}{% endif %}
+              </div>
+            </td>
+          </tr>
+        </table>
       </td></tr>
+
     </table>
   </td></tr>
 </table>
