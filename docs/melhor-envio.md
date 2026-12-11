@@ -9,7 +9,7 @@ pelo webhook. Sandbox e produção são contas e aplicativos separados no Melhor
   cliente vê as transportadoras com preço e prazo (prazo da transportadora + dias de separação). A mais barata vem
   marcada. Frete grátis pelas regras de /admin › Configurações › Frete (ex.: frete cotado até R$ 15 sai grátis; também
   por valor do pedido, CEP, só membros e período; ver docs/frete-gratis.md). Se o Melhor Envio
-  não responder, o checkout usa a tabela de regiões por CEP e abre um alerta de integração.
+  não responder, vale o frete de reserva (valor e prazo únicos em Configurações › Frete) e abre um alerta.
 - **Expedição** (/admin › Expedição, depois da conferência): "Comprar etiqueta" com o serviço escolhido pelo cliente
   (dá para trocar), pago com o saldo da carteira do Melhor Envio. Se parar no meio (ex.: sem saldo), repetir continua
   de onde parou sem criar outra etiqueta. Depois: imprimir, atualizar rastreio ou cancelar (com motivo).
@@ -18,8 +18,8 @@ pelo webhook. Sandbox e produção são contas e aplicativos separados no Melhor
 - **Rastreio**: o webhook atualiza a expedição. Na postagem, o envio é confirmado sozinho (baixa de estoque e e-mail
   ao cliente); na entrega, marca como entregue. Problemas de entrega viram alerta. A rotina diária renova o token e
   consulta etiquetas em aberto caso algum aviso se perca.
-- Boxes do Club e ração todo mês continuam com o frete da tabela de regiões; as etiquetas deles também podem ser
-  compradas pelo Melhor Envio na expedição.
+- Ração todo mês também é cotada pelo Melhor Envio (menor preço final, valor fixado na contratação). Boxes do Club têm
+  frete grátis; as etiquetas deles também podem ser compradas pelo Melhor Envio na expedição.
 
 ## Configuração (uma vez por ambiente)
 

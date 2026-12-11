@@ -67,7 +67,6 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
                 coupon_code=quote.coupon.code if quote.coupon else "",
                 coupon_discount_cents=quote.coupon.total_discount_cents if quote.coupon else 0,
                 shipping_address=address.snapshot(),
-                shipping_zone=quote.zone.name if quote.zone else "",
                 eta_days=quote.eta_days,
                 shipping_provider=quote.shipping_provider,
                 shipping_service_id=quote.shipping_service_id,

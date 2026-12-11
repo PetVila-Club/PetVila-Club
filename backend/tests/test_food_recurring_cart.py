@@ -6,7 +6,6 @@ import pytest
 
 from apps.catalog.models import SKU
 from apps.core.models import OperationalSetting
-from apps.orders.models import ShippingZone
 from apps.subscriptions.models import Subscription
 
 
@@ -31,9 +30,8 @@ def test_quote_applies_recurring_discount_and_single_shipping(auth, tutor, foods
     first = data["lines"][0]
     assert first["unit_price_cents"] == a.price_cents - round(a.price_cents * 0.10)
     assert first["total_cents"] == 2 * first["unit_price_cents"]
-    zone = ShippingZone.for_cep(cep.replace("-", ""))
     merch = sum(line["total_cents"] for line in data["lines"])
-    expected_ship = 0 if zone.free_above_cents and merch >= zone.free_above_cents else zone.price_cents
+    expected_ship = 1490  # frete de reserva da demonstração (Melhor Envio desligado)
     assert data["shipping_cents"] == expected_ship
     assert data["total_per_delivery_cents"] == merch + expected_ship
     assert data["can_checkout"]

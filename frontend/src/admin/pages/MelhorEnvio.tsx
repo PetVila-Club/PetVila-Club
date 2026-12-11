@@ -125,7 +125,7 @@ export function MelhorEnvioCard() {
     {data.can_edit && <div className="adm-row">
       {data.app_configured ? <Btn variant={data.connected ? 'default' : 'primary'} busy={busy} onClick={connect}>{data.connection === 'oauth' ? 'Reconectar conta' : 'Conectar conta do Melhor Envio'}</Btn>
         : <span className="adm-muted">Para conectar, o aplicativo do Melhor Envio precisa estar no arquivo de configuração do servidor.</span>}
-      {data.connection === 'oauth' && <Btn variant="ghost" busy={busy} onClick={() => window.confirm('Desconectar a conta do Melhor Envio? O checkout volta para a tabela de regiões.') &&
+      {data.connection === 'oauth' && <Btn variant="ghost" busy={busy} onClick={() => window.confirm('Desconectar a conta do Melhor Envio? O checkout passa a usar o frete de reserva.') &&
         run(async () => { await adminApi.post('/integrations/melhorenvio/disconnect/', {}); await reload(); }, 'Conta desconectada')}>Desconectar</Btn>}
     </div>}
     <h4>Remetente das etiquetas</h4>

@@ -127,7 +127,7 @@ def test_checkout_quotes_melhorenvio_and_keeps_chosen_service(auth, api, tutor, 
     assert stale.status_code == 409
 
 
-def test_free_shipping_and_fallback_to_zones(auth, tutor, fake_me):
+def test_free_shipping_and_fallback_to_reserve(auth, tutor, fake_me):
     client = auth(tutor)
     product = sku("bolinha-vila")
     FreeShippingRule.objects.create(name="Pedido a partir de R$ 1,00", min_merchandise_cents=100, options="cheapest")
@@ -139,7 +139,7 @@ def test_free_shipping_and_fallback_to_zones(auth, tutor, fake_me):
 
     cache.clear()
     fallback = _quote(client, product)
-    assert fallback["shipping_provider"] == "zones" and fallback["can_checkout"]
+    assert fallback["shipping_provider"] == "reserve" and fallback["can_checkout"]
     assert OperationalAlert.objects.filter(kind="integration").exists()
 
 

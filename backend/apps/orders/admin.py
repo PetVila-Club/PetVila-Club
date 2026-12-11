@@ -3,7 +3,7 @@ from django.contrib import admin
 from apps.core.admin_utils import ReadOnlyAdminMixin, ReasonForm, form_action
 from apps.core.services import format_brl
 
-from .models import Order, OrderLine, ShippingZone, StoreCreditEntry
+from .models import Order, OrderLine, StoreCreditEntry
 from .services import cancel_unpaid_order
 
 
@@ -40,16 +40,6 @@ class OrderAdmin(admin.ModelAdmin):
 
         if not cancel_unpaid_order(obj.pk, reason=data["note"], actor=request.user):
             raise DomainError("Só pedidos aguardando pagamento podem ser cancelados aqui. Pagos exigem estorno.")
-
-
-@admin.register(ShippingZone)
-class ShippingZoneAdmin(admin.ModelAdmin):
-    list_display = ["name", "cep_start", "cep_end", "price", "eta_days", "free_above_cents", "is_active"]
-    list_editable = ["is_active"]
-
-    @admin.display(description="frete")
-    def price(self, obj):
-        return format_brl(obj.price_cents)
 
 
 @admin.register(StoreCreditEntry)

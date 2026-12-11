@@ -265,7 +265,7 @@ export default function SubscribePlan() {
             <div className="summary__row"><span>Cães selecionados</span><span>{selected.length}</span></div>
             {food && <div className="summary__row"><span>Ração: {foodQty} × {food.product.name} <span className="muted">(preço de assinante)</span></span><span>{money(foodTotal)}/mês</span></div>}
             <div className="summary__row summary__row--total"><span>Total mensal</span><span>{money(monthly)}</span></div>
-            {food && <p className="small muted">Frete da ração conforme a região do endereço.</p>}
+            {food && <p className="small muted">Frete da ração calculado para o seu CEP.</p>}
             {withCart && cartQuote && (
               <>
                 <div className="summary__row"><span>Itens do carrinho com preço de membro</span><span>{money(cartQuote.member_merchandise_cents)}</span></div>

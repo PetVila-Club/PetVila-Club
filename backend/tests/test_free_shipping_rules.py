@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from django.core.cache import cache
 from django.utils import timezone
 
-from apps.orders.models import FreeShippingRule, Order, ShippingZone
+from apps.orders.models import FreeShippingRule, Order
 
 from .conftest import webhook
 from .test_backoffice import checkout, sku
@@ -72,12 +72,12 @@ def test_order_records_quote_and_dre_counts_absorbed_freight(auth, api, tutor, s
     assert listed["rules"][0]["orders_30d"] == 1 and listed["rules"][0]["absorbed_30d_cents"] == 1990
 
 
-def test_zone_fallback_uses_rules(auth, tutor, fake_me):  # noqa: F811
+def test_reserve_fallback_uses_rules(auth, tutor, fake_me):  # noqa: F811
     fake_me.quote_error = "fora do ar"
     cache.clear()
     client = auth(tutor)
     zone_quote = _quote(client, sku("bolinha-vila"))
-    assert zone_quote["shipping_provider"] == "zones"
+    assert zone_quote["shipping_provider"] == "reserve"
     price = zone_quote["shipping_cents"]
     assert price > 0
     _rule(max_quote_cents=price)
@@ -111,4 +111,27 @@ def test_admin_crud_and_validation(auth, staff, seeded):
     assert not paused["in_effect"]
     assert auth(staff["atendimento"]).post(base, {"name": "x", "max_quote_cents": 1}, format="json").status_code == 403
     assert gestor.delete(f"{base}{rule['id']}/").json()["rules"] == []
-    assert ShippingZone.objects.exists()
+
+
+def test_no_carrier_means_cep_not_served(auth, tutor, fake_me):  # noqa: F811
+    fake_me.calculate = lambda body: []
+    cache.clear()
+    quote = _quote(auth(tutor), sku("bolinha-vila"))
+    assert not quote["can_checkout"] and "Ainda não entregamos" in quote["problems"][0]
+
+
+def test_food_recurring_uses_melhorenvio_and_rules(auth, tutor, fake_me):  # noqa: F811
+    from apps.catalog.models import SKU
+
+    food = SKU.objects.filter(product__is_recurring_food=True, is_active=True).order_by("pk").first()
+    assert food is not None
+    client = auth(tutor)
+    cep = tutor.addresses.first().cep
+    paid = client.post("/api/v1/checkout/food/quote/", {"items": [{"sku_id": food.pk, "quantity": 1}], "cep": cep},
+                       format="json").json()
+    assert paid["shipping_cents"] == 1990 and paid["zone"] == "Correios PAC"  # mais barata do Melhor Envio
+    _rule(max_quote_cents=2000)
+    cache.clear()
+    free = client.post("/api/v1/checkout/food/quote/", {"items": [{"sku_id": food.pk, "quantity": 1}], "cep": cep},
+                       format="json").json()
+    assert free["shipping_cents"] == 0 and free["free_shipping_rule"]
