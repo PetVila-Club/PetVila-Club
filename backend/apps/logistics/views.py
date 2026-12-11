@@ -93,7 +93,7 @@ def make_oauth_state(user) -> str:
 
 
 def _back_to_admin(**params) -> HttpResponseRedirect:
-    return HttpResponseRedirect(f"{settings.FRONTEND_URL.rstrip('/')}/admin/configuracoes?{urlencode({'aba': 'integracoes', **params})}")
+    return HttpResponseRedirect(f"{settings.ADMIN_URL.rstrip('/')}/admin/configuracoes?{urlencode({'aba': 'integracoes', **params})}")
 
 
 @require_GET

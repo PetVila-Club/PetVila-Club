@@ -1,5 +1,20 @@
+# Loja (DOMAIN) e painel de gestão em subdomínio próprio (ADMIN_DOMAIN), os dois servidos pelo mesmo frontend.
+# Separar os endereços isola a sessão do painel da loja no navegador.
+
 {$DOMAIN} {
 	encode zstd gzip
+	# O painel não abre mais no endereço da loja: leva para o subdomínio, mantendo caminho e parâmetros.
+	@admin path /admin /admin/*
+	redir @admin https://{$ADMIN_DOMAIN}{uri} 308
+	reverse_proxy frontend:80 {
+		header_up X-Forwarded-Proto https
+	}
+}
+
+{$ADMIN_DOMAIN} {
+	encode zstd gzip
+	header X-Robots-Tag "noindex, nofollow"
+	redir / /admin 302
 	reverse_proxy frontend:80 {
 		header_up X-Forwarded-Proto https
 	}

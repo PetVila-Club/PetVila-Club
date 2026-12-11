@@ -40,6 +40,14 @@ if not SECRET_KEY:
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,backend")
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", "http://localhost:8080,http://localhost:5173")
 
+# Painel de gestão num subdomínio próprio (ex.: gestao.petvilaclub.com.br), isolado da loja no navegador.
+ADMIN_DOMAIN = env("ADMIN_DOMAIN", "").strip()
+if ADMIN_DOMAIN:
+    if ADMIN_DOMAIN not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(ADMIN_DOMAIN)
+    if f"https://{ADMIN_DOMAIN}" not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(f"https://{ADMIN_DOMAIN}")
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -175,6 +183,8 @@ if PAYMENTS_FAKE_MODE and not DEBUG and not env_bool("ALLOW_FAKE_PAYMENTS", Fals
     raise RuntimeError("ASAAS_API_KEY é obrigatório fora do modo DEBUG.")
 
 FRONTEND_URL = env("FRONTEND_URL", "http://localhost:8080")
+# Endereço do painel /admin: o subdomínio, se houver; senão, o mesmo site da loja.
+ADMIN_URL = f"https://{ADMIN_DOMAIN}" if ADMIN_DOMAIN else FRONTEND_URL
 
 # ---------- Melhor Envio (frete, etiqueta e rastreio) ----------
 # Conexão por aplicativo OAuth (Integrações > Área Dev. no painel do Melhor Envio). O /admin guarda os tokens
