@@ -113,7 +113,8 @@ def test_month_result_counts_revenue_cost_and_registered_costs(auth, api, tutor,
     assert lines["cogs"] == -3000
     assert lines["taxes"] == -(gross * 600 // 10000)
     assert lines["fixed"] == -50000
-    assert lines["variable"] == -1800
+    assert lines["variable"] == -1800  # com "frete médio" cadastrado, o frete real da loja não é somado de novo
+    assert data["store_freight"]["manual_per_order"] is True
     assert lines["result"] == lines["contribution"] - 50000
 
 

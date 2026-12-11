@@ -151,6 +151,8 @@ class Quote:
     shipping_options: list = field(default_factory=list)
     shipping_service_id: int | None = None
     shipping_service: str = ""
+    shipping_quoted_cents: int = 0
+    free_shipping_rule: str = ""
 
     @property
     def subtotal_cents(self) -> int:
@@ -210,6 +212,8 @@ class Quote:
             "shipping_options": [o.as_dict() for o in self.shipping_options],
             "shipping_service_id": self.shipping_service_id,
             "shipping_service": self.shipping_service,
+            "shipping_quoted_cents": self.shipping_quoted_cents,
+            "free_shipping_rule": self.free_shipping_rule,
             "problems": self.problems,
             "can_checkout": not self.problems,
             "recurring_discount_rate": recurring_discount_rate(),
@@ -254,19 +258,29 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
     options: list = []
     chosen = None
     merchandise = sum(line.total_cents for line in lines)
+    quoted = 0
+    free_rule = ""
     if cep and lines:
-        options = _melhorenvio_options(cep, lines, merchandise)
+        options = _melhorenvio_options(cep, lines, merchandise, member)
         if options:
             provider = "melhorenvio"
             chosen = pick_option(options, shipping_service_id)
             shipping, eta = chosen.price_cents, chosen.eta_days
+            quoted, free_rule = chosen.full_price_cents, chosen.free_rule
     if cep and chosen is None:
         zone = ShippingZone.for_cep(cep)
         if zone is None:
             problems.append("Ainda não entregamos neste CEP. Estamos ampliando as regiões atendidas.")
         else:
-            shipping = 0 if (zone.free_above_cents and merchandise >= zone.free_above_cents) else zone.price_cents
-            eta = zone.eta_days
+            quoted, eta = zone.price_cents, zone.eta_days
+            if zone.free_above_cents and merchandise >= zone.free_above_cents:
+                shipping, free_rule = 0, f"Região {zone.name}"
+            else:
+                from .free_shipping import active_rules, matching_rule
+
+                rule = matching_rule(active_rules(), quote_cents=zone.price_cents, cheapest=True,
+                                     merchandise_cents=merchandise, cep=cep, member=member)
+                shipping, free_rule = (0, rule.name) if rule else (zone.price_cents, "")
     coupon = None
     if coupon_code:
         from apps.backoffice.coupons import evaluate
@@ -277,10 +291,11 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
     return Quote(lines=lines, member_pricing=member, shipping_cents=shipping, eta_days=eta, zone=zone, problems=problems,
                  coupon=coupon, subscriber=member or has_kit_subscription(user), shipping_provider=provider,
                  shipping_options=options, shipping_service_id=chosen.id if chosen else None,
-                 shipping_service=chosen.label if chosen else "")
+                 shipping_service=chosen.label if chosen else "", shipping_quoted_cents=quoted,
+                 free_shipping_rule=free_rule)
 
 
-def _melhorenvio_options(cep: str, lines: list[QuoteLine], merchandise_cents: int) -> list:
+def _melhorenvio_options(cep: str, lines: list[QuoteLine], merchandise_cents: int, member: bool = False) -> list:
     """Opções do Melhor Envio para o carrinho. Qualquer falha cai na tabela de regiões (e vira alerta)."""
     from apps.logistics import shipping as me_shipping
     from apps.logistics.melhorenvio import MelhorEnvioError
@@ -297,7 +312,9 @@ def _melhorenvio_options(cep: str, lines: list[QuoteLine], merchandise_cents: in
                     detail=f"{exc.message} O checkout usou a tabela de regiões por CEP.",
                     dedupe_key=f"me-quote-failed:{exc.status or 'x'}")
         return []
-    me_shipping.apply_free_shipping(options, merchandise_cents)
+    from .free_shipping import apply_to_options
+
+    apply_to_options(options, merchandise_cents=merchandise_cents, cep=cep, member=member)
     return options
 
 
