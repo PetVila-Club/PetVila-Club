@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { api } from '../api/client';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { api, ApiError } from '../api/client';
 import type { Address, ShippingOption } from '../api/types';
 import { useAuth } from '../lib/auth';
 import { BILLING_LABEL, cepMask, cpfMask, money } from '../lib/format';
@@ -46,6 +47,118 @@ export function AddressPicker({ value, onChange }: { value: number | null; onCha
   );
 }
 
+/**
+ * Compra sem cadastro (11/12/2026): quem não tem conta informa só nome, e-mail, CPF e celular e segue direto para
+ * entrega e pagamento. A conta nasce com esses dados e o link para criar a senha chega por e-mail.
+ * E-mail que já tem conta: entra ali mesmo com a senha, sem sair do checkout.
+ */
+export function GuestIdentity() {
+  const { login, adopt } = useAuth();
+  const [mode, setMode] = useState<'new' | 'login'>('new');
+  const [form, setForm] = useState({ full_name: '', email: '', cpf: '', phone: '', marketing_opt_in: false });
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (key: string, value: string | boolean) => setForm((f) => ({ ...f, [key]: value }));
+
+  const createAccount = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const session = await api<{ access: string; refresh: string }>('/auth/checkout-account/', {
+        body: { ...form, accept_terms: true }, auth: false,
+      });
+      await adopt(session);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'account_exists') {
+        setMode('login');
+        setNotice(err.data.password_pending
+          ? 'Você já comprou com este e-mail. Use a senha, se já criou, ou peça o link para criar a senha.'
+          : 'Este e-mail já tem conta na PetVila. Digite sua senha para continuar.');
+      } else {
+        setError(errorMessage(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const enter = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await login(form.email, password);
+    } catch (err) {
+      const msg = errorMessage(err);
+      setError(msg === 'No active account found with the given credentials' ? 'E-mail ou senha incorretos.' : msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendLink = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await api('/auth/password/forgot/', { body: { email: form.email }, auth: false });
+      setNotice(`Enviamos para ${form.email} um link para criar ou trocar a senha. Abra, crie a senha e volte aqui: seu carrinho continua salvo.`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (mode === 'login') {
+    return (
+      <fieldset className="stack guest-id">
+        <legend>Entrar para continuar</legend>
+        {notice && <Alert tone="info">{notice}</Alert>}
+        <form className="form" onSubmit={enter}>
+          <Field label="E-mail"><input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} required autoComplete="email" /></Field>
+          <Field label="Senha"><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" /></Field>
+          {error && <Alert tone="error">{error}</Alert>}
+          <button className="btn btn--brand" disabled={busy}>{busy ? 'Entrando…' : 'Entrar e continuar'}</button>
+        </form>
+        <p className="small">
+          <button type="button" className="btn--link" onClick={sendLink} disabled={busy || !form.email}>Não tenho senha ou esqueci</button>
+          {' · '}
+          <button type="button" className="btn--link" onClick={() => { setMode('new'); setError(''); setNotice(''); }}>Comprar com outro e-mail</button>
+        </p>
+      </fieldset>
+    );
+  }
+
+  return (
+    <fieldset className="stack guest-id">
+      <legend>Seus dados</legend>
+      <p className="field__hint">
+        Sem cadastro e sem senha agora: com estes dados já criamos sua conta, e o link para criar a senha da Minha Vila chega no seu e-mail.
+        {' '}Já tem conta? <button type="button" className="btn--link" onClick={() => setMode('login')}>Entrar</button>
+      </p>
+      <form className="form" onSubmit={createAccount}>
+        <Field label="Nome completo"><input value={form.full_name} onChange={(e) => set('full_name', e.target.value)} required autoComplete="name" /></Field>
+        <Field label="E-mail"><input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} required autoComplete="email" /></Field>
+        <div className="form form--2">
+          <Field label="CPF" hint="Exigido para emitir a cobrança."><input value={cpfMask(form.cpf)} onChange={(e) => set('cpf', e.target.value)} required inputMode="numeric" autoComplete="off" /></Field>
+          <Field label="Celular"><input value={form.phone} onChange={(e) => set('phone', e.target.value)} inputMode="tel" autoComplete="tel" placeholder="(11) 90000-0000" /></Field>
+        </div>
+        <label className="check small">
+          <input type="checkbox" checked={form.marketing_opt_in} onChange={(e) => set('marketing_opt_in', e.target.checked)} />
+          <span>Quero receber novidades e ofertas da PetVila por e-mail (opcional).</span>
+        </label>
+        {error && <Alert tone="error">{error}</Alert>}
+        <button className="btn btn--brand" disabled={busy}>{busy ? 'Salvando…' : 'Continuar para entrega'}</button>
+        <p className="small muted">Ao continuar, você aceita os <Link to="/termos" target="_blank">termos de uso</Link> e a <Link to="/privacidade" target="_blank">política de privacidade</Link>.</p>
+      </form>
+    </fieldset>
+  );
+}
+
 /** O Asaas exige CPF para emitir a cobrança. Pede só quando falta. */
 export function CpfGate() {
   const { user, refreshUser } = useAuth();
@@ -86,10 +199,10 @@ export const STORE_BILLING = ['CREDIT_CARD', 'PIX'];
 
 export function BillingPicker({ value, onChange, recurring = false }: { value: string; onChange: (v: string) => void; recurring?: boolean }) {
   const hints: Record<string, string> = {
-    PIX: 'Aprovação em instantes.',
+    PIX: 'QR Code na hora, aprovação em instantes. Dá para trocar para cartão depois, se preferir.',
     CREDIT_CARD: recurring
-      ? 'Cobrança automática todo mês no cartão. Você informa o cartão na página segura do Asaas; a PetVila não recebe nem guarda dados de cartão.'
-      : 'Você informa o cartão na página segura do Asaas. A PetVila não recebe nem guarda dados de cartão.',
+      ? 'Cobrança automática todo mês no cartão. Ao confirmar, você vai direto para a página segura do Asaas; a PetVila não recebe nem guarda dados de cartão.'
+      : 'Ao confirmar, você vai direto para a página segura do Asaas. A PetVila não recebe nem guarda dados de cartão.',
   };
   const keys = recurring ? RECURRING_BILLING : STORE_BILLING;
   return (

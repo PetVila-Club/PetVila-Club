@@ -9,6 +9,8 @@ interface AuthState {
   register: (data: Record<string, unknown>) => Promise<void>;
   logout: () => void;
   refreshUser: () => Promise<void>;
+  /** Entra com uma sessão já emitida pelo servidor (conta criada no checkout, senha criada pelo link). */
+  adopt: (session: { access: string; refresh: string }) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -44,12 +46,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await api('/auth/register/', { body: data, auth: false });
   }, []);
 
+  const adopt = useCallback(async (session: { access: string; refresh: string }) => {
+    tokens.set(session.access, session.refresh);
+    await refreshUser();
+  }, [refreshUser]);
+
   const logout = useCallback(() => {
     tokens.clear();
     setUser(null);
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, register, logout, refreshUser }), [user, loading, login, register, logout, refreshUser]);
+  const value = useMemo(() => ({ user, loading, login, register, logout, refreshUser, adopt }), [user, loading, login, register, logout, refreshUser, adopt]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

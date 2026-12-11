@@ -39,6 +39,8 @@ export interface Plan {
 export interface User {
   id: number; email: string; full_name: string; cpf: string; phone: string; marketing_opt_in: boolean;
   marketing_opt_in_updated_at: string | null; terms_version: string; is_member: boolean; is_staff_panel: boolean;
+  /** Conta criada no checkout que ainda não criou senha (o link chega por e-mail). */
+  password_pending?: boolean;
 }
 
 export interface Address {

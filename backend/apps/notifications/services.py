@@ -41,6 +41,7 @@ PLACEHOLDERS = {
     "rastreio": ("tracking_code", "Código de rastreio"),
     "data_efetiva": ("effective", "Data em que o cancelamento vale"),
     "validade_horas": ("valid_hours", "Horas de validade do link"),
+    "validade_dias": ("valid_days", "Dias de validade do link"),
 }
 
 CATALOG = {
@@ -57,6 +58,16 @@ CATALOG = {
         "intro": "Sua conta na PetVila Club está criada. Na Minha Vila você cadastra seus cães, acompanha pedidos, "
                  "entregas e pagamentos.",
         "vars": ["nome"],
+    },
+    K.ACCOUNT_CREATED: {
+        "trigger": "Quando alguém compra sem ter conta: a conta nasce com os dados do checkout e o cliente cria a "
+                   "senha pelo link. Não pode ser desligado.",
+        "subject": "Sua conta na PetVila está pronta, {nome}. Falta só a senha",
+        "intro": "Oi, {nome}. Criamos sua conta na PetVila Club com os dados do seu pedido, para você não perder "
+                 "tempo no checkout. Crie uma senha para entrar na Minha Vila e acompanhar pedidos, entregas e "
+                 "pagamentos.",
+        "vars": ["nome", "validade_dias"],
+        "required": True,
     },
     K.PASSWORD_RESET: {
         "trigger": "Quando o cliente clica em Esqueci minha senha. Não pode ser desligado.",
@@ -122,7 +133,7 @@ SAMPLE_CONTEXT = {
     "invoice_url": "https://www.asaas.com/i/exemplo", "what": "O box do Thor", "reference": "A000045-C01",
     "carrier": "Correios", "tracking_code": "BR123456789BR", "tracking_url": "", "is_resend": False,
     "message": "Assinatura cancelada. Nenhuma nova cobrança será feita. Ciclos já pagos serão entregues.",
-    "effective": "03/12/2026", "valid_hours": 2, "reason": "Pedido expirado sem pagamento",
+    "effective": "03/12/2026", "valid_hours": 2, "valid_days": 7, "reason": "Pedido expirado sem pagamento",
     "credit": "",
 }
 
@@ -242,7 +253,8 @@ def preview(kind: str, *, subject: str | None = None, intro: str | None = None, 
     ctx["intro"] = fill((intro if intro is not None and intro.strip() else cur_intro), ctx)
     email = OutboundEmail(kind=kind, to_email="exemplo@petvilaclub.com.br", subject=subject, context=ctx)
     html, text = render(email, {"reset_url": site_url("/redefinir-senha?exemplo"),
-                                "confirm_url": site_url("/confirmar-email?exemplo")}, brand_override)
+                                "confirm_url": site_url("/confirmar-email?exemplo"),
+                                "password_url": site_url("/criar-senha?exemplo")}, brand_override)
     return {"subject": subject, "html": html, "text": text}
 
 

@@ -10,6 +10,7 @@ class OutboundEmail(TimeStampedModel):
     class Kind(models.TextChoices):
         EMAIL_CONFIRMATION = "email_confirmation", "Confirmação de e-mail"
         WELCOME = "welcome", "Boas-vindas"
+        ACCOUNT_CREATED = "account_created", "Conta criada no checkout"
         PASSWORD_RESET = "password_reset", "Recuperação de senha"
         ORDER_PAID = "order_paid", "Pedido confirmado"
         ORDER_CANCELED = "order_canceled", "Pedido cancelado"

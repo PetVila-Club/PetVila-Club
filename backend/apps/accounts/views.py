@@ -19,7 +19,7 @@ from apps.notifications import services as emails
 from apps.notifications.models import OutboundEmail
 
 from .models import Address, User
-from .serializers import AddressSerializer, MeSerializer, RegisterSerializer
+from .serializers import AddressSerializer, CheckoutAccountSerializer, MeSerializer, RegisterSerializer
 
 
 class AuthThrottleMixin:
@@ -87,6 +87,100 @@ class ConfirmEmailView(AuthThrottleMixin, APIView):
         return Response({"detail": "E-mail confirmado. Você já pode entrar."})
 
 
+# ---------------- Conta criada no checkout ----------------
+
+SET_PASSWORD_SALT = "petvila.set-password"
+SET_PASSWORD_DAYS = 7
+
+
+def session_for(user) -> dict:
+    refresh = RefreshToken.for_user(user)
+    return {"access": str(refresh.access_token), "refresh": str(refresh)}
+
+
+def send_set_password(user) -> None:
+    """E-mail com o link para criar a senha da conta nascida no checkout (vale 7 dias, uso único)."""
+    token = signing.dumps({"id": user.pk, "email": user.email}, salt=SET_PASSWORD_SALT)
+    emails.notify(OutboundEmail.Kind.ACCOUNT_CREATED, user,
+                  secret_context={"password_url": emails.site_url(f"/criar-senha?token={token}")},
+                  valid_days=SET_PASSWORD_DAYS)
+
+
+class CheckoutAccountView(AuthThrottleMixin, APIView):
+    """Compra sem cadastro: cria a conta com os dados do checkout e já devolve a sessão.
+
+    Sem senha e sem confirmar e-mail antes de pagar. A senha é criada depois, pelo link do e-mail.
+    E-mail que já tem conta ativa nunca ganha sessão aqui: o cliente entra com a senha (ou pede o link).
+    """
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    @transaction.atomic
+    def post(self, request):
+        data = CheckoutAccountSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        values = data.validated_data
+        email = values["email"]
+        user = User.objects.select_for_update().filter(email__iexact=email).first()
+        if user is not None and not self._reusable(user):
+            return Response({"detail": "Este e-mail já tem conta na PetVila. Entre com a sua senha para continuar.",
+                             "code": "account_exists", "password_pending": user.password_pending}, status=409)
+        if user is None:
+            user = User(email=email)
+        user.full_name = values["full_name"]
+        user.cpf = values["cpf"]
+        user.phone = values.get("phone", "")
+        user.is_active = True
+        user.email_confirmation_pending = False
+        user.password_pending = True
+        user.set_unusable_password()
+        user.terms_version = values["terms_version"]
+        user.terms_accepted_at = values["terms_accepted_at"]
+        user.set_marketing(values.get("marketing_opt_in", False))
+        user.asaas_customer_id = ""
+        user.save()
+        audit(user, "account_created_at_checkout", user)
+        send_set_password(user)
+        return Response({**session_for(user), "created": True}, status=201)
+
+    @staticmethod
+    def _reusable(user) -> bool:
+        """Cadastro que nunca foi confirmado (não tem login nem dados): os dados novos substituem os antigos."""
+        if user.is_staff or user.is_active or not user.email_confirmation_pending:
+            return False
+        return not (user.addresses.exists() or user.orders.exists() or user.subscriptions.exists())
+
+
+class SetPasswordView(AuthThrottleMixin, APIView):
+    """Cria a senha da conta nascida no checkout e já entra na Minha Vila."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    @transaction.atomic
+    def post(self, request):
+        token = serializers.CharField(max_length=2048).run_validation(request.data.get("token"))
+        password = serializers.CharField(min_length=8, max_length=1024, trim_whitespace=False).run_validation(
+            request.data.get("password"))
+        try:
+            info = signing.loads(token, salt=SET_PASSWORD_SALT, max_age=SET_PASSWORD_DAYS * 24 * 3600)
+            user = User.objects.select_for_update().get(pk=info["id"], email=info["email"], is_active=True,
+                                                       password_pending=True)
+        except (signing.BadSignature, User.DoesNotExist):
+            return Response({"detail": "Este link expirou ou já foi usado. Use Esqueci minha senha para receber outro."},
+                            status=400)
+        try:
+            password_validation.validate_password(password, user)
+        except Exception as exc:  # ValidationError do Django
+            return Response({"password": list(getattr(exc, "messages", [str(exc)]))}, status=400)
+        user.set_password(password)
+        user.password_pending = False
+        user.save(update_fields=["password", "password_pending"])
+        audit(user, "password_created", user)
+        return Response({**session_for(user), "detail": "Senha criada. Bem-vindo à Minha Vila!"})
+
+
 class ForgotPasswordSerializer(serializers.Serializer):
     email = serializers.EmailField()
 
@@ -101,7 +195,10 @@ class ForgotPasswordView(AuthThrottleMixin, APIView):
         data = ForgotPasswordSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         user = User.objects.filter(email__iexact=data.validated_data["email"].strip(), is_active=True).first()
-        if user and user.has_usable_password():
+        if user and user.password_pending:
+            send_set_password(user)  # conta do checkout sem senha: manda de novo o link de criar senha
+            audit(user, "password_link_resent", user)
+        elif user and user.has_usable_password():
             uid = urlsafe_base64_encode(force_bytes(user.pk))
             token = default_token_generator.make_token(user)
             link = emails.site_url(f"/redefinir-senha?uid={uid}&token={token}")

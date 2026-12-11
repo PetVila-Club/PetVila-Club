@@ -46,6 +46,8 @@ class User(AbstractUser):
     terms_accepted_at = models.DateTimeField(null=True, blank=True)
 
     email_confirmation_pending = models.BooleanField(default=False)
+    # Conta criada direto no checkout (sem senha): o cliente cria a senha pelo link do e-mail.
+    password_pending = models.BooleanField("senha ainda não criada", default=False)
 
     asaas_customer_id = models.CharField("ID do cliente no Asaas", max_length=40, blank=True, db_index=True)
 

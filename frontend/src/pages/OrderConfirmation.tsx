@@ -1,5 +1,6 @@
 import { useLiveRefresh } from '../lib/useLiveRefresh';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { AutoCardRedirect, BillingSwitch } from '../components/PayFlow';
 import type { Order } from '../api/types';
 import { Alert, Spinner, StatusBadge } from '../components/common';
 import { PaymentBox } from '../components/PaymentBox';
@@ -9,6 +10,7 @@ import { useApi } from '../lib/useApi';
 
 export default function OrderConfirmation() {
   const { id } = useParams();
+  const [params] = useSearchParams();
   const { data: order, loading, error, reload } = useApi<Order>(`/me/orders/${id}/`);
 
   useLiveRefresh(reload);
@@ -25,6 +27,10 @@ export default function OrderConfirmation() {
       </p>
     </PageHero>
     <div className="wrap page">
+      <AutoCardRedirect payments={[order.payment]} enabled={params.get('pagar') === '1'} />
+      {params.get('voltou') === '1' && order.status === 'pending_payment' && order.payment?.billing_type === 'CREDIT_CARD' && (
+        <Alert tone="info">Voltamos do Asaas. Assim que o pagamento for aprovado, o pedido muda sozinho para “Pago”.</Alert>
+      )}
       <section className="card stack" style={{ marginBottom: '1.5rem' }}>
         <h2 style={{ fontSize: 'var(--step-1)' }}>Acompanhe seu pedido</h2>
         <p>Pagamento confirmado → Em separação → Enviado → Entregue</p>
@@ -36,7 +42,10 @@ export default function OrderConfirmation() {
         <button className="btn btn--sm btn--ghost" onClick={reload} disabled={loading}>Atualizar andamento</button>
       </section>
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
-        {order.payment && <PaymentBox payment={order.payment} onChange={() => reload()} />}
+        <div className="stack">
+          {order.payment && order.payment.status !== 'DELETED' && <PaymentBox payment={order.payment} onChange={() => reload()} />}
+          <BillingSwitch order={order} onChanged={() => reload()} />
+        </div>
         <section className="card stack">
           <h2 style={{ fontSize: 'var(--step-1)' }}>Itens</h2>
           <ul className="list">
