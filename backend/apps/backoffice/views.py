@@ -529,6 +529,20 @@ def order_cancel(request, pk: int):
     return Response({"ok": True})
 
 
+@api_view(["POST"])
+def order_cancel_paid(request, pk: int):
+    """Cancela pedido pago antes do envio. Pode devolver ao cliente o que ainda não foi estornado."""
+    from apps.orders.models import Order
+    from apps.orders.services import cancel_paid_order
+
+    require_role(request.user, Roles.GESTOR, Roles.FINANCEIRO)
+    get_object_or_404(Order, pk=pk)
+    cancel_paid_order(pk, actor=request.user, reason=request.data.get("reason") or "",
+                      refund_remaining=bool(request.data.get("refund_remaining")),
+                      key=str(request.data.get("key") or "")[:60])
+    return Response({"ok": True})
+
+
 @api_view(["GET"])
 def board_curation(request):
     require_role(request.user, *OPS)

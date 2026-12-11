@@ -21,7 +21,8 @@ type ShipmentDetail = {
   incidents: IncidentRow[]; can_incident: boolean; can_resend: boolean; can_return: boolean; can_fiscal: boolean; can_issue_fiscal: boolean;
 };
 type OrderDetail = Omit<Order, 'shipments' | 'payment'> & {
-  payment: { status_label: string } | null; customer: Customer; shipments: ShipmentDetail[]; can_cancel: boolean; coupon_code: string; coupon_discount_cents: number;
+  payment: { status_label: string } | null; customer: Customer; shipments: ShipmentDetail[]; can_cancel: boolean;
+  paid_cancel: { allowed: boolean; reason: string; refunded_cents: number; remaining_cents: number } | null; coupon_code: string; coupon_discount_cents: number;
   archived: boolean; can_archive: boolean; can_delete: boolean;
 };
 
@@ -134,6 +135,23 @@ export default function FulfillmentDrawer({ kind, id, onClose, onChange }: {
         const reason = window.prompt('Motivo do cancelamento');
         if (reason?.trim()) run(async () => { await adminApi.post(`/orders/${order.id}/cancel/`, { reason }); await refresh(); }, 'Pedido cancelado');
       }}>Cancelar pedido não pago</Btn>}
+      {order.paid_cancel && <section className="adm-callout">
+        <h3>Cancelar pedido pago</h3>
+        <p>Para pedido que ainda não saiu: cancela a expedição, devolve os itens ao estoque e avisa o cliente por e-mail.
+          {order.paid_cancel.refunded_cents > 0 && <> Já estornado: {fmt.money(order.paid_cancel.refunded_cents)}.</>}
+          {order.paid_cancel.remaining_cents > 0 && <> Ainda pago pelo cliente: {fmt.money(order.paid_cancel.remaining_cents)}.</>}</p>
+        {order.paid_cancel.allowed ? <Btn variant="danger" busy={busy} onClick={() => {
+          const pc = order.paid_cancel!;
+          const reason = window.prompt('Motivo do cancelamento (vai no e-mail ao cliente e no histórico)');
+          if (!reason?.trim()) return;
+          const refund = pc.remaining_cents > 0 && window.confirm(`Devolver também ao cliente os ${fmt.money(pc.remaining_cents)} que ainda não foram estornados? (OK = devolver pelo Asaas, Cancelar = não devolver)`);
+          if (!window.confirm(`Confirma o cancelamento do pedido ${order.number}${refund ? ` com devolução de ${fmt.money(pc.remaining_cents)}` : ''}?`)) return;
+          run(async () => {
+            await adminApi.post(`/orders/${order.id}/cancel-paid/`, { reason, refund_remaining: refund, key: `${Date.now()}` });
+            await refresh();
+          }, 'Pedido cancelado');
+        }}>Cancelar pedido pago</Btn> : <p className="adm-muted">{order.paid_cancel.reason}</p>}
+      </section>}
       {!order.shipments.length && <p className="adm-callout">{order.status === 'pending_payment' ? 'A expedição será criada automaticamente quando o pagamento for confirmado.' : 'Nenhuma expedição vinculada. Verifique a liberação do pedido com a equipe.'}</p>}</>}
       {shipments.map((s) => <ShipmentPanel key={s.id} shipment={s} onChange={refresh} />)}
     </div>}
