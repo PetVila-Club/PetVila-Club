@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, newIdempotencyKey } from '../api/client';
 import type { Address, Dog, Order, Plan, Product, ProductSummary, Quote, SKU, Subscription } from '../api/types';
-import { AddressPicker, BillingPicker, CpfGate } from '../components/CheckoutParts';
+import { AddressPicker, BillingPicker, CpfGate, GuestIdentity } from '../components/CheckoutParts';
 import { Alert, Spinner } from '../components/common';
 import { DogForm } from '../components/Forms';
 import { useAuth } from '../lib/auth';
@@ -27,11 +27,11 @@ function foodOptions(products: Product[]): FoodOption[] {
 export default function SubscribePlan() {
   const { code } = useParams();
   const [params] = useSearchParams();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const cart = useCart();
   const navigate = useNavigate();
   const plan = useApi<Plan>(`/plans/${code}/`);
-  const dogs = useApi<Dog[]>('/me/dogs/');
+  const dogs = useApi<Dog[]>(user ? '/me/dogs/' : null);
   const foods = useApi<ProductSummary[]>('/catalog/products/?food=1');
   const key = useRef(newIdempotencyKey());
   const orderKey = useRef(newIdempotencyKey());
@@ -48,7 +48,8 @@ export default function SubscribePlan() {
   // Ração marcada "todo mês" no carrinho já vem escolhida aqui, com preço de assinante.
   const [foodSku, setFoodSku] = useState<number | null>(cart.recurring[0]?.sku_id ?? null);
   const [foodQty, setFoodQty] = useState(cart.recurring[0]?.quantity ?? 1);
-  const [takeCart, setTakeCart] = useState(params.get('carrinho') === '1');
+  // Box + item avulso no mesmo fluxo: os itens do carrinho já vão junto com preço de assinante (regra de 11/12/2026).
+  const [takeCart, setTakeCart] = useState(params.get('carrinho') !== '0');
   const [cartQuote, setCartQuote] = useState<Quote | null>(null);
 
   const cartItems = cart.oneTime.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
@@ -69,7 +70,7 @@ export default function SubscribePlan() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, cart.items]);
 
-  if (plan.loading || dogs.loading) return <Spinner />;
+  if (plan.loading || authLoading || (dogs.loading && !dogs.data)) return <Spinner />;
   const p = plan.data;
   if (!p) return <div className="wrap page"><Alert tone="error">Plano não encontrado.</Alert></div>;
   if (!p.available || !p.offer) {
@@ -111,13 +112,14 @@ export default function SubscribePlan() {
         },
         headers: { 'Idempotency-Key': key.current },
       });
-      const next = new URLSearchParams({ ids: res.subscriptions.map((s) => s.id).join(',') });
+      const next = new URLSearchParams({ ids: res.subscriptions.map((s) => s.id).join(','), pagar: '1' });
       if (food) cart.remove(food.sku.id);
       if (withCart) {
         try {
           const body = { items: cartItems, cep: address?.cep, subscription_key: key.current };
           const q = await api<Quote>('/checkout/quote/', { body });
-          if (q.member_pricing && q.total_cents === cartTotal) {
+          // Preço de membro confirmado pelo servidor; nunca cobra mais do que o mostrado (frete pode cair).
+          if (q.member_pricing && q.total_cents <= cartTotal) {
             const order = await api<Order>('/checkout/store/', {
               body: { items: cartItems, address_id: addressId, billing_type: billing, expected_total_cents: q.total_cents, accept_terms: accept, subscription_key: key.current },
               headers: { 'Idempotency-Key': orderKey.current },
@@ -148,7 +150,8 @@ export default function SubscribePlan() {
     <div className="wrap page">
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
         <div className="stack" style={{ ['--stack' as string]: '1.75rem' }}>
-          <fieldset className="stack">
+          {!user && <GuestIdentity />}
+          {user && <fieldset className="stack">
             <legend>Para quais cães?</legend>
             <p className="field__hint">Você pode contratar quantas assinaturas quiser, inclusive do mesmo plano para o mesmo cão. Cada assinatura tem seu próprio kit e cobrança. Não dividimos um kit entre cães.</p>
             {activeDogs.length > 0 && (
@@ -173,7 +176,7 @@ export default function SubscribePlan() {
             ) : (
               <button type="button" className="btn btn--ghost btn--sm" onClick={() => setAddingDog(true)}>Cadastrar outro cão</button>
             )}
-          </fieldset>
+          </fieldset>}
 
           {offer.commitment_options.length > 0 && (
             <fieldset>
@@ -253,7 +256,7 @@ export default function SubscribePlan() {
           )}
 
           {user && <CpfGate />}
-          <AddressPicker value={addressId} onChange={(id, a) => { setAddressId(id); setAddress(a); }} />
+          {user && <AddressPicker value={addressId} onChange={(id, a) => { setAddressId(id); setAddress(a); }} />}
           <BillingPicker value={billing} onChange={setBilling} recurring />
         </div>
 
@@ -293,7 +296,7 @@ export default function SubscribePlan() {
           {error && <Alert tone="error">{error}</Alert>}
           <button type="button" className="btn btn--brand btn--block" onClick={submit}
             disabled={busy || !accept || selected.length === 0 || !addressId || !user?.cpf}>
-            {busy ? 'Gerando cobrança…' : 'Confirmar assinatura'}
+            {busy ? 'Gerando cobrança…' : 'Confirmar e ir para o pagamento'}
           </button>
         </aside>
       </div>

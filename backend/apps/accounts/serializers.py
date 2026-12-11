@@ -72,6 +72,44 @@ class RegisterSerializer(serializers.ModelSerializer):
         return user
 
 
+class CheckoutAccountSerializer(serializers.Serializer):
+    """Dados mínimos para comprar sem cadastro: o Asaas exige nome, e-mail e CPF para emitir a cobrança."""
+
+    full_name = serializers.CharField(max_length=160)
+    email = serializers.EmailField()
+    cpf = serializers.CharField(max_length=14)
+    phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    marketing_opt_in = serializers.BooleanField(required=False, default=False)
+    accept_terms = serializers.BooleanField()
+
+    def validate_full_name(self, value):
+        value = " ".join(value.split())
+        if len(value.split(" ")) < 2:
+            raise serializers.ValidationError("Informe nome e sobrenome.")
+        return value
+
+    def validate_email(self, value):
+        return value.lower().strip()
+
+    def validate_cpf(self, value):
+        if not valid_cpf(value):
+            raise serializers.ValidationError("CPF inválido.")
+        return only_digits(value)
+
+    def validate_phone(self, value):
+        return only_digits(value)
+
+    def validate_accept_terms(self, value):
+        if not value:
+            raise serializers.ValidationError("É preciso aceitar os termos de uso e a política de privacidade.")
+        return value
+
+    def validate(self, attrs):
+        attrs["terms_version"] = TERMS_VERSION
+        attrs["terms_accepted_at"] = timezone.now()
+        return attrs
+
+
 class MeSerializer(serializers.ModelSerializer):
     is_member = serializers.SerializerMethodField()
     is_staff_panel = serializers.SerializerMethodField()
@@ -80,9 +118,10 @@ class MeSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             "id", "email", "full_name", "cpf", "phone", "marketing_opt_in", "marketing_opt_in_updated_at",
-            "terms_version", "terms_accepted_at", "is_member", "is_staff_panel", "date_joined",
+            "terms_version", "terms_accepted_at", "is_member", "is_staff_panel", "date_joined", "password_pending",
         ]
-        read_only_fields = ["id", "email", "marketing_opt_in_updated_at", "terms_version", "terms_accepted_at", "date_joined"]
+        read_only_fields = ["id", "email", "marketing_opt_in_updated_at", "terms_version", "terms_accepted_at", "date_joined",
+                            "password_pending"]
 
     def get_is_member(self, obj) -> bool:
         from apps.orders.pricing import is_member

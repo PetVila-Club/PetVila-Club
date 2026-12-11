@@ -178,6 +178,10 @@ ASAAS_BASE_URL = env(
 )
 ASAAS_WEBHOOK_TOKEN = env("ASAAS_WEBHOOK_TOKEN")
 ASAAS_TIMEOUT_SECONDS = float(env("ASAAS_TIMEOUT_SECONDS", "15"))
+# Depois de pagar na fatura do Asaas, o cliente volta sozinho para a loja (callback successUrl).
+# O domínio precisa ser o cadastrado em Asaas > Minha Conta > Informações; se o Asaas recusar, a cobrança
+# sai sem a volta e um alerta aparece no /admin. "0" desliga.
+ASAAS_RETURN_REDIRECT = env("ASAAS_RETURN_REDIRECT", "1") != "0"
 PAYMENTS_FAKE_MODE = not ASAAS_API_KEY
 if PAYMENTS_FAKE_MODE and not DEBUG and not env_bool("ALLOW_FAKE_PAYMENTS", False):
     raise RuntimeError("ASAAS_API_KEY é obrigatório fora do modo DEBUG.")

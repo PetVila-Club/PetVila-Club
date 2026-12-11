@@ -80,17 +80,100 @@ def register_provider_payment(data: dict, *, user, purpose: str, order=None, sub
     return payment
 
 
+def return_url(ref: str) -> str:
+    """Página da loja para onde o Asaas devolve o cliente depois do pagamento (sem confirmar nada sozinha)."""
+    from django.conf import settings
+
+    if not getattr(settings, "ASAAS_RETURN_REDIRECT", True):
+        return ""
+    return settings.FRONTEND_URL.rstrip("/") + f"/pagamento/concluido?ref={ref}"
+
+
+def call_with_return(create, *, callback_url: str, **kwargs) -> dict:
+    """Cria a cobrança pedindo ao Asaas para devolver o cliente à loja depois de pagar.
+
+    O Asaas só aceita a volta para o domínio cadastrado em Minha Conta > Informações. Se recusar, cria de novo
+    sem a volta (o cliente fica na página do Asaas, como antes) e avisa a equipe uma vez."""
+    if not callback_url:
+        return create(**kwargs)
+    try:
+        return create(callback_url=callback_url, **kwargs)
+    except AsaasError as exc:
+        if exc.status != 400:
+            raise
+        logger.warning("Asaas recusou a volta automática (%s); criando sem ela", exc)
+        raise_alert(OperationalAlert.Kind.INTEGRATION, "O Asaas recusou a volta automática para a loja",
+                    detail=f"Erro do Asaas: {exc}. Confira se o site da loja (petvilaclub.com.br) está em Asaas › "
+                           "Minha Conta › Informações. Enquanto isso, as cobranças saem sem a volta automática.",
+                    dedupe_key="asaas-callback-refused")
+        return create(**kwargs)
+
+
 def create_order_payment(order) -> Payment:
     existing = order.payments.exclude(status="DELETED").first()
     if existing:
         return existing
     customer = ensure_customer(order.user)
     due = date.today() + timedelta(days=3 if order.billing_type == "BOLETO" else 1)
-    data = get_client().create_payment(
+    data = call_with_return(
+        get_client().create_payment, callback_url=return_url(f"order-{order.pk}"),
         customer=customer, billing_type=order.billing_type, value_cents=order.total_cents - order.credit_cents, due_date=due,
         description=f"PetVila Club · pedido {order.number}", external_reference=f"order:{order.pk}",
     )
     return register_provider_payment(data, user=order.user, purpose=Payment.Purpose.ORDER, order=order)
+
+
+def change_order_billing(order, billing_type: str, *, actor) -> Payment:
+    """Troca cartão ↔ Pix de um pedido ainda não pago: cancela a cobrança antiga no Asaas e gera outra.
+
+    Antes de cancelar, confere no Asaas se a cobrança antiga já foi paga (aí não troca). A cobrança antiga
+    fica Cancelada aqui antes do aviso do Asaas chegar, para o aviso não cancelar o pedido."""
+    from apps.orders.models import Order
+    from apps.orders.services import BILLING_TYPES
+
+    if billing_type not in BILLING_TYPES:
+        raise DomainError("Na loja, o pagamento é por cartão de crédito ou Pix.", code="billing_not_allowed")
+    with transaction.atomic():
+        order = Order.objects.select_for_update().get(pk=order.pk)
+        if order.status != Order.Status.PENDING_PAYMENT:
+            raise DomainError("Este pedido não está mais aguardando pagamento.", code="order_not_pending")
+        if order.expires_at and order.expires_at < timezone.now():
+            raise DomainError("O prazo para pagar este pedido acabou. Faça um novo pedido.", code="order_expired")
+        current = order.payments.exclude(status="DELETED").order_by("-created_at").first()
+        if current and current.billing_type == billing_type:
+            return current
+        if current:
+            if current.is_paid:
+                raise DomainError("Este pedido já foi pago.", code="already_paid")
+            try:
+                remote = get_client().get_payment(current.external_id)
+            except AsaasError as exc:
+                raise DomainError("Não conseguimos falar com o provedor de pagamento agora. Tente de novo em instantes.",
+                                  status_code=502) from exc
+            if _provider_status(remote) in PAID_STATUSES or _provider_status(remote) == "AWAITING_RISK_ANALYSIS":
+                apply_status(current, _provider_status(remote), remote)
+                return current  # já pago (ou em análise): grava a novidade e não troca
+            try:
+                get_client().delete_payment(current.external_id)
+            except AsaasError as exc:
+                if exc.status != 404:
+                    raise DomainError(f"O provedor não deixou cancelar a cobrança anterior: {exc}", status_code=502) from exc
+            current.status = "DELETED"
+            current.save(update_fields=["status", "updated_at"])
+        old = order.billing_type
+        order.billing_type = billing_type
+        order.save(update_fields=["billing_type", "updated_at"])
+        # Ainda com o pedido travado: dois cliques seguidos não geram duas cobranças.
+        try:
+            payment, failure = create_order_payment(order), None
+        except (AsaasError, DomainError) as exc:
+            payment, failure = None, exc  # a cobrança antiga já saiu; o pedido fica sem cobrança até tentar de novo
+    audit(actor, "order_billing_changed", order, changes={"from": old, "to": billing_type, "ok": payment is not None})
+    if failure is not None:
+        message = failure.message if isinstance(failure, DomainError) else str(failure)
+        raise DomainError(f"Não conseguimos gerar a nova cobrança agora: {message}. Tente de novo em instantes; "
+                          "nenhum valor foi cobrado.", code="payment_creation_failed", status_code=502) from failure
+    return payment
 
 
 # ---------------- Webhook ----------------

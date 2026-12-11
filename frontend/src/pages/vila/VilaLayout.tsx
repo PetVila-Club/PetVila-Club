@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
+import { api } from '../../api/client';
+import { Alert } from '../../components/common';
 import { PageHero } from '../../components/PageHero';
 import { useAuth } from '../../lib/auth';
 
@@ -29,7 +32,7 @@ export default function VilaLayout() {
           ))}
           <button type="button" className="btn--link" onClick={logout}>Sair</button>
         </nav>
-        <section className="vila__content"><Outlet /></section>
+        <section className="vila__content">{user?.password_pending && <PasswordPending email={user.email} />}<Outlet /></section>
       </div>
       <style>{`
         .vila__grid { display: grid; gap: 1.5rem; }
@@ -45,5 +48,27 @@ export default function VilaLayout() {
       `}</style>
     </div>
     </>
+  );
+}
+
+/** Conta criada no checkout: lembra de criar a senha e reenvia o link. */
+function PasswordPending({ email }: { email: string }) {
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const resend = async () => {
+    setBusy(true);
+    try {
+      await api('/auth/password/forgot/', { body: { email }, auth: false });
+      setSent(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Alert tone="info">
+      <strong>Crie sua senha</strong> para entrar na Minha Vila de qualquer aparelho. Enviamos o link para {email}.{' '}
+      {sent ? 'Enviamos de novo: confira a caixa de entrada e o spam.'
+        : <button type="button" className="btn--link" onClick={resend} disabled={busy}>Reenviar link</button>}
+    </Alert>
   );
 }

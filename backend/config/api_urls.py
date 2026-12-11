@@ -2,7 +2,8 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from apps.accounts.views import (AddressViewSet, ForgotPasswordView, LoginView, MeView, RefreshView, RegisterView,
-                                 ResetPasswordView, ConfirmEmailView, ResendConfirmationView)
+                                 ResetPasswordView, ConfirmEmailView, ResendConfirmationView,
+                                 CheckoutAccountView, SetPasswordView)
 from apps.backoffice.banners import public_banners
 from apps.catalog.views import CategoryViewSet, ProductViewSet, StoreDepartmentViewSet, TagViewSet
 from apps.core.ops import export_view, metrics_view
@@ -38,6 +39,8 @@ urlpatterns = [
     path("auth/refresh/", RefreshView.as_view(), name="refresh"),
     path("auth/password/forgot/", ForgotPasswordView.as_view(), name="password-forgot"),
     path("auth/password/reset/", ResetPasswordView.as_view(), name="password-reset"),
+    path("auth/checkout-account/", CheckoutAccountView.as_view(), name="checkout-account"),
+    path("auth/password/create/", SetPasswordView.as_view(), name="password-create"),
     path("me/", MeView.as_view(), name="me"),
     path("store/banners/", public_banners, name="store-banners"),
     path("checkout/quote/", quote, name="quote"),

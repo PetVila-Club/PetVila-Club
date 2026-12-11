@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError, newIdempotencyKey } from '../api/client';
 import type { Address, FoodQuote, Order, Quote, Subscription } from '../api/types';
-import { AddressPicker, BillingPicker, CpfGate, ShippingOptions } from '../components/CheckoutParts';
+import { AddressPicker, BillingPicker, CpfGate, GuestIdentity, ShippingOptions } from '../components/CheckoutParts';
 import { ClubCartOffer } from '../components/Club';
 import { Alert, Empty, Spinner } from '../components/common';
 import { pct } from '../components/Recurring';
@@ -14,7 +14,7 @@ import { errorMessage } from '../lib/useApi';
 
 export default function Checkout() {
   const cart = useCart();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const key = useRef(newIdempotencyKey());
   const foodKey = useRef(newIdempotencyKey());
@@ -103,12 +103,12 @@ export default function Checkout() {
       if (subIds === null) return;
       if (!quote) {
         cart.clearKind(true);
-        navigate(`/assinatura/confirmada?ids=${subIds.join(',')}`, { replace: true });
+        navigate(`/assinatura/confirmada?ids=${subIds.join(',')}&pagar=1`, { replace: true });
         return;
       }
       if (subIds.length) {
         // A recorrência já foi criada: o pedido avulso segue à parte; se falhar, o carrinho guarda os itens.
-        const next = new URLSearchParams({ ids: subIds.join(',') });
+        const next = new URLSearchParams({ ids: subIds.join(','), pagar: '1' });
         cart.clearKind(true);
         try {
           const order = await api<Order>('/checkout/store/', {
@@ -130,7 +130,7 @@ export default function Checkout() {
         headers: { 'Idempotency-Key': key.current },
       });
       cart.clear();
-      navigate(`/pedido/${order.id}`, { replace: true });
+      navigate(`/pedido/${order.id}?pagar=1`, { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.data.quote) {
         // LOJ-02: valores mudaram (ex.: perdeu elegibilidade de membro). Exige nova ciência.
@@ -154,13 +154,18 @@ export default function Checkout() {
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
         <div className="stack" style={{ ['--stack' as string]: '1.75rem' }}>
           {(quote || food) && <ClubCartOffer quote={quote} food={food} compact />}
-          <CpfGate />
-          <AddressPicker value={addressId} onChange={(id, a) => { setAddressId(id); setAddress(a); }} />
+          {authLoading ? <Spinner /> : !user ? <GuestIdentity /> : (
+            <>
+              <CpfGate />
+              <AddressPicker value={addressId} onChange={(id, a) => { setAddressId(id); setAddress(a); }} />
+            </>
+          )}
           <BillingPicker value={billing} onChange={setBilling} recurring={hasRecurring} />
         </div>
         <aside className="card card--strong stack" aria-labelledby="resumo">
           <h2 id="resumo" style={{ fontSize: 'var(--step-1)' }}>Resumo do pedido</h2>
-          {!address && <p className="muted">Preencha e salve o endereço de entrega para calcular frete, prazo e total.</p>}
+          {!user && !authLoading && <p className="muted">Comece pelos seus dados. Depois é só o endereço de entrega e o pagamento: sem cadastro completo e sem senha agora.</p>}
+          {user && !address && <p className="muted">Preencha e salve o endereço de entrega para calcular frete, prazo e total.</p>}
           {!ready && address && !error && <Spinner />}
           {!ready && error && <Alert tone="error">{error}</Alert>}
           {ready && (
@@ -236,7 +241,7 @@ export default function Checkout() {
               {error && <Alert tone="error">{error}</Alert>}
               <button type="button" className="btn btn--brand btn--block" onClick={confirm}
                 disabled={busy || !accept || !canCheckout || !user?.cpf}>
-                {busy ? 'Gerando cobrança…' : payNow === 0 ? 'Confirmar pedido com crédito' : `Confirmar e pagar ${money(payNow)}`}
+                {busy ? 'Gerando cobrança…' : payNow === 0 ? 'Confirmar pedido com crédito' : billing === 'CREDIT_CARD' ? `Ir para o pagamento de ${money(payNow)}` : `Confirmar e pagar ${money(payNow)}`}
               </button>
             </>
           )}

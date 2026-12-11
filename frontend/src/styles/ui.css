@@ -130,3 +130,13 @@ legend { font-weight: 700; margin-bottom: 0.5rem; }
 /* Cupom no resumo do checkout */
 .coupon-row { display: flex; gap: 0.5rem; align-items: center; margin: 0.4rem 0; }
 .coupon-row input { flex: 1; min-width: 0; min-height: 2.4rem; padding: 0.4rem 0.8rem; border-radius: 999px; border: 1.5px solid var(--line); background: var(--paper); text-transform: uppercase; }
+
+/* Checkout rápido: aviso de ida automática ao pagamento e troca cartão ↔ Pix */
+.autopay { margin-bottom: 1.5rem; border: 2px solid var(--patinha); }
+.autopay__row { display: flex; gap: 0.9rem; align-items: flex-start; }
+.autopay__spinner {
+  flex: none; width: 1.4rem; height: 1.4rem; margin-top: 0.15rem; border-radius: 50%; border: 3px solid var(--line);
+  border-top-color: var(--patinha); animation: spin 800ms linear infinite;
+}
+.billing-switch .btn--link { color: var(--terra); }
+.guest-id .form { gap: 0.9rem; }

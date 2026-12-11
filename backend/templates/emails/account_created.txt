@@ -1,0 +1,10 @@
+{% autoescape off %}{{ intro }}
+
+Crie sua senha (o link vale por {{ valid_days }} dias):
+
+{{ password_url }}
+
+Depois disso, use "Esqueci minha senha" na tela de entrada com este e-mail.
+Não foi você? Pode ignorar este e-mail.
+{% include "emails/_footer.txt" %}
+{% endautoescape %}

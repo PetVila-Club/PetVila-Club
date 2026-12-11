@@ -2,6 +2,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import type { Order, Subscription } from '../api/types';
 import { Alert, Spinner, StatusBadge } from '../components/common';
 import { PaymentBox } from '../components/PaymentBox';
+import { AutoCardRedirect, BillingSwitch } from '../components/PayFlow';
+import { useLiveRefresh } from '../lib/useLiveRefresh';
 import { money } from '../lib/format';
 import { PageHero } from '../components/PageHero';
 import { useApi } from '../lib/useApi';
@@ -12,6 +14,7 @@ export default function SubscriptionConfirmation() {
   const { data, loading, reload } = useApi<Subscription[]>('/me/subscriptions/');
   const orderId = params.get('pedido');
   const order = useApi<Order>(orderId ? `/me/orders/${orderId}/` : null);
+  useLiveRefresh(reload);
 
   if (loading && !data) return <Spinner />;
   const subs = (data || []).filter((s) => ids.includes(String(s.id)));
@@ -26,6 +29,7 @@ export default function SubscriptionConfirmation() {
         : 'Cada assinatura tem número próprio e cobrança própria. O estado abaixo é o real: a curadoria só começa depois que o pagamento é confirmado.'}</p>
     </PageHero>
     <div className="wrap page">
+      <AutoCardRedirect payments={[...subs.map((s) => s.pending_payment), order.data?.payment]} enabled={params.get('pagar') === '1'} />
       <div className="grid grid--2">
         {subs.map((s) => (
           <section className="card stack" key={s.id}>
@@ -50,7 +54,8 @@ export default function SubscriptionConfirmation() {
               {order.data.lines.map((l) => `${l.quantity} × ${l.product_name}`).join(', ')} · {money(order.data.total_cents)}
               {order.data.member_pricing && order.data.discount_cents > 0 ? `, com ${money(order.data.discount_cents)} de preço de membro` : ''}
             </p>
-            {order.data.payment && <PaymentBox payment={order.data.payment} onChange={() => order.reload()} />}
+            {order.data.payment && order.data.payment.status !== 'DELETED' && <PaymentBox payment={order.data.payment} onChange={() => order.reload()} />}
+            <BillingSwitch order={order.data} onChanged={() => order.reload()} />
           </section>
         )}
       </div>

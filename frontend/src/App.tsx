@@ -4,7 +4,8 @@ import { Layout } from './components/Layout';
 import { RequireAuth } from './components/common';
 import { AuthProvider } from './lib/auth';
 import { CartProvider } from './lib/cart';
-import { ConfirmEmail, ForgotPassword, Login, Register, ResetPassword } from './pages/Auth';
+import { ConfirmEmail, CreatePassword, ForgotPassword, Login, Register, ResetPassword } from './pages/Auth';
+import PaymentReturn from './pages/PaymentReturn';
 import Cart from './pages/Cart';
 import Checkout from './pages/Checkout';
 import Home from './pages/Home';
@@ -39,13 +40,15 @@ export default function App() {
               <Route path="loja" element={<Store />} />
               <Route path="loja/:slug" element={<ProductPage />} />
               <Route path="carrinho" element={<Cart />} />
-              <Route path="checkout" element={guard(<Checkout />)} />
+              <Route path="checkout" element={<Checkout />} />
               <Route path="pedido/:id" element={guard(<OrderConfirmation />)} />
-              <Route path="assinar/:code" element={guard(<SubscribePlan />)} />
+              <Route path="assinar/:code" element={<SubscribePlan />} />
               {/* Ração recorrente agora é escolhida ao pôr no carrinho: links antigos levam à página do produto. */}
               <Route path="assinar-racao/:slug/:skuId" element={<LegacyFoodRedirect />} />
               <Route path="assinatura/confirmada" element={guard(<SubscriptionConfirmation />)} />
               <Route path="pagamento-simulado/:id" element={<SimulatedPayment />} />
+              <Route path="pagamento/concluido" element={guard(<PaymentReturn />)} />
+              <Route path="criar-senha" element={<CreatePassword />} />
               <Route path="entrar" element={<Login />} />
               <Route path="cadastro" element={<Register />} />
               <Route path="esqueci-senha" element={<ForgotPassword />} />

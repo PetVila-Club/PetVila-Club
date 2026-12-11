@@ -1,5 +1,5 @@
 from rest_framework import permissions, serializers, viewsets
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.decorators import action, api_view, authentication_classes, permission_classes
 from rest_framework.response import Response
 
 from apps.catalog.views import OptionalJWTAuthentication
@@ -85,3 +85,13 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         return Order.objects.filter(user=self.request.user).prefetch_related("lines", "payments", "shipments")
+
+    @action(detail=True, methods=["post"], url_path="billing")
+    def change_billing(self, request, pk=None):
+        """Troca cartão ↔ Pix enquanto o pedido não foi pago (cancela a cobrança antiga no Asaas)."""
+        from apps.payments.services import change_order_billing
+
+        order = self.get_object()
+        change_order_billing(order, request.data.get("billing_type", ""), actor=request.user)
+        order.refresh_from_db()
+        return Response(OrderSerializer(order).data)

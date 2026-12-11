@@ -64,12 +64,13 @@ def _check_address(user, address_id: int):
 
 def _start_provider_subscription(sub: Subscription, description: str, cycle: str) -> None:
     from apps.payments.models import Payment
-    from apps.payments.services import ensure_customer, register_provider_payment
+    from apps.payments.services import call_with_return, ensure_customer, register_provider_payment, return_url
 
     customer = ensure_customer(sub.user)
     client = get_client()
     try:
-        data = client.create_subscription(
+        data = call_with_return(
+            client.create_subscription, callback_url=return_url(f"subscription-{sub.pk}"),
             customer=customer, billing_type=sub.billing_type, value_cents=sub.total_per_cycle_cents,
             next_due_date=date.today(), cycle=cycle, description=description, external_reference=f"subscription:{sub.pk}",
         )

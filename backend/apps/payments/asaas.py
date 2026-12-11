@@ -72,15 +72,19 @@ class AsaasClient:
 
     # Cobranças avulsas
     def create_payment(self, *, customer: str, billing_type: str, value_cents: int, due_date: date,
-                       description: str, external_reference: str) -> dict:
-        return self._request("POST", "/payments", json={
+                       description: str, external_reference: str, callback_url: str = "") -> dict:
+        body = {
             "customer": customer,
             "billingType": billing_type,
             "value": cents_to_value(value_cents),
             "dueDate": due_date.isoformat(),
             "description": description[:500],
             "externalReference": external_reference,
-        })
+        }
+        if callback_url:
+            # Depois de pagar na fatura do Asaas, o cliente volta sozinho para a loja (cartão e Pix).
+            body["callback"] = {"successUrl": callback_url, "autoRedirect": True}
+        return self._request("POST", "/payments", json=body)
 
     def get_payment(self, payment_id: str) -> dict:
         return self._request("GET", f"/payments/{payment_id}")
@@ -97,8 +101,8 @@ class AsaasClient:
 
     # Assinaturas
     def create_subscription(self, *, customer: str, billing_type: str, value_cents: int, next_due_date: date,
-                            cycle: str, description: str, external_reference: str) -> dict:
-        return self._request("POST", "/subscriptions", json={
+                            cycle: str, description: str, external_reference: str, callback_url: str = "") -> dict:
+        body = {
             "customer": customer,
             "billingType": billing_type,
             "value": cents_to_value(value_cents),
@@ -106,7 +110,10 @@ class AsaasClient:
             "cycle": cycle,
             "description": description[:500],
             "externalReference": external_reference,
-        })
+        }
+        if callback_url:
+            body["callback"] = {"successUrl": callback_url, "autoRedirect": True}
+        return self._request("POST", "/subscriptions", json=body)
 
     def list_subscription_payments(self, subscription_id: str) -> list[dict]:
         return self._request("GET", f"/subscriptions/{subscription_id}/payments").get("data", [])
@@ -127,7 +134,8 @@ class FakeAsaasClient:
     def _id(self, prefix: str) -> str:
         return f"{prefix}_fake_{uuid.uuid4().hex[:12]}"
 
-    def _payment(self, *, customer, billing_type, value_cents, due_date, description, external_reference, subscription=None):
+    def _payment(self, *, customer, billing_type, value_cents, due_date, description, external_reference, subscription=None,
+                 callback_url=""):
         pid = self._id("pay")
         return {
             "id": pid,
@@ -171,9 +179,10 @@ class FakeAsaasClient:
         self.calls.append(("delete_payment", {"payment_id": payment_id}))
         return {"deleted": True, "id": payment_id}
 
-    def create_subscription(self, *, customer, billing_type, value_cents, next_due_date, cycle, description, external_reference) -> dict:
+    def create_subscription(self, *, customer, billing_type, value_cents, next_due_date, cycle, description, external_reference,
+                            callback_url="") -> dict:
         sid = self._id("sub")
-        self.calls.append(("create_subscription", {"id": sid, "value_cents": value_cents}))
+        self.calls.append(("create_subscription", {"id": sid, "value_cents": value_cents, "callback_url": callback_url}))
         first = self._payment(customer=customer, billing_type=billing_type, value_cents=value_cents, due_date=next_due_date,
                               description=description, external_reference=external_reference, subscription=sid)
         self._first_payments = getattr(self, "_first_payments", {})

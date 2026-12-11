@@ -135,7 +135,7 @@ export function ForgotPassword() {
       {done ? (
         <div className="form">
           <Alert tone="ok">{done}</Alert>
-          <p className="small muted">Confira também a caixa de spam. O link vale por 2 horas.</p>
+          <p className="small muted">Confira também a caixa de spam. O link vale por 2 horas (se a sua conta foi criada num pedido e ainda não tem senha, chega o link para criar a senha).</p>
           <p className="small"><Link to="/entrar">Voltar para entrar</Link></p>
         </div>
       ) : (
@@ -254,4 +254,58 @@ export function ConfirmEmail() {
     {token && !confirmed && <Link to="/confirmar-email">Pedir outro link</Link>}
     <Link to={`/entrar?next=${encodeURIComponent(next)}`}>Entrar</Link>
   </AuthShell>;
+}
+
+/** Conta criada no checkout: o cliente cria a senha pelo link do e-mail e já entra na Minha Vila. */
+export function CreatePassword() {
+  const [params] = useSearchParams();
+  const token = params.get('token') || '';
+  const { adopt } = useAuth();
+  const navigate = useNavigate();
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (password !== confirm) {
+      setError('As senhas não são iguais.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const session = await api<{ access: string; refresh: string }>('/auth/password/create/', { body: { token, password }, auth: false });
+      await adopt(session);
+      navigate('/minha-vila', { replace: true });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AuthShell title="Criar senha">
+      {!token ? (
+        <div className="form">
+          <Alert tone="error">Link incompleto. Abra o link do e-mail de novo ou peça outro.</Alert>
+          <Link to="/esqueci-senha" className="btn btn--brand btn--block">Pedir novo link</Link>
+        </div>
+      ) : (
+        <form className="form" onSubmit={submit}>
+          <p className="small muted">Sua conta foi criada no seu pedido. Escolha uma senha para entrar na Minha Vila sempre que quiser.</p>
+          <Field label="Senha" hint="Mínimo de 8 caracteres, sem ser só números."><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} autoComplete="new-password" /></Field>
+          <Field label="Repita a senha"><input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required minLength={8} autoComplete="new-password" /></Field>
+          {error && (
+            <Alert tone="error">
+              {error} {/expirou|usado/.test(error) && <Link to="/esqueci-senha">Pedir novo link</Link>}
+            </Alert>
+          )}
+          <button className="btn btn--brand btn--block" disabled={busy}>{busy ? 'Salvando…' : 'Criar senha e entrar'}</button>
+        </form>
+      )}
+    </AuthShell>
+  );
 }
