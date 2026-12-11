@@ -1,9 +1,21 @@
 {% extends "emails/base.html" %}
 {% block preheader %}Sua conta está pronta. Cadastre seu cão e conheça os boxes do Club.{% endblock %}
+{% block title %}Bem-vindo à Vila, {{ first_name }}!{% endblock %}
 {% block content %}
-<h1 style="margin:0 0 12px;font-size:24px;color:#562a22;">Bem-vindo à Vila, {{ first_name }}!</h1>
-<p style="margin:0 0 12px;">{{ intro|linebreaksbr }}</p>
-<p style="margin:0;">Quer receber todo mês um box escolhido para o seu cão? Conheça os planos Happy, Essential e Care.</p>
+<p style="margin:0 0 20px;">{{ intro|linebreaksbr }}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ brand.box_bg }};border-radius:18px;">
+  <tr><td style="padding:22px 24px 8px;font-weight:800;font-size:17px;color:{{ brand.title_color }};">Como funciona o Club</td></tr>
+  <tr><td style="padding:6px 24px 0;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+      <tr><td valign="top" style="padding:4px 14px 12px 0;"><span style="display:inline-block;width:30px;height:30px;line-height:30px;text-align:center;border-radius:50%;background:{{ brand.accent_color }};color:{{ brand.button_text_color }};font-weight:800;font-size:15px;">1</span></td>
+          <td valign="top" style="padding:4px 0 12px;font-size:15px;line-height:1.5;"><strong style="color:{{ brand.title_color }};">Conte sobre o seu cão.</strong> Porte, idade e o jeitinho dele.</td></tr>
+      <tr><td valign="top" style="padding:4px 14px 12px 0;"><span style="display:inline-block;width:30px;height:30px;line-height:30px;text-align:center;border-radius:50%;background:{{ brand.accent_color }};color:{{ brand.button_text_color }};font-weight:800;font-size:15px;">2</span></td>
+          <td valign="top" style="padding:4px 0 12px;font-size:15px;line-height:1.5;"><strong style="color:{{ brand.title_color }};">Escolha o box.</strong> Happy, Essential ou Care.</td></tr>
+      <tr><td valign="top" style="padding:4px 14px 18px 0;"><span style="display:inline-block;width:30px;height:30px;line-height:30px;text-align:center;border-radius:50%;background:{{ brand.accent_color }};color:{{ brand.button_text_color }};font-weight:800;font-size:15px;">3</span></td>
+          <td valign="top" style="padding:4px 0 18px;font-size:15px;line-height:1.5;"><strong style="color:{{ brand.title_color }};">Receba todo mês.</strong> Uma surpresa escolhida a dedo, na sua porta.</td></tr>
+    </table>
+  </td></tr>
+</table>
 {% include "emails/_button.html" with href=url label="Abrir a Minha Vila" %}
-<p style="margin:8px 0 0;font-size:14px;"><a href="{{ plans_url }}" style="color:#e25d28;">Ver os planos do Club</a></p>
+{% if plans_url %}<p style="margin:12px 0 0;font-size:15px;"><a href="{{ plans_url }}" style="color:{{ brand.accent_color }};font-weight:700;">Conhecer os boxes do Club</a></p>{% endif %}
 {% endblock %}

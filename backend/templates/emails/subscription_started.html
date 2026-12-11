@@ -1,10 +1,15 @@
 {% extends "emails/base.html" %}
 {% block preheader %}Pagamento aprovado. {% if is_food %}A primeira entrega já está sendo preparada.{% else %}A curadoria do primeiro box já começou.{% endif %}{% endblock %}
+{% block title %}{% if is_food %}Assinatura ativa!{% else %}{{ dog_name|default:"Seu cão" }} agora é do Club!{% endif %}{% endblock %}
 {% block content %}
-<h1 style="margin:0 0 12px;font-size:24px;color:#562a22;">{% if is_food %}Assinatura ativa!{% else %}{{ dog_name|default:"Seu cão" }} agora é do Club!{% endif %}</h1>
-<p style="margin:0 0 12px;">{{ intro|linebreaksbr }}</p>
-{% if is_food %}<p style="margin:0 0 12px;">Já estamos preparando a primeira entrega. Avisamos quando ela sair.</p>
-{% else %}<p style="margin:0 0 12px;">A nossa curadoria já começou a montar o primeiro box{% if dog_name %} do {{ dog_name }}{% endif %}. Quando ele sair, você recebe o código de rastreio por aqui.</p>{% endif %}
-{% if next_billing %}<p style="margin:0 0 12px;font-size:14px;color:#562a22;">Próxima cobrança: {{ next_billing }}.{% if commitment_months > 1 %} Modalidade de {{ commitment_months }} meses.{% endif %}</p>{% endif %}
+<p style="margin:0 0 20px;">{{ intro|linebreaksbr }}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ brand.box_bg }};border-radius:18px;">
+  <tr><td style="padding:20px 22px;">
+    <div style="font-weight:800;font-size:17px;color:{{ brand.title_color }};margin:0 0 6px;">E agora?</div>
+    {% if is_food %}<div style="font-size:15px;line-height:1.5;">Já estamos preparando a primeira entrega. Avisamos por aqui quando ela sair, com o código de rastreio.</div>
+    {% else %}<div style="font-size:15px;line-height:1.5;">A nossa curadoria já começou a montar o primeiro box{% if dog_name %} do {{ dog_name }}{% endif %}. Quando ele sair, você recebe o código de rastreio por aqui.</div>{% endif %}
+    {% if next_billing %}<div style="font-size:14px;line-height:1.5;margin-top:12px;opacity:0.85;">Próxima cobrança: <strong>{{ next_billing }}</strong>.{% if commitment_months > 1 %} Modalidade de {{ commitment_months }} meses.{% endif %}</div>{% endif %}
+  </td></tr>
+</table>
 {% include "emails/_button.html" with href=url label="Ver minha assinatura" %}
 {% endblock %}

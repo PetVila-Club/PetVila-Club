@@ -1,10 +1,17 @@
 {% extends "emails/base.html" %}
 {% block preheader %}{% if tracking_code %}Rastreio: {{ tracking_code }}{% else %}Já está a caminho.{% endif %}{% endblock %}
+{% block title %}{{ what }} saiu para entrega!{% endblock %}
 {% block content %}
-<h1 style="margin:0 0 12px;font-size:24px;color:#562a22;">{{ what }} saiu para entrega</h1>
-<p style="margin:0 0 12px;">{{ intro|linebreaksbr }}</p>
-{% if carrier %}<p style="margin:0 0 12px;">Transportadora: {{ carrier }}</p>{% endif %}
-{% if tracking_code %}<p style="margin:0 0 12px;">Código de rastreio: <strong>{{ tracking_code }}</strong></p>{% endif %}
-{% if address %}<p style="margin:0;font-size:14px;color:#562a22;"><strong>Entrega:</strong> {{ address }}</p>{% endif %}
+<p style="margin:0 0 20px;">{{ intro|linebreaksbr }}</p>
+{% if tracking_code or carrier %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ brand.box_bg }};border-radius:18px;">
+  <tr><td align="center" style="padding:22px 20px;">
+    {% if carrier %}<div style="font-size:13px;text-transform:uppercase;letter-spacing:1px;opacity:0.8;">{{ carrier }}</div>{% endif %}
+    {% if tracking_code %}<div style="font-size:24px;font-weight:800;letter-spacing:1.5px;color:{{ brand.title_color }};margin-top:4px;font-family:'Bricolage Grotesque',Helvetica,Arial,sans-serif;">{{ tracking_code }}</div>
+    <div style="font-size:13px;opacity:0.8;margin-top:2px;">código de rastreio</div>{% endif %}
+  </td></tr>
+</table>
+{% endif %}
+{% if address %}<p style="margin:14px 0 0;font-size:14px;line-height:1.5;"><strong style="color:{{ brand.title_color }};">Entrega em</strong><br>{{ address }}</p>{% endif %}
 {% if tracking_url %}{% include "emails/_button.html" with href=tracking_url label="Rastrear entrega" %}{% else %}{% include "emails/_button.html" with href=url label="Ver minhas entregas" %}{% endif %}
 {% endblock %}

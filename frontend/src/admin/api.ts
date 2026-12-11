@@ -338,6 +338,28 @@ export interface EmailList {
   summary: { sent_30d: number; failed_30d: number; pending: number };
 }
 export interface EmailPreview { subject: string; html: string }
+export type EmailBrandOptions = Record<string, string | number>;
+export interface EmailBrandChoice { value: string; label: string; url: string }
+export interface EmailBrand {
+  options: EmailBrandOptions; defaults: EmailBrandOptions; custom_logo_url: string;
+  logos: EmailBrandChoice[]; illustrations: EmailBrandChoice[]; colors: { key: string; label: string }[]; palette: string[];
+  can_edit: boolean; kinds: Option[]; updated_at: string | null; updated_by: string | null;
+}
+
+/** Envia (POST) o logo próprio dos e-mails e devolve o visual atualizado. */
+export async function uploadEmailLogo(file: File): Promise<EmailBrand> {
+  const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '';
+  const form = new FormData();
+  form.append('image', file);
+  const res = await fetch(`${BASE}/api/v1/admin/emails/brand/logo/`, {
+    method: 'POST',
+    headers: tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {},
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, (data as { detail?: string }).detail || 'Não foi possível enviar o logo.', data);
+  return data as EmailBrand;
+}
 
 export interface AgentApiKey {
   id: number; name: string; key_hint: string; roles: string[]; can_request_changes: boolean; is_active: boolean;

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { adminApi, useAdminApi } from '../api';
 import type { EmailList, EmailPreview, EmailRow, EmailTemplateRow, EmailTemplates } from '../api';
+import EmailBrand from './EmailBrand';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, Kpi, Loading, PageHeader, Tabs, fmt, useAction, useAdmin } from '../ui';
 
-type Tab = 'modelos' | 'enviados';
+type Tab = 'modelos' | 'visual' | 'enviados';
 
 const PROVIDER: Record<string, string> = { resend: 'Resend', smtp: 'SMTP', log: 'Desligado (só registro no servidor)' };
 const STATUS_TONE: Record<string, 'ok' | 'warn' | 'danger'> = { sent: 'ok', pending: 'warn', failed: 'danger' };
@@ -15,9 +16,9 @@ export default function Emails() {
   return (
     <div>
       <PageHeader title="E-mails"
-        subtitle="Os avisos automáticos que a loja manda aos clientes: o texto de cada um, quando dispara e tudo o que já foi enviado." />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'modelos', label: 'Modelos' }, { value: 'enviados', label: 'Enviados' }]} />
-      {tab === 'modelos' ? <Templates /> : <History />}
+        subtitle="Os avisos automáticos que a loja manda aos clientes: o texto de cada um, o visual (logo, cores e rodapé), quando dispara e tudo o que já foi enviado." />
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'modelos', label: 'Modelos' }, { value: 'visual', label: 'Visual' }, { value: 'enviados', label: 'Enviados' }]} />
+      {tab === 'modelos' ? <Templates /> : tab === 'visual' ? <EmailBrand /> : <History />}
     </div>
   );
 }

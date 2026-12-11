@@ -1,7 +1,8 @@
 {% extends "emails/base.html" %}
+{% block preheader %}Falta só um clique para liberar a Minha Vila.{% endblock %}
+{% block title %}Confirme seu e-mail{% endblock %}
 {% block content %}
-<h1>Confirme seu e-mail</h1>
-<p>{{ intro|linebreaksbr }}</p>
-<p>O link vale por 24 horas.</p>
+<p style="margin:0 0 12px;">{{ intro|linebreaksbr }}</p>
 {% include "emails/_button.html" with href=confirm_url label="Confirmar e-mail" %}
+<p style="margin:14px 0 0;font-size:14px;opacity:0.8;">O link vale por 24 horas.</p>
 {% endblock %}
