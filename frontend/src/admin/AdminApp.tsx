@@ -27,9 +27,50 @@ import Subscriptions from './pages/Subscriptions';
 import Support from './pages/Support';
 import Taxonomy from './pages/Taxonomy';
 import Team from './pages/Team';
-import { AdminContext, Loading, useToasts } from './ui';
+import { AdminContext, Loading, Section, type SectionTab, useToasts } from './ui';
 
 interface NavItem { to: string; label: string; icon: string; show?: (me: AdminMe) => boolean }
+
+/** Seções com abas: telas pequenas ou parecidas ficam juntas num só item do menu. */
+const SECTIONS: Record<string, SectionTab[]> = {
+  home: [
+    { path: '', label: 'Resumo', element: <Dashboard /> },
+    { path: 'alertas', label: 'Alertas', element: <Alerts /> },
+  ],
+  expedicao: [
+    { path: '', label: 'Envios', element: <Boards kind="shipping" /> },
+    { path: 'ocorrencias', label: 'Ocorrências', element: <Incidents />, show: (me) => !!me.can.incidents_view },
+  ],
+  clientes: [
+    { path: '', label: 'Clientes', element: <Customers />, show: (me) => !!me.can.customers_view },
+    { path: 'assinantes', label: 'Assinantes', element: <Subscriptions /> },
+  ],
+  atendimento: [
+    { path: '', label: 'Atendimento', element: <Support />, show: (me) => !!me.can.support_view },
+    { path: 'avaliacoes', label: 'Avaliações', element: <Reviews />, show: (me) => !!me.can.reviews_view },
+  ],
+  produtos: [
+    { path: '', label: 'Produtos e estoque', element: <Products /> },
+    { path: 'lotes', label: 'Lotes e movimentos', element: <Stock />, show: (me) => !!me.can.stock_view },
+  ],
+  resultado: [
+    { path: '', label: 'Resultado e margem', element: <Finance /> },
+    { path: 'custos', label: 'Custos', element: <Costs /> },
+    { path: 'projecao', label: 'Projeção', element: <Projection /> },
+  ],
+  configuracoes: [
+    { path: '', label: 'Operação e integrações', element: <Settings /> },
+    { path: 'categorias', label: 'Categorias e atributos', element: <Taxonomy /> },
+  ],
+  equipe: [
+    { path: '', label: 'Equipe e acessos', element: <Team /> },
+    { path: 'aprovacoes', label: 'Aprovações dos agentes', element: <AgentApprovals /> },
+  ],
+};
+
+/** Item do menu de uma seção com abas aparece se alguma aba estiver liberada. */
+const anyTab = (key: string) => (me: AdminMe) => SECTIONS[key].some((t) => !t.show || t.show(me));
+
 const NAV: { group: string; items: NavItem[] }[] = [
   { group: '', items: [{ to: '/admin', label: 'Visão geral', icon: '◎' }] },
   {
@@ -38,25 +79,20 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/admin/pedidos', label: 'Pedidos', icon: '▤' },
       { to: '/admin/curadoria', label: 'Curadoria', icon: '✦' },
       { to: '/admin/expedicao', label: 'Expedição', icon: '➜' },
-      { to: '/admin/ocorrencias', label: 'Ocorrências', icon: '!', show: (me) => !!me.can.incidents_view },
-      { to: '/admin/assinantes', label: 'Assinantes', icon: '♥' },
     ],
   },
   {
     group: 'Clientes',
     items: [
-      { to: '/admin/clientes', label: 'Clientes', icon: '☻', show: (me) => !!me.can.customers_view },
-      { to: '/admin/atendimento', label: 'Atendimento', icon: '✆', show: (me) => !!me.can.support_view },
-      { to: '/admin/avaliacoes', label: 'Avaliações', icon: '★', show: (me) => !!me.can.reviews_view },
+      { to: '/admin/clientes', label: 'Clientes', icon: '☻', show: anyTab('clientes') },
+      { to: '/admin/atendimento', label: 'Atendimento', icon: '✆', show: anyTab('atendimento') },
     ],
   },
   {
     group: 'Catálogo',
     items: [
-      { to: '/admin/produtos', label: 'Produtos e estoque', icon: '▦' },
-      { to: '/admin/estoque', label: 'Estoque e lotes', icon: '▥', show: (me) => !!me.can.stock_view },
+      { to: '/admin/produtos', label: 'Produtos', icon: '▦' },
       { to: '/admin/planos', label: 'Boxes e preços', icon: '▣' },
-      { to: '/admin/categorias', label: 'Categorias e atributos', icon: '☰' },
     ],
   },
   {
@@ -64,32 +100,37 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { to: '/admin/campanhas', label: 'Campanhas e cupons', icon: '✚', show: (me) => me.can.marketing_view },
       { to: '/admin/banners', label: 'Banners da home', icon: '▭' },
+      { to: '/admin/emails', label: 'E-mails', icon: '✉', show: (me) => !!me.can.emails_view },
     ],
-  },
-  {
-    group: 'Comunicação',
-    items: [{ to: '/admin/emails', label: 'E-mails', icon: '✉', show: (me) => !!me.can.emails_view }],
   },
   {
     group: 'Financeiro',
     items: [
       { to: '/admin/cobrancas', label: 'Cobranças e estornos', icon: '$', show: (me) => !!me.can.payments_view },
-      { to: '/admin/resultado', label: 'Resultado e margem', icon: '≋', show: (me) => me.can.finance },
-      { to: '/admin/custos', label: 'Custos', icon: '−', show: (me) => me.can.finance },
-      { to: '/admin/projecao', label: 'Projeção', icon: '↗', show: (me) => me.can.finance },
+      { to: '/admin/resultado', label: 'Resultado', icon: '≋', show: (me) => me.can.finance },
     ],
   },
   {
     group: 'Configurações',
     items: [
-      { to: '/admin/alertas', label: 'Alertas', icon: '⚑' },
-      { to: '/admin/configuracoes', label: 'Operação e integrações', icon: '⚙' },
-      { to: '/admin/auditoria', label: 'Auditoria', icon: '⌕', show: (me) => me.can.finance },
+      { to: '/admin/configuracoes', label: 'Configurações', icon: '⚙' },
       { to: '/admin/equipe', label: 'Equipe e acessos', icon: '☺', show: (me) => !!me.can.team_manage },
-      { to: '/admin/aprovacoes', label: 'Aprovações dos agentes', icon: '✓', show: (me) => !!me.can.team_manage },
+      { to: '/admin/auditoria', label: 'Auditoria', icon: '⌕', show: (me) => me.can.finance },
     ],
   },
 ];
+
+/** Endereços antigos do menu levam para a aba nova (favoritos e links continuam funcionando). */
+const OLD_PATHS: Record<string, string> = {
+  ocorrencias: '/admin/expedicao/ocorrencias',
+  assinantes: '/admin/clientes/assinantes',
+  avaliacoes: '/admin/atendimento/avaliacoes',
+  estoque: '/admin/produtos/lotes',
+  custos: '/admin/resultado/custos',
+  projecao: '/admin/resultado/projecao',
+  categorias: '/admin/configuracoes/categorias',
+  aprovacoes: '/admin/equipe/aprovacoes',
+};
 
 const ROLE_LABEL: Record<string, string> = {
   gestor: 'Gestor', curador: 'Curadoria', operacao: 'Operação', atendimento: 'Atendimento', financeiro: 'Financeiro',
@@ -155,7 +196,8 @@ export default function AdminApp() {
                 <div key={g.group || 'home'} className="adm-side__group">
                   {g.group && <span className="adm-side__label">{g.group}</span>}
                   {items.map((it) => (
-                    <NavLink key={it.to} to={it.to} end={it.to === '/admin'} className="adm-side__link">
+                    <NavLink key={it.to} to={it.to} end={it.to === '/admin'}
+                      className={({ isActive }) => `adm-side__link${isActive || (it.to === '/admin' && location.pathname === '/admin/alertas') ? ' active' : ''}`}>
                       <span aria-hidden="true" className="adm-side__icon">{it.icon}</span>{it.label}
                     </NavLink>
                   ))}
@@ -180,31 +222,21 @@ export default function AdminApp() {
           </div>
           <main className="adm-content">
             <Routes>
-              <Route index element={<Dashboard />} />
+              <Route index element={<Section base="/admin" tabs={SECTIONS.home} active="" />} />
+              <Route path="alertas" element={<Section base="/admin" tabs={SECTIONS.home} active="alertas" />} />
               <Route path="pedidos" element={<Boards kind="orders" />} />
               <Route path="curadoria" element={<Boards kind="curation" />} />
-              <Route path="expedicao" element={<Boards kind="shipping" />} />
-              <Route path="assinantes" element={<Subscriptions />} />
-              <Route path="clientes" element={<Customers />} />
-              <Route path="ocorrencias" element={<Incidents />} />
-              <Route path="estoque" element={<Stock />} />
-              <Route path="categorias" element={<Taxonomy />} />
-              <Route path="alertas" element={<Alerts />} />
-              <Route path="configuracoes" element={<Settings />} />
-              <Route path="auditoria" element={<Audit />} />
-              <Route path="atendimento" element={<Support />} />
-              <Route path="avaliacoes" element={<Reviews />} />
-              <Route path="produtos" element={<Products />} />
+              {Object.entries(SECTIONS).filter(([k]) => k !== 'home').flatMap(([key, tabs]) => tabs.map((t) => (
+                <Route key={`${key}/${t.path}`} path={t.path ? `${key}/${t.path}` : key}
+                  element={<Section base={`/admin/${key}`} tabs={tabs} active={t.path} />} />
+              )))}
               <Route path="planos" element={<Plans />} />
               <Route path="campanhas" element={<Campaigns />} />
               <Route path="banners" element={<Banners />} />
               <Route path="cobrancas" element={<Payments />} />
-              <Route path="resultado" element={<Finance />} />
-              <Route path="custos" element={<Costs />} />
-              <Route path="projecao" element={<Projection />} />
               <Route path="emails" element={<Emails />} />
-              <Route path="equipe" element={<Team />} />
-              <Route path="aprovacoes" element={<AgentApprovals />} />
+              <Route path="auditoria" element={<Audit />} />
+              {Object.entries(OLD_PATHS).map(([from, to]) => <Route key={from} path={from} element={<Navigate to={to} replace />} />)}
               <Route path="*" element={<Navigate to="/admin" replace />} />
             </Routes>
           </main>
