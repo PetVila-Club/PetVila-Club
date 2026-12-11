@@ -1,4 +1,4 @@
-"""Rotina diária: expira pedidos não pagos, aplica cancelamentos agendados e gera sugestões de curadoria."""
+"""Rotina diária: concilia cobranças abertas com o Asaas, expira pedidos não pagos, aplica cancelamentos agendados e gera sugestões de curadoria."""
 
 import time
 
@@ -25,6 +25,9 @@ class Command(BaseCommand):
         from apps.subscriptions.box_change import apply_due_changes
         from apps.subscriptions.services import apply_scheduled_cancellations, renew_commitments
 
+        from apps.payments.services import reconcile_open_payments
+
+        reconciled = reconcile_open_payments()
         expired = expire_unpaid_orders()
         canceled = apply_scheduled_cancellations()
         renewed = renew_commitments()
@@ -38,6 +41,7 @@ class Command(BaseCommand):
 
         nfe = sync_processing()
         self.stdout.write(
+            f"cobranças conciliadas={reconciled['checked']} pagas={reconciled['paid']} falhas={reconciled['failed']} "
             f"pedidos expirados={expired} cancelamentos aplicados={canceled} fidelidades renovadas={renewed} "
             f"trocas de box aplicadas={changes['applied']} pendentes no provedor={changes['pending']} "
             f"sugestões geradas={kits['created']} falhas={len(kits['failed'])} "

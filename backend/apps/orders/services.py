@@ -176,9 +176,19 @@ def cancel_unpaid_order(order_id: int, *, reason: str, actor=None) -> bool:
 def expire_unpaid_orders() -> int:
     from apps.payments.asaas import get_client
 
+    from apps.payments.services import OPEN_STATUSES, sync_payment
+
     count = 0
     for order in Order.objects.filter(status=Order.Status.PENDING_PAYMENT, expires_at__lt=timezone.now()):
-        for payment in order.payments.filter(status__in=["PENDING", "OVERDUE"]):
+        # Antes de cancelar, pergunta ao Asaas: o webhook do pagamento pode ter se perdido.
+        open_payments = list(order.payments.filter(status__in=OPEN_STATUSES))
+        results = [sync_payment(p) for p in open_payments]
+        if "error" in results:
+            continue  # Asaas sem resposta: não cancela às cegas, tenta de novo na próxima rodada
+        order.refresh_from_db(fields=["status"])
+        if order.status != Order.Status.PENDING_PAYMENT:
+            continue  # estava pago (ou cancelado pelo próprio provedor)
+        for payment in order.payments.filter(status__in=OPEN_STATUSES):
             try:
                 get_client().delete_payment(payment.external_id)
             except AsaasError:
