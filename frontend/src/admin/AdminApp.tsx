@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { ApiError } from '../api/client';
+import { storeUrl } from '../lib/hosts';
 import { Logo } from '../components/Brand';
 import { adminApi, adminSession, type AdminMe, type Lookups } from './api';
 import './admin.css';
@@ -207,7 +208,7 @@ export default function AdminApp() {
           </nav>
           <div className="adm-side__foot">
             {me.is_superuser && <a href="/painel/" className="adm-side__link adm-side__link--muted" title="Acesso de emergência, só superusuário">Painel técnico (emergência) ↗</a>}
-            <a href="/" className="adm-side__link adm-side__link--muted">Ver a loja ↗</a>
+            <a href={storeUrl()} className="adm-side__link adm-side__link--muted">Ver a loja ↗</a>
             <div className="adm-side__user">
               <strong>{me.name}</strong>
               <span>{me.is_superuser ? 'Administrador' : me.roles.map((r) => ROLE_LABEL[r] || r).join(', ')}</span>
@@ -282,7 +283,7 @@ function AdminLogin({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
           <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         {error && <div className="adm-callout adm-callout--danger" role="alert">{error}</div>}
         <button type="submit" className="adm-btn adm-btn--primary" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
-        <a href="/" className="adm-link adm-login__store">Ir para a loja</a>
+        <a href={storeUrl()} className="adm-link adm-login__store">Ir para a loja</a>
       </form>
     </div>
   );

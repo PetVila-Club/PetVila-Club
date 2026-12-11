@@ -12,6 +12,11 @@ services:
       SEED_DEMO: "0"
       DJANGO_SSL_REDIRECT: "0"
       DJANGO_HSTS_SECONDS: "31536000"
+      # Painel de gestão em subdomínio próprio (registro DNS apontando para a VPS, ver docs/admin-subdominio.md).
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-gestao.petvilaclub.com.br}
+  scheduler:
+    environment:
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-gestao.petvilaclub.com.br}
   frontend:
     ports: !reset []
   caddy:
@@ -23,6 +28,7 @@ services:
       - "443:443"
     environment:
       DOMAIN: ${DOMAIN:?Defina DOMAIN no .env}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-gestao.petvilaclub.com.br}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

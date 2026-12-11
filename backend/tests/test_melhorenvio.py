@@ -267,6 +267,13 @@ def test_oauth_callback_stores_tokens(api, staff, settings, monkeypatch, db):
     assert config.connected_by == staff["gestor"] and me.access_token() == "novo"
 
 
+def test_oauth_callback_returns_to_admin_subdomain(api, settings, db):
+    """Com o painel em subdomínio próprio, a volta do Melhor Envio cai no painel, não no site da loja."""
+    settings.ADMIN_URL = "https://gestao.petvilaclub.com.br"
+    resp = api.get("/api/v1/logistics/melhorenvio/callback/", {"error": "access_denied"})
+    assert resp["Location"].startswith("https://gestao.petvilaclub.com.br/admin/configuracoes?")
+
+
 def test_invalid_invoice_key_falls_back_or_blocks(auth, api, tutor, staff, fake_me, settings):
     operator, shipment, base = _paid_checked_shipment(auth, api, tutor, staff)
     nfce = "35261212345678000195650010000001231000001234"  # modelo 65 (NFC-e)

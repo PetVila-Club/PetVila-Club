@@ -147,6 +147,10 @@ def _delete_all(bag) -> dict:
     deleted = {}
     for _ in range(len(pending) + 5):
         if not pending:
+            # Alertas apontam para o registro por texto: os que ficaram sem origem saem da fila de abertos.
+            from .test_cleanup import close_orphan_alerts
+
+            close_orphan_alerts()
             return deleted
         progressed = False
         for model in list(pending):
