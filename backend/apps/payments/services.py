@@ -238,6 +238,59 @@ def apply_status(payment: Payment, new_status: str, payment_data: dict | None = 
     return f"status:{new_status}"
 
 
+# ---------------- Conciliação com o Asaas (webhook perdido) ----------------
+
+OPEN_STATUSES = ("PENDING", "OVERDUE", "AWAITING_RISK_ANALYSIS")
+
+
+def _provider_status(data: dict) -> str:
+    if data.get("deleted"):
+        return "DELETED"
+    return data.get("status") or "PENDING"
+
+
+def sync_payment(payment: Payment) -> str:
+    """Consulta a cobrança no Asaas e aplica a situação, como se o webhook tivesse chegado.
+
+    Retorna o resultado de apply_status, ou "error" se o Asaas não respondeu (nada muda)."""
+    try:
+        data = get_client().get_payment(payment.external_id)
+    except AsaasError as exc:
+        logger.warning("Conciliação: não consultou %s (%s)", payment.external_id, exc)
+        return "error"
+    with transaction.atomic():
+        locked = Payment.objects.select_for_update().get(pk=payment.pk)
+        result = apply_status(locked, _provider_status(data), data)
+    if result == "paid":
+        raise_alert(OperationalAlert.Kind.RECONCILIATION, f"Pagamento confirmado pela conciliação: {payment.external_id}",
+                    detail="O aviso (webhook) do Asaas não chegou; a loja consultou o Asaas e confirmou o pagamento. "
+                           "Confira em Asaas › Integrações › Webhooks se a fila está ativa.",
+                    obj=payment, dedupe_key=f"reconciled-paid:{payment.external_id}")
+    return result
+
+
+def reconcile_open_payments(*, limit: int = 100, max_age_days: int = 45) -> dict:
+    """Rotina horária: consulta no Asaas as cobranças ainda em aberto aqui.
+
+    Só as que já deviam ter notícia: criadas há mais de 30 min e com vencimento até amanhã."""
+    now = timezone.now()
+    qs = (Payment.objects.filter(status__in=OPEN_STATUSES, created_at__lte=now - timezone.timedelta(minutes=30),
+                                 created_at__gte=now - timezone.timedelta(days=max_age_days))
+          .exclude(due_date__gt=timezone.localdate() + timezone.timedelta(days=1))
+          .order_by("last_event_at", "created_at")[:limit])
+    summary = {"checked": 0, "paid": 0, "changed": 0, "failed": 0}
+    for payment in qs:
+        summary["checked"] += 1
+        result = sync_payment(payment)
+        if result == "error":
+            summary["failed"] += 1
+        elif result == "paid":
+            summary["paid"] += 1
+        elif result not in ("noop",) and not result.startswith("ignored"):
+            summary["changed"] += 1
+    return summary
+
+
 def _on_paid(payment: Payment) -> None:
     if payment.order_id:
         from apps.orders.services import mark_order_paid
