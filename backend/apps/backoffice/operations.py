@@ -99,8 +99,18 @@ def order_detail(request, pk):
                      "shipments": [shipment_data(s, request.user) for s in order.shipments.order_by("created_at")],
                      "can_cancel": order.status == "pending_payment" and has_role(
                          request.user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO),
+                     "paid_cancel": _paid_cancel(order, request.user),
                      "archived": order.archived_at is not None, "can_archive": board_cleanup.can_archive(order),
                      "can_delete": has_role(request.user, Roles.GESTOR)})
+
+
+def _paid_cancel(order, user) -> dict | None:
+    """Cancelar pedido pago que ainda não saiu (com ou sem estorno já feito). None quando não se aplica."""
+    from apps.orders.services import paid_cancel_check
+
+    if not has_role(user, Roles.GESTOR, Roles.FINANCEIRO) or order.paid_at is None or order.status == "canceled":
+        return None
+    return paid_cancel_check(order)
 
 
 @api_view(["GET"])

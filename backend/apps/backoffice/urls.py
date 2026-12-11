@@ -46,6 +46,7 @@ urlpatterns = [
     path("orders/<int:pk>/", operations.order_detail, name="admin-order-detail"),
     path("shipments/<int:pk>/", operations.shipment_detail, name="admin-shipment-detail"),
     path("orders/<int:pk>/cancel/", views.order_cancel, name="admin-order-cancel"),
+    path("orders/<int:pk>/cancel-paid/", views.order_cancel_paid, name="admin-order-cancel-paid"),
     path("kits/<int:pk>/<str:verb>/", views.kit_action, name="admin-kit-action"),
     path("shipments/<int:pk>/shipping-options/", shipping_admin.shipment_shipping_options, name="admin-shipment-options"),
     path("shipments/<int:pk>/<str:verb>/", views.shipment_action, name="admin-shipment-action"),
