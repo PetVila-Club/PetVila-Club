@@ -96,6 +96,7 @@ urlpatterns = [
     path("payments/", billing.payments_list, name="admin-payments"),
     path("payments/<int:pk>/", billing.payment_detail, name="admin-payment-detail"),
     path("payments/<int:pk>/refund/", billing.payment_refund, name="admin-payment-refund"),
+    path("payments/<int:pk>/sync/", billing.payment_sync, name="admin-payment-sync"),
     path("payment-events/", billing.payment_events, name="admin-payment-events"),
     path("payment-events/<int:pk>/reprocess/", billing.payment_event_reprocess, name="admin-payment-event-reprocess"),
     path("alerts/", views.alerts_list, name="admin-alerts"),

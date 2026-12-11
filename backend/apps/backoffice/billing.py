@@ -57,7 +57,7 @@ def payment_row(p: Payment) -> dict:
 
 def _refund_row(r: Refund) -> dict:
     return {"id": r.pk, "value_cents": r.value_cents, "reason": r.reason, "status": r.status,
-            "status_label": r.get_status_display(), "error": r.error, "requested_by": _actor(r.requested_by),
+            "status_label": r.get_status_display(), "error": r.error, "requested_by": _actor(r.requested_by) if r.requested_by_id else "Asaas (fora da loja)",
             "created_at": r.created_at}
 
 
@@ -136,6 +136,21 @@ def payment_refund(request, pk: int):
     # A chave vem da tela: clicar duas vezes ou repetir o envio não duplica o estorno.
     refund = request_refund(p, v["value_cents"], actor=request.user, reason=v["reason"], key=f"admin:{p.pk}:{v['key']}")
     return Response(_refund_row(refund))
+
+
+@api_view(["POST"])
+def payment_sync(request, pk: int):
+    """Consulta a cobrança no Asaas agora: traz situação e estornos feitos direto no painel do Asaas."""
+    from apps.core.services import audit
+    from apps.payments.services import sync_payment
+
+    require_role(request.user, *FINANCE)
+    p = get_object_or_404(Payment, pk=pk)
+    result = sync_payment(p, refund_check=True)
+    if result == "error":
+        raise DomainError("O Asaas não respondeu agora. Tente de novo em alguns minutos.", status_code=502)
+    audit(request.user, "payment_synced", p, changes={"result": result})
+    return Response({"result": result})
 
 
 # ---------------------------------------------------------------- eventos do Asaas

@@ -34,12 +34,20 @@ export default function PaymentDrawer({ id, onClose, onChange }: { id: number; o
     await adminApi.post(`/payment-events/${eventId}/reprocess/`);
     await refresh();
   }, 'Evento reprocessado');
+  // Busca no Asaas a situação e os estornos feitos direto lá (sem esperar a conferência automática).
+  const syncAsaas = () => run(async () => {
+    await adminApi.post(`/payments/${id}/sync/`);
+    await refresh();
+  }, 'Cobrança conferida no Asaas');
 
   const valid = value !== null && value > 0 && !!data && value <= data.refundable_cents && reason.trim().length > 2;
 
   return (
     <Drawer open wide title={data ? `Cobrança ${data.external_id}` : 'Cobrança'} onClose={onClose}
-      footer={<Btn onClick={refresh} busy={loading}>Atualizar</Btn>}>
+      footer={<>
+        {data?.can_reprocess && <Btn onClick={syncAsaas} busy={busy}>Conferir no Asaas</Btn>}
+        <Btn onClick={refresh} busy={loading}>Atualizar</Btn>
+      </>}>
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : (
         <div className="adm-grid">
           <section className="adm-grid adm-grid--2">

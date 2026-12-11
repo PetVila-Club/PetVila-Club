@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from datetime import date, timedelta
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 from apps.core.exceptions import DomainError
@@ -186,17 +186,28 @@ def _apply_event(event_type: str, payment_data: dict) -> str:
                     detail=f"Evento {event_type} sem pedido ou assinatura correspondente.",
                     dedupe_key=f"unknown-payment:{payment_data['id']}")
         return "unknown_payment"
-    return apply_status(payment, _status_from_event(event_type, payment_data), payment_data)
+    return apply_status(payment, _status_from_event(event_type, payment_data), payment_data,
+                        refund_event=event_type in REFUND_EVENTS)
 
 
-def apply_status(payment: Payment, new_status: str, payment_data: dict | None = None) -> str:
+def apply_status(payment: Payment, new_status: str, payment_data: dict | None = None, *, refund_event: bool = False) -> str:
     payment_data = payment_data or {}
+    refund_result = sync_provider_refunds(payment, payment_data, fetch=refund_event or new_status == "REFUNDED")
+    result = _apply_status(payment, new_status, payment_data)
+    if not refund_result:
+        return result
+    if result == "noop" or result.startswith("ignored"):
+        return refund_result
+    return f"{result}+{refund_result}"
+
+
+def _apply_status(payment: Payment, new_status: str, payment_data: dict) -> str:
     old_status = payment.status
     old_rank = STATUS_RANK.get(old_status, 0)
     new_rank = STATUS_RANK.get(new_status, 0)
     payment.last_event_at = timezone.now()
 
-    if "value" in payment_data:
+    if "value" in payment_data and not payment_data.get("refunds"):
         reported = value_to_cents(payment_data["value"])
         if reported != payment.value_cents:
             raise_alert(OperationalAlert.Kind.RECONCILIATION, f"Valor divergente na cobrança {payment.external_id}",
@@ -225,8 +236,10 @@ def apply_status(payment: Payment, new_status: str, payment_data: dict | None = 
         _on_overdue(payment)
         return "overdue"
     if new_status == "REFUNDED":
-        payment.refunded_cents = payment.value_cents
-        payment.save(update_fields=["refunded_cents"])
+        missing = payment.value_cents - payment.refunded_cents - _pending_refunds_cents(payment)
+        if missing > 0:
+            # Estorno total sem a lista de estornos do Asaas: registra a diferença para o histórico e o DRE.
+            _record_provider_refund(payment, missing, "", total_key=payment.value_cents)
         _on_refunded(payment)
         return "refunded"
     if new_status == "DELETED":
@@ -249,7 +262,7 @@ def _provider_status(data: dict) -> str:
     return data.get("status") or "PENDING"
 
 
-def sync_payment(payment: Payment) -> str:
+def sync_payment(payment: Payment, *, refund_check: bool = False) -> str:
     """Consulta a cobrança no Asaas e aplica a situação, como se o webhook tivesse chegado.
 
     Retorna o resultado de apply_status, ou "error" se o Asaas não respondeu (nada muda)."""
@@ -260,7 +273,7 @@ def sync_payment(payment: Payment) -> str:
         return "error"
     with transaction.atomic():
         locked = Payment.objects.select_for_update().get(pk=payment.pk)
-        result = apply_status(locked, _provider_status(data), data)
+        result = apply_status(locked, _provider_status(data), data, refund_event=refund_check)
     if result == "paid":
         raise_alert(OperationalAlert.Kind.RECONCILIATION, f"Pagamento confirmado pela conciliação: {payment.external_id}",
                     detail="O aviso (webhook) do Asaas não chegou; a loja consultou o Asaas e confirmou o pagamento. "
@@ -288,6 +301,91 @@ def reconcile_open_payments(*, limit: int = 100, max_age_days: int = 45) -> dict
             summary["paid"] += 1
         elif result not in ("noop",) and not result.startswith("ignored"):
             summary["changed"] += 1
+    return summary
+
+
+# ---------------- Estornos feitos direto no Asaas ----------------
+
+REFUND_EVENTS = {"PAYMENT_REFUNDED", "PAYMENT_PARTIALLY_REFUNDED", "PAYMENT_REFUND_IN_PROGRESS"}
+# Estornos do Asaas que não devolveram dinheiro (o resto conta: DONE e os ainda em processamento).
+_REFUND_NOT_COUNTED = {"CANCELLED", "CANCELED", "DENIED", "REFUSED", "FAILED"}
+
+
+def _provider_refunds(payment: Payment, payment_data: dict, fetch: bool) -> list[dict] | None:
+    refunds = payment_data.get("refunds")
+    if refunds is None and fetch:
+        try:
+            refunds = get_client().get_payment(payment.external_id).get("refunds")
+        except AsaasError as exc:
+            logger.warning("Estorno: não consultou %s (%s)", payment.external_id, exc)
+            return None
+    if refunds is None:
+        return None
+    return [r for r in refunds if isinstance(r, dict) and (r.get("status") or "").upper() not in _REFUND_NOT_COUNTED]
+
+
+def _pending_refunds_cents(payment: Payment) -> int:
+    """Estornos pedidos pelo /admin que o Asaas já pode estar avisando, mas ainda não foram somados aqui."""
+    return sum(r.value_cents for r in payment.refunds.filter(status=Refund.Status.REQUESTED))
+
+
+def _record_provider_refund(payment: Payment, value_cents: int, description: str, *, total_key: int) -> Refund:
+    refund, created = Refund.objects.get_or_create(
+        idempotency_key=f"asaas:{payment.external_id}:{total_key}",
+        defaults=dict(payment=payment, value_cents=value_cents, status=Refund.Status.DONE, requested_by=None,
+                      reason=("Estorno feito direto no Asaas" + (f": {description}" if description else ""))[:500]),
+    )
+    if created:
+        payment.refunded_cents = min(payment.value_cents, payment.refunded_cents + value_cents)
+        payment.save(update_fields=["refunded_cents", "updated_at"])
+        audit(None, "refund_from_provider", refund, reason=refund.reason, changes={"value_cents": value_cents})
+    return refund
+
+
+def sync_provider_refunds(payment: Payment, payment_data: dict, *, fetch: bool = False) -> str:
+    """Registra aqui os estornos que o Asaas informa e a loja ainda não conhece (feitos no painel do Asaas).
+
+    Compara o total devolvido no Asaas com o que já está registrado (inclusive estornos do /admin ainda em
+    andamento) e grava só a diferença. Chamar com a cobrança travada (select_for_update)."""
+    refunds = _provider_refunds(payment, payment_data, fetch)
+    if refunds is None:
+        return ""
+    provider_total = min(payment.value_cents, sum(value_to_cents(r.get("value") or 0) for r in refunds))
+    missing = provider_total - payment.refunded_cents - _pending_refunds_cents(payment)
+    if missing <= 0:
+        return ""
+    descriptions = "; ".join(sorted({(r.get("description") or "").strip() for r in refunds} - {""}))
+    _record_provider_refund(payment, missing, descriptions, total_key=provider_total)
+    if payment.refunded_cents < payment.value_cents:
+        raise_alert(OperationalAlert.Kind.RECONCILIATION, f"Estorno parcial feito no Asaas: {payment.external_id}",
+                    detail=f"Devolvidos {missing / 100:.2f} direto no Asaas. O estorno foi registrado na cobrança; "
+                           "confira se o pedido precisa de ajuste (itens, estoque, envio).",
+                    obj=payment, dedupe_key=f"provider-refund:{payment.external_id}:{provider_total}")
+    return "refund_registered"
+
+
+def reconcile_refunds(*, limit: int = 60, max_age_days: int = 120) -> dict:
+    """Rotina horária: confere no Asaas se cobranças pagas ganharam estorno feito fora da loja.
+
+    Cada cobrança paga é consultada no máximo uma vez por dia. Cobranças com aviso de estorno ainda sem
+    estorno registrado (webhook que chegou antes desta correção) entram na frente."""
+    now = timezone.now()
+    flagged = set(PaymentEvent.objects.filter(event_type__in=REFUND_EVENTS).values_list("payment_external_id", flat=True))
+    base = Payment.objects.filter(confirmed_at__gte=now - timezone.timedelta(days=max_age_days),
+                                  refunded_cents__lt=models.F("value_cents"))
+    urgent = list(base.filter(external_id__in=flagged, refunded_cents=0)
+                  .filter(models.Q(last_event_at__isnull=True) | models.Q(last_event_at__lte=now - timezone.timedelta(minutes=50)))[:limit])
+    routine = list(base.exclude(pk__in=[p.pk for p in urgent])
+                   .filter(models.Q(last_event_at__isnull=True) | models.Q(last_event_at__lte=now - timezone.timedelta(days=1)))
+                   .order_by("last_event_at")[: max(0, limit - len(urgent))])
+    summary = {"checked": 0, "refunds": 0, "failed": 0}
+    for payment in urgent + routine:
+        summary["checked"] += 1
+        result = sync_payment(payment, refund_check=True)
+        if result == "error":
+            summary["failed"] += 1
+        elif "refund" in result:
+            summary["refunds"] += 1
     return summary
 
 
