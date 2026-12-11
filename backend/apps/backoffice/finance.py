@@ -233,6 +233,13 @@ def month_result(month: date) -> dict:
         else:
             fixed.append({"name": item.name, "category": item.category, "value_cents": item.amount_cents,
                           "kind": item.kind})
+    freight = store_freight(store_orders)
+    # Quem já lança um "frete médio por pedido" em Custos continua com ele: somar o frete real contaria duas vezes.
+    freight["manual_per_order"] = any(i.kind == CostItem.Kind.PER_ORDER and i.category == CostItem.Category.LOGISTICS
+                                      for i in items)
+    if freight["cost_cents"] and not freight["manual_per_order"]:
+        variable.append({"name": "Frete das entregas da loja (etiquetas)", "category": CostItem.Category.LOGISTICS,
+                         "value_cents": freight["cost_cents"]})
     campaigns = campaign_spend_for(first)
     variable_total = sum(v["value_cents"] for v in variable)
     fixed_total = sum(f["value_cents"] for f in fixed)
@@ -283,7 +290,32 @@ def month_result(month: date) -> dict:
         ],
         "boxes": sorted(boxes, key=lambda b: b["plan"]),
         "estimated_cogs_cents": estimated_cogs,
+        "store_freight": freight,
     }
+
+
+def store_freight(orders) -> dict:
+    """Frete das entregas da loja: custo da etiqueta comprada ou, antes dela, a cotação cheia do checkout.
+
+    absorbed = parte do frete que a PetVila pagou sozinha por causa do frete grátis (cotação − frete cobrado).
+    """
+    from apps.logistics.models import Shipment
+
+    orders = list(orders.only("id", "shipping_cents", "shipping_quoted_cents", "free_shipping_rule"))
+    labels = dict(Shipment.objects.filter(order_id__in=[o.pk for o in orders], resend_of__isnull=True,
+                                          label_cost_cents__isnull=False).values_list("order_id", "label_cost_cents"))
+    cost = estimated = absorbed = free_orders = 0
+    for o in orders:
+        quoted = o.shipping_quoted_cents or o.shipping_cents
+        if o.pk in labels:
+            cost += labels[o.pk]
+        else:
+            cost += quoted
+            estimated += quoted
+        if o.free_shipping_rule:
+            free_orders += 1
+            absorbed += max(0, labels.get(o.pk, quoted) - o.shipping_cents)
+    return {"cost_cents": cost, "estimated_cents": estimated, "absorbed_cents": absorbed, "free_orders": free_orders}
 
 
 def results_series(months: list[date]) -> list[dict]:

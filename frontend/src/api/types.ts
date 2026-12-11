@@ -88,12 +88,14 @@ export interface ClubOffer {
 }
 export interface ShippingOption {
   id: number; name: string; company: string; picture: string; label: string; price_cents: number;
-  full_price_cents: number; eta_days: number | null; free: boolean;
+  full_price_cents: number; eta_days: number | null; free: boolean; free_rule?: string;
 }
 export interface Quote {
   /** Frete pelo Melhor Envio: opções de transportadora; vazio quando vale a tabela de regiões. */
   shipping_provider?: 'melhorenvio' | 'zones'; shipping_options?: ShippingOption[];
   shipping_service_id?: number | null; shipping_service?: string;
+  /** Frete cheio cotado e a regra de frete grátis que zerou o frete (vazio = cliente paga). */
+  shipping_quoted_cents?: number; free_shipping_rule?: string;
   lines: QuoteLine[]; member_pricing: boolean; subtotal_cents: number; discount_cents: number; shipping_cents: number;
   total_cents: number; eta_days: number | null; zone: string | null; problems: string[]; can_checkout: boolean;
   member_merchandise_cents: number; club_savings_cents: number; club_offer: ClubOffer | null;

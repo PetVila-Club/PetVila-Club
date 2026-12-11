@@ -7,7 +7,8 @@ pelo webhook. Sandbox e produção são contas e aplicativos separados no Melhor
 
 - **Checkout da loja**: com "Frete pelo Melhor Envio no checkout" ligado (/admin › Configurações › Parâmetros), o
   cliente vê as transportadoras com preço e prazo (prazo da transportadora + dias de separação). A mais barata vem
-  marcada. Frete grátis opcional a partir de um valor de produtos (vale para a opção mais barata). Se o Melhor Envio
+  marcada. Frete grátis pelas regras de /admin › Configurações › Frete (ex.: frete cotado até R$ 15 sai grátis; também
+  por valor do pedido, CEP, só membros e período; ver docs/frete-gratis.md). Se o Melhor Envio
   não responder, o checkout usa a tabela de regiões por CEP e abre um alerta de integração.
 - **Expedição** (/admin › Expedição, depois da conferência): "Comprar etiqueta" com o serviço escolhido pelo cliente
   (dá para trocar), pago com o saldo da carteira do Melhor Envio. Se parar no meio (ex.: sem saldo), repetir continua

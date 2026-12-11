@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { dateTime } from '../../lib/format';
 import { adminApi, useAdminApi } from '../api';
+import { FreeShippingCard } from './FreeShipping';
 import { MelhorEnvioCard } from './MelhorEnvio';
 import { NotaFiscalCard } from './NotaFiscal';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Loading, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
@@ -28,7 +29,6 @@ const LABELS: Record<string, string> = {
   originals_enabled: 'PetVila Originals ligados',
   melhorenvio_quote_enabled: 'Frete pelo Melhor Envio no checkout',
   melhorenvio_handling_days: 'Dias de separação somados ao prazo do frete',
-  melhorenvio_free_shipping_above_cents: 'Frete grátis (opção mais barata) a partir de',
   melhorenvio_allow_content_declaration: 'Etiqueta real sem NF-e (declaração de conteúdo)',
   melhorenvio_auto_ship_on_post: 'Confirmar envio sozinho quando a transportadora postar',
   food_recurring_discount_rate: 'Desconto da ração todo mês',
@@ -111,7 +111,9 @@ function ZonesTab() {
   const [open, setOpen] = useState<Partial<Zone> | null>(null);
   return (
     <>
-      <p className="adm-muted adm-section">Regiões atendidas pela entrega, por faixa de CEP. Com o Melhor Envio ligado, o checkout da loja usa a cotação das transportadoras e esta tabela vira reserva (se o Melhor Envio não responder) e continua valendo para os boxes e a ração todo mês.</p>
+      <FreeShippingCard />
+      <h3 className="adm-section">Regiões de entrega</h3>
+      <p className="adm-muted">Regiões atendidas pela entrega, por faixa de CEP. Com o Melhor Envio ligado, o checkout da loja usa a cotação das transportadoras e esta tabela vira reserva (se o Melhor Envio não responder) e continua valendo para os boxes e a ração todo mês.</p>
       {data?.can_edit && <Btn variant="primary" onClick={() => setOpen({})}>Nova região</Btn>}
       <Card className="adm-section" flush>
         {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : data.zones.length === 0 ? <EmptyState title="Nenhuma região de frete" /> : (

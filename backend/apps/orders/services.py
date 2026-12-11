@@ -72,6 +72,8 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
                 shipping_provider=quote.shipping_provider,
                 shipping_service_id=quote.shipping_service_id,
                 shipping_service=quote.shipping_service[:120],
+                shipping_quoted_cents=quote.shipping_quoted_cents,
+                free_shipping_rule=quote.free_shipping_rule[:80],
                 billing_type=billing_type,
                 accepted_terms={"version": STORE_TERMS_VERSION, "accepted_at": timezone.now().isoformat(), "ip": ip,
                                 "member_via_subscription": subscription_key or None},

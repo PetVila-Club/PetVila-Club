@@ -201,7 +201,7 @@ export default function Checkout() {
                   <ShippingOptions options={quote.shipping_options!} value={quote.shipping_service_id ?? null}
                     onChange={setService} />
                 )}
-                <div className="summary__row"><span>Frete{quote.zone ? ` (${quote.zone})` : ''}</span><span>{quote.coupon?.valid && quote.coupon.shipping_discount_cents > 0 ? 'Grátis (cupom)' : money(quote.shipping_cents)}</span></div>
+                <div className="summary__row"><span>Frete{quote.zone ? ` (${quote.zone})` : ''}</span><span>{quote.free_shipping_rule ? <>{(quote.shipping_quoted_cents ?? 0) > 0 && <s className="muted">{money(quote.shipping_quoted_cents ?? 0)}</s>} Grátis</> : quote.coupon?.valid && quote.coupon.shipping_discount_cents > 0 ? 'Grátis (cupom)' : money(quote.shipping_cents)}</span></div>
                 <form className="coupon-row" onSubmit={(e) => { e.preventDefault(); setCoupon(couponInput.trim().toUpperCase()); }}>
                   <input aria-label="Cupom de desconto" placeholder="Cupom de desconto" value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value.toUpperCase())} />

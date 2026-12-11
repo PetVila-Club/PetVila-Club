@@ -383,6 +383,94 @@ def shipping_zone_detail(request, pk: int):
     return Response({"zones": _zones(), "can_edit": True})
 
 
+# ---------------------------------------------------------------- regras de frete grátis
+
+FREE_SHIPPING_EDIT = (Roles.GESTOR, Roles.FINANCEIRO)
+
+
+class FreeShippingRuleInput(serializers.Serializer):
+    name = serializers.CharField(max_length=80)
+    is_active = serializers.BooleanField(required=False)
+    max_quote_cents = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    min_merchandise_cents = serializers.IntegerField(min_value=0, required=False, allow_null=True)
+    options = serializers.ChoiceField(choices=["all", "cheapest"], required=False)
+    audience = serializers.ChoiceField(choices=["all", "members"], required=False)
+    cep_start = serializers.RegexField(r"^(\d{8})?$", required=False, allow_blank=True)
+    cep_end = serializers.RegexField(r"^(\d{8})?$", required=False, allow_blank=True)
+    starts_on = serializers.DateField(required=False, allow_null=True)
+    ends_on = serializers.DateField(required=False, allow_null=True)
+
+
+def _check_rule(rule) -> None:
+    if bool(rule.cep_start) != bool(rule.cep_end):
+        raise DomainError("Preencha o CEP inicial e o final, ou deixe os dois vazios.")
+    if rule.cep_start and rule.cep_start > rule.cep_end:
+        raise DomainError("O CEP inicial precisa ser menor ou igual ao final.")
+    if rule.starts_on and rule.ends_on and rule.starts_on > rule.ends_on:
+        raise DomainError("A data final precisa ser igual ou depois da inicial.")
+    if rule.max_quote_cents is None and not rule.min_merchandise_cents and not rule.cep_start \
+            and rule.audience == "all":
+        raise DomainError("Defina pelo menos uma condição (valor do frete, valor do pedido, CEP ou só membros). "
+                          "Sem condição, todo frete da loja sairia grátis.")
+
+
+def _free_shipping_payload(user) -> dict:
+    from django.db.models import Count, F, Sum
+
+    from apps.orders.models import FreeShippingRule, Order
+
+    since = timezone.now() - timezone.timedelta(days=30)
+    usage = {row["free_shipping_rule"]: row for row in (
+        Order.objects.filter(paid_at__gte=since).exclude(free_shipping_rule="")
+        .values("free_shipping_rule").annotate(orders=Count("id"), absorbed=Sum(F("shipping_quoted_cents") - F("shipping_cents"))))}
+    today = timezone.localdate()
+    rules = []
+    for r in FreeShippingRule.objects.all():
+        u = usage.get(r.name, {})
+        rules.append({"id": r.pk, "name": r.name, "is_active": r.is_active, "max_quote_cents": r.max_quote_cents,
+                      "min_merchandise_cents": r.min_merchandise_cents, "options": r.options, "audience": r.audience,
+                      "cep_start": r.cep_start, "cep_end": r.cep_end, "starts_on": r.starts_on, "ends_on": r.ends_on,
+                      "summary": r.describe(), "in_effect": r.is_active and r.in_period(today),
+                      "orders_30d": u.get("orders", 0), "absorbed_30d_cents": u.get("absorbed") or 0})
+    return {"rules": rules, "can_edit": has_role(user, *FREE_SHIPPING_EDIT)}
+
+
+@api_view(["GET", "POST"])
+def free_shipping_rules(request):
+    from apps.orders.models import FreeShippingRule
+
+    require_role(request.user, *Roles.ALL)
+    if request.method == "POST":
+        require_role(request.user, *FREE_SHIPPING_EDIT)
+        data = FreeShippingRuleInput(data=request.data)
+        data.is_valid(raise_exception=True)
+        rule = FreeShippingRule(**data.validated_data)
+        _check_rule(rule)
+        rule.save()
+        audit(request.user, "free_shipping_rule_created", rule, changes={"name": rule.name, "summary": rule.describe()})
+    return Response(_free_shipping_payload(request.user))
+
+
+@api_view(["PATCH", "DELETE"])
+def free_shipping_rule_detail(request, pk: int):
+    from apps.orders.models import FreeShippingRule
+
+    require_role(request.user, *FREE_SHIPPING_EDIT)
+    rule = get_object_or_404(FreeShippingRule, pk=pk)
+    if request.method == "DELETE":
+        audit(request.user, "free_shipping_rule_deleted", rule, changes={"name": rule.name, "summary": rule.describe()})
+        rule.delete()
+        return Response(_free_shipping_payload(request.user))
+    data = FreeShippingRuleInput(data=request.data, partial=True)
+    data.is_valid(raise_exception=True)
+    for k, val in data.validated_data.items():
+        setattr(rule, k, val)
+    _check_rule(rule)
+    rule.save()
+    audit(request.user, "free_shipping_rule_updated", rule, changes={k: str(v) for k, v in data.validated_data.items()})
+    return Response(_free_shipping_payload(request.user))
+
+
 # ---------------------------------------------------------------- vagas da composição do box
 
 
