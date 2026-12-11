@@ -10,6 +10,13 @@ Desde o PR deste guia, o painel abre em **https://gestao.petvilaclub.com.br/admi
 - **Fora das buscas.** O subdomínio responde com `X-Robots-Tag: noindex, nofollow`.
 - **Dá para trancar depois** (lista de IPs ou senha extra no Caddy) sem afetar a loja.
 
+## Atenção: Caddy da VPS de produção
+
+Na VPS (srv2125659) o Caddy **não** usa o `deploy/Caddyfile` do repositório: a fonte ativa é
+`/opt/petvila-infra/caddy/Caddyfile` (ver `infra/caddy/README.md`), compartilhada com o Paperclip. O bloco do
+`gestao` foi incluído nesse arquivo à mão (validar com `caddy validate` e aplicar com `caddy reload`). O
+redirecionamento `store…/admin` → `gestao…` é feito pelo frontend (`src/lib/hosts.ts`), então não depende do Caddy.
+
 ## Como funciona
 
 - `deploy/Caddyfile`: `store…/admin/*` redireciona (308) para `gestao…` com o mesmo caminho e parâmetros;
