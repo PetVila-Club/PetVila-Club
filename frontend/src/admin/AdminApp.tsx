@@ -107,7 +107,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Financeiro',
     items: [
-      { to: '/admin/cobrancas', label: 'Cobranças e estornos', icon: '$', show: (me) => !!me.can.payments_view },
+      { to: '/admin/cobrancas', label: 'Vendas e cobranças', icon: '$', show: (me) => !!me.can.payments_view },
       { to: '/admin/resultado', label: 'Resultado', icon: '≋', show: (me) => me.can.finance },
     ],
   },

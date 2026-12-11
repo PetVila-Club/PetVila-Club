@@ -197,3 +197,79 @@ def expire_unpaid_orders() -> int:
         if cancel_unpaid_order(order.pk, reason="Pedido expirado sem pagamento"):
             count += 1
     return count
+
+
+# ---------------- Cancelar pedido pago que ainda não saiu ----------------
+
+UNSHIPPED = ("pending", "picking", "divergent", "checked")
+
+
+def paid_cancel_check(order: Order) -> dict:
+    """Diz se o pedido pago pode ser cancelado pelo /admin e quanto ainda falta devolver ao cliente."""
+    from apps.payments.models import Refund
+
+    out = {"allowed": False, "reason": "", "refunded_cents": 0, "remaining_cents": 0}
+    if order.status not in (Order.Status.PAID, Order.Status.FULFILLING, Order.Status.REFUNDED) or order.paid_at is None:
+        out["reason"] = "Só pedidos pagos que ainda não foram expedidos."
+        return out
+    payment = order.payments.exclude(status="DELETED").order_by("-created_at").first()
+    if payment is not None:
+        pending = sum(r.value_cents for r in payment.refunds.filter(status=Refund.Status.REQUESTED))
+        out["refunded_cents"] = payment.refunded_cents
+        out["remaining_cents"] = max(0, payment.value_cents - payment.refunded_cents - pending)
+    for s in order.shipments.all():
+        if s.status not in UNSHIPPED and s.status != "canceled":
+            out["reason"] = f"A expedição {s.number} já saiu ({s.get_status_display()}). Use devolução/ocorrência."
+            return out
+        if s.status != "canceled" and s.label_provider == "melhorenvio" and s.label_external_id:
+            out["reason"] = f"Cancele antes a etiqueta do Melhor Envio da expedição {s.number}."
+            return out
+        if s.fiscal_documents.filter(status="authorized").exists():
+            out["reason"] = f"A expedição {s.number} tem NF-e autorizada. Cancele a nota antes."
+            return out
+    out["allowed"] = True
+    return out
+
+
+def cancel_paid_order(order_id: int, *, actor, reason: str, refund_remaining: bool, key: str) -> Order:
+    """Cancela um pedido pago antes do envio: devolve o restante pelo Asaas (se pedido), cancela a expedição,
+    libera o estoque reservado e devolve créditos usados."""
+    from apps.core.services import Roles, require_role
+    from apps.logistics.models import Shipment
+
+    require_role(actor, Roles.GESTOR, Roles.FINANCEIRO)
+    reason = (reason or "").strip()
+    if not reason:
+        raise DomainError("Informe o motivo do cancelamento.")
+    order = Order.objects.get(pk=order_id)
+    check = paid_cancel_check(order)
+    if not check["allowed"]:
+        raise DomainError(check["reason"])
+    if refund_remaining and check["remaining_cents"] > 0:
+        from apps.payments.services import request_refund
+
+        payment = order.payments.exclude(status="DELETED").order_by("-created_at").first()
+        request_refund(payment, check["remaining_cents"], actor=actor, reason=f"Cancelamento do pedido: {reason}",
+                       key=f"cancel-order:{order.pk}:{key}")
+    with transaction.atomic():
+        order = Order.objects.select_for_update().get(pk=order_id)
+        if order.status == Order.Status.CANCELED:
+            return order
+        for s in order.shipments.select_for_update().filter(status__in=UNSHIPPED):
+            s.status = Shipment.Status.CANCELED
+            s.save(update_fields=["status", "updated_at"])
+            audit(actor, "shipment_canceled", s, reason=reason)
+        for line in order.lines.all():
+            stock.release(line.reserve_key, actor=actor, reason=f"Pedido cancelado: {reason}")
+        order.status = Order.Status.CANCELED
+        order.canceled_at = timezone.now()
+        order.save(update_fields=["status", "canceled_at", "updated_at"])
+        if order.credit_cents and not order.credit_entries.filter(kind=StoreCreditEntry.Kind.ORDER_RETURN).exists():
+            StoreCreditEntry.objects.create(user=order.user, kind=StoreCreditEntry.Kind.ORDER_RETURN,
+                                            amount_cents=order.credit_cents, order=order, note=f"Pedido {order.number} cancelado")
+    audit(actor, "paid_order_canceled", order, reason=reason,
+          changes={"refunded_remaining_cents": check["remaining_cents"] if refund_remaining else 0})
+    from apps.notifications import services as emails
+
+    emails.order_canceled(order, reason)
+    return order

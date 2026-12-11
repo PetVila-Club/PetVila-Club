@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from apps.notifications import admin_api as emails
 
-from . import api_keys, banners, billing, customers, fiscal_admin, fulfillment, operations, recurring, settings_admin, shipping_admin, team, views
+from . import api_keys, banners, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -46,6 +46,7 @@ urlpatterns = [
     path("orders/<int:pk>/", operations.order_detail, name="admin-order-detail"),
     path("shipments/<int:pk>/", operations.shipment_detail, name="admin-shipment-detail"),
     path("orders/<int:pk>/cancel/", views.order_cancel, name="admin-order-cancel"),
+    path("orders/<int:pk>/cancel-paid/", views.order_cancel_paid, name="admin-order-cancel-paid"),
     path("kits/<int:pk>/<str:verb>/", views.kit_action, name="admin-kit-action"),
     path("shipments/<int:pk>/shipping-options/", shipping_admin.shipment_shipping_options, name="admin-shipment-options"),
     path("shipments/<int:pk>/<str:verb>/", views.shipment_action, name="admin-shipment-action"),
@@ -94,6 +95,7 @@ urlpatterns = [
     path("free-shipping-rules/<int:pk>/", settings_admin.free_shipping_rule_detail, name="admin-free-shipping-rule"),
     path("composition-slots/<int:pk>/", settings_admin.composition_slots, name="admin-composition-slots"),
     path("payments/", billing.payments_list, name="admin-payments"),
+    path("sales/", sales.sales_list, name="admin-sales"),
     path("payments/<int:pk>/", billing.payment_detail, name="admin-payment-detail"),
     path("payments/<int:pk>/refund/", billing.payment_refund, name="admin-payment-refund"),
     path("payments/<int:pk>/sync/", billing.payment_sync, name="admin-payment-sync"),
