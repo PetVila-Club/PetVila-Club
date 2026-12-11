@@ -52,7 +52,7 @@ export default function Team() {
         <div className="adm-callout adm-section adm-team-created" role="status">
           {created.password ? (
             <>
-              <p><strong>Acesso de {created.name} pronto.</strong> Envie para a pessoa o endereço <code>store.petvilaclub.com.br/admin</code>,
+              <p><strong>Acesso de {created.name} pronto.</strong> Envie para a pessoa o endereço <code>{window.location.host}/admin</code>,
                 o e-mail <code>{created.email}</code> e a senha provisória abaixo. Ela só aparece agora.</p>
               <div className="adm-row adm-team-pass">
                 <code>{created.password}</code>
