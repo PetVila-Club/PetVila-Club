@@ -52,7 +52,7 @@ function RuleForm({ rule, onClose, onSaved }: { rule: Partial<FreeShippingRule>;
         <Field label="Válida a partir de (opcional)"><input type="date" value={r.starts_on || ''} onChange={(e) => set({ starts_on: e.target.value || null })} /></Field>
         <Field label="Válida até (opcional)"><input type="date" value={r.ends_on || ''} onChange={(e) => set({ ends_on: e.target.value || null })} /></Field>
         <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!r.is_active} onChange={(e) => set({ is_active: e.target.checked })} /> Ativa</label>
-        <p className="adm-muted adm-field--wide">O frete grátis é custo da PetVila: o valor cotado entra no Resultado do mês como frete das entregas da loja. Vale para a loja avulsa; os boxes do Club já têm frete grátis.</p>
+        <p className="adm-muted adm-field--wide">O frete grátis é custo da PetVila: o valor cotado entra no Resultado do mês como frete das entregas da loja. Vale para a loja e para a ração todo mês; os boxes do Club já têm frete grátis.</p>
       </div>
     </Drawer>
   );
@@ -63,7 +63,7 @@ export function FreeShippingCard() {
   const [open, setOpen] = useState<Partial<FreeShippingRule> | null>(null);
   return (
     <>
-      <Card className="adm-section" flush title="Frete grátis" subtitle="Quando o frete sai grátis no checkout da loja. Basta uma regra ativa valer para o cliente não pagar aquela opção de frete."
+      <Card className="adm-section" flush title="Frete grátis" subtitle="Quando o frete sai grátis na loja e na ração todo mês. Basta uma regra ativa valer para o cliente não pagar aquela opção de frete."
         actions={data?.can_edit && <Btn variant="primary" onClick={() => setOpen({})}>Nova regra</Btn>}>
         {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : data.rules.length === 0 ? (
           <EmptyState title="Nenhuma regra de frete grátis">Ex.: frete cotado até R$ 15,00 sai grátis.</EmptyState>

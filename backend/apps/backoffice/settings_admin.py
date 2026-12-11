@@ -40,7 +40,7 @@ def settings_list(request):
         default, description = DEFAULT_SETTINGS.get(key, (None, ""))
         s = stored.get(key)
         rows.append({"key": key, "value": s.value if s else default, "default": default,
-                     "description": (s.description if s and s.description else description),
+                     "description": description or (s.description if s else ""),  # texto do código é o atual
                      "customized": s is not None, "updated_at": s.updated_at if s else None,
                      "type": type(default if default is not None else (s.value if s else "")).__name__})
     return Response({"settings": rows, "can_edit": has_role(request.user, *CONFIG_EDIT)})
@@ -326,61 +326,6 @@ def taxonomy_item(request, kind: str, pk: int | None = None):
         obj.save()
         audit(request.user, f"{kind}_updated", obj, changes={k: str(val) for k, val in v.items()})
     return Response(_taxonomy_payload(request.user))
-
-
-# ---------------------------------------------------------------- zonas de frete
-
-
-class ZoneInput(serializers.Serializer):
-    name = serializers.CharField(max_length=80)
-    cep_start = serializers.RegexField(r"^\d{8}$")
-    cep_end = serializers.RegexField(r"^\d{8}$")
-    price_cents = serializers.IntegerField(min_value=0)
-    eta_days = serializers.IntegerField(min_value=0, max_value=60)
-    free_above_cents = serializers.IntegerField(min_value=0, required=False, allow_null=True)
-    is_active = serializers.BooleanField(required=False)
-
-
-def _zones():
-    from apps.orders.models import ShippingZone
-
-    return [{"id": z.pk, "name": z.name, "cep_start": z.cep_start, "cep_end": z.cep_end, "price_cents": z.price_cents,
-             "eta_days": z.eta_days, "free_above_cents": z.free_above_cents, "is_active": z.is_active}
-            for z in ShippingZone.objects.order_by("cep_start")]
-
-
-@api_view(["GET", "POST"])
-def shipping_zones(request):
-    from apps.orders.models import ShippingZone
-
-    require_role(request.user, *Roles.ALL)
-    if request.method == "POST":
-        require_role(request.user, Roles.GESTOR, Roles.OPERACAO)
-        data = ZoneInput(data=request.data)
-        data.is_valid(raise_exception=True)
-        v = data.validated_data
-        if v["cep_start"] > v["cep_end"]:
-            raise DomainError("O CEP inicial precisa ser menor ou igual ao final.")
-        z = ShippingZone.objects.create(**v)
-        audit(request.user, "shipping_zone_created", z, changes={"name": z.name})
-    return Response({"zones": _zones(), "can_edit": has_role(request.user, Roles.GESTOR, Roles.OPERACAO)})
-
-
-@api_view(["PATCH"])
-def shipping_zone_detail(request, pk: int):
-    from apps.orders.models import ShippingZone
-
-    require_role(request.user, Roles.GESTOR, Roles.OPERACAO)
-    z = get_object_or_404(ShippingZone, pk=pk)
-    data = ZoneInput(data=request.data, partial=True)
-    data.is_valid(raise_exception=True)
-    for k, val in data.validated_data.items():
-        setattr(z, k, val)
-    if z.cep_start > z.cep_end:
-        raise DomainError("O CEP inicial precisa ser menor ou igual ao final.")
-    z.save()
-    audit(request.user, "shipping_zone_updated", z, changes={k: str(v) for k, v in data.validated_data.items()})
-    return Response({"zones": _zones(), "can_edit": True})
 
 
 # ---------------------------------------------------------------- regras de frete grátis
