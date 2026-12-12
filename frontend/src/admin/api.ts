@@ -386,3 +386,43 @@ export interface AgentChangeRequest {
   status: 'pending' | 'applied' | 'failed' | 'rejected'; status_label: string; created_at: string;
   decided_at: string | null; decided_by: string | null; decision_note: string; result_status: number | null; result: unknown;
 }
+
+/** Foto ou vídeo da comunidade (envio da equipe ou do assinante). */
+export interface AdminCommunityMedia {
+  id: number; kind: 'photo' | 'video'; url: string; poster_url: string; caption: string; credit: string;
+  source: 'team' | 'subscriber'; source_label: string; status: 'pending' | 'approved' | 'rejected' | 'archived'; status_label: string;
+  rejection_reason: string; show_in_store: boolean; in_store: boolean; position: number;
+  customer: number | null; customer_name: string | null; customer_email: string | null; dog: number | null; dog_name: string | null;
+  reviewed_by_name: string | null; reviewed_at: string | null; consent_accepted_at: string | null; consent_version: string;
+  consent_store: boolean; consent_social: boolean; consent_note: string;
+  processing: 'ready' | 'processing' | 'failed'; processing_error: string; width: number | null; height: number | null;
+  duration_seconds: string | null; size_bytes: number | null; created_at: string; updated_at: string;
+}
+export interface AdminCommunityList {
+  counts: Record<AdminCommunityMedia['status'], number>; ffmpeg: boolean;
+  limits: { video_seconds: number; video_mb: number; photo_mb: number; store_limit: number };
+  items: AdminCommunityMedia[];
+}
+
+/** Envia uma foto ou vídeo da equipe, com barra de progresso (vídeo de celular pode ser grande). */
+export function uploadCommunityMedia(fields: Record<string, string>, file: File, onProgress: (pct: number) => void): Promise<AdminCommunityMedia> {
+  const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '';
+  const form = new FormData();
+  Object.entries(fields).forEach(([k, v]) => form.append(k, v));
+  form.append('file', file);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${BASE}/api/v1/admin/community-media/`);
+    if (tokens.access) xhr.setRequestHeader('Authorization', `Bearer ${tokens.access}`);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
+    xhr.onload = () => {
+      let data: Record<string, unknown> = {};
+      try { data = JSON.parse(xhr.responseText); } catch { /* resposta vazia */ }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data as unknown as AdminCommunityMedia);
+      else if (xhr.status === 413) reject(new ApiError(413, 'Arquivo grande demais para o servidor.', data));
+      else reject(new ApiError(xhr.status, (data as { detail?: string }).detail || 'Não foi possível enviar o arquivo.', data));
+    };
+    xhr.onerror = () => reject(new ApiError(0, 'A conexão caiu durante o envio. Tente de novo.'));
+    xhr.send(form);
+  });
+}

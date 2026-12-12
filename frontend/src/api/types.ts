@@ -188,3 +188,20 @@ export interface HomeBannersResponse {
   autoplay_seconds: number;
   banners: HomeBanner[];
 }
+
+/** Foto ou vídeo de assinante aprovado para o carrossel "É sobre viver junto". */
+export interface CommunityMediaItem {
+  id: number;
+  kind: 'photo' | 'video';
+  url: string;
+  poster: string;
+  caption: string;
+  credit: string;
+  width: number | null;
+  height: number | null;
+}
+
+export interface CommunityMediaResponse {
+  placement: string;
+  items: CommunityMediaItem[];
+}
