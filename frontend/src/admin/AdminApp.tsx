@@ -11,6 +11,7 @@ import Audit from './pages/Audit';
 import Boards from './pages/Boards';
 import Banners from './pages/Banners';
 import Campaigns from './pages/Campaigns';
+import { CommunityCarouselAdmin, CommunityReview } from './pages/Community';
 import Costs from './pages/Costs';
 import Customers from './pages/Customers';
 import Dashboard from './pages/Dashboard';
@@ -63,6 +64,10 @@ const SECTIONS: Record<string, SectionTab[]> = {
     { path: '', label: 'Operação e integrações', element: <Settings /> },
     { path: 'categorias', label: 'Categorias e atributos', element: <Taxonomy /> },
   ],
+  comunidade: [
+    { path: '', label: 'Carrossel da loja', element: <CommunityCarouselAdmin /> },
+    { path: 'aprovar', label: 'Para aprovar', element: <CommunityReview /> },
+  ],
   equipe: [
     { path: '', label: 'Equipe e acessos', element: <Team /> },
     { path: 'aprovacoes', label: 'Aprovações dos agentes', element: <AgentApprovals /> },
@@ -101,6 +106,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { to: '/admin/campanhas', label: 'Campanhas e cupons', icon: '✚', show: (me) => me.can.marketing_view },
       { to: '/admin/banners', label: 'Banners da home', icon: '▭' },
+      { to: '/admin/comunidade', label: 'Fotos da Vila', icon: '❤' },
       { to: '/admin/emails', label: 'E-mails', icon: '✉', show: (me) => !!me.can.emails_view },
     ],
   },
