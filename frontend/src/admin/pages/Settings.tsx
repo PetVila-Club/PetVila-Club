@@ -113,7 +113,7 @@ function IntegrationsTab() {
       <Card title="E-mails" subtitle={`Provedor: ${e.provider}`} actions={<Badge tone={e.failed_7d ? 'warn' : 'ok'}>{e.failed_7d ? `${e.failed_7d} falha(s)` : 'Ok'}</Badge>}>
         <p>Enviados nos últimos 7 dias: {e.sent_7d} · na fila: {e.pending}</p>
         <p>Último envio: {e.last_sent_at ? dateTime(e.last_sent_at) : '—'}</p>
-        <p className="adm-muted">Remetente: {e.from}{e.reply_to && ` · respostas para ${e.reply_to}`}</p>
+        <p className="adm-muted">Remetente: {e.from}{e.reply_to && ` · respostas ${e.reply_to}`}</p>
         <p className="adm-muted">Modelos, histórico e reenvio ficam em Comunicação › E-mails.</p>
       </Card>
       <div style={{ gridColumn: '1 / -1' }}><NotaFiscalCard /></div>

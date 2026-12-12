@@ -27,6 +27,7 @@ import Stock from './pages/Stock';
 import Subscriptions from './pages/Subscriptions';
 import Support from './pages/Support';
 import Taxonomy from './pages/Taxonomy';
+import Contacts from './pages/Contacts';
 import Team from './pages/Team';
 import { AdminContext, Loading, Section, type SectionTab, useToasts } from './ui';
 
@@ -62,6 +63,7 @@ const SECTIONS: Record<string, SectionTab[]> = {
   configuracoes: [
     { path: '', label: 'Operação e integrações', element: <Settings /> },
     { path: 'categorias', label: 'Categorias e atributos', element: <Taxonomy /> },
+    { path: 'contatos', label: 'E-mails de contato', element: <Contacts /> },
   ],
   equipe: [
     { path: '', label: 'Equipe e acessos', element: <Team /> },

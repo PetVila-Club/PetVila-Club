@@ -13,7 +13,7 @@ import { cookies } from '../content/copy';
 
   <h2>Quem é o controlador dos dados</h2>
   <p>{site.legalName}, inscrita no CNPJ sob nº {site.cnpj}, responsável pela marca {site.name}.
-    Contato para assuntos de privacidade e dados pessoais: <a href={`mailto:${site.contactEmail}`}>{site.contactEmail}</a>.</p>
+    Contato para assuntos de privacidade e dados pessoais: <a href={`mailto:${site.emails.atendimento}`}>{site.emails.atendimento}</a>.</p>
 
   <h2>Quais dados coletamos</h2>
   <p>Ao se cadastrar nos Primeiros da Vila, você nos informa:</p>
@@ -111,7 +111,7 @@ import { cookies } from '../content/copy';
   </ul>
 
   <h2>Como pedir acesso, correção ou exclusão</h2>
-  <p>Escreva para <a href={`mailto:${site.contactEmail}`}>{site.contactEmail}</a> a partir do e-mail que você usou no cadastro, dizendo o que deseja. Se for necessário, podemos
+  <p>Escreva para <a href={`mailto:${site.emails.atendimento}`}>{site.emails.atendimento}</a> a partir do e-mail que você usou no cadastro, dizendo o que deseja. Se for necessário, podemos
     pedir alguma confirmação para garantir que o pedido é seu. Respondemos em até 15 dias.</p>
   <p>Se você só não quiser mais receber nossas mensagens, basta responder a qualquer uma delas pedindo para sair, ou
     escrever para o mesmo e-mail.</p>

@@ -6,6 +6,7 @@ import { Alert, Spinner } from '../components/common';
 import { PageHero } from '../components/PageHero';
 import { PaymentBox } from '../components/PaymentBox';
 import { useAuth } from '../lib/auth';
+import { MailLink, useContacts } from '../lib/contacts';
 
 export const FAQ = [
   { q: 'Como funciona a assinatura?', a: 'Você escolhe um dos três boxes (Vila Happy, para brincar; Vila Essential, para a rotina; Vila Care, para cuidar), a modalidade, cadastra seus cães e autoriza a cobrança mensal no cartão. A cada ciclo pago, a curadoria monta o box de cada cão a partir do perfil, revisa e envia com frete grátis. Tudo aparece na Minha Vila.' },
@@ -20,6 +21,7 @@ export const FAQ = [
 
 export function Help() {
   const { user } = useAuth();
+  const contacts = useContacts();
   return (
     <>
       <PageHero tone="patinha" label="Pode chegar, a gente ajuda" title="Como podemos" emphasis="ajudar?" art="dog">
@@ -29,8 +31,16 @@ export function Help() {
         <div>
           <p className="vila-label">Fale com a Vila</p>
           <h2 id="help-contact">Da primeira escolha ao pedido na sua casa.</h2>
-          <p>E-mail: contato@petvilaclub.com<br />Instagram: @petvilaclub</p>
+          <p>Instagram: @petvilaclub</p>
           <Link to={user ? '/minha-vila/atendimento' : '/entrar?next=/minha-vila/atendimento'} className="btn vila-button">Abrir solicitação com protocolo ↗</Link>
+          <dl className="vila-contacts">
+            {contacts.list.map((c) => (
+              <div key={c.key}>
+                <dt>{c.label}</dt>
+                <dd><MailLink to={c.email} /><span>{c.description}</span></dd>
+              </div>
+            ))}
+          </dl>
         </div>
         <FaqList items={FAQ} />
       </section>
@@ -48,6 +58,7 @@ export function FaqList({ items }: { items: { q: string; a: string }[] }) {
 }
 
 export function Privacy() {
+  const contacts = useContacts();
   return (
     <>
     <PageHero tone="chamego" label="Documentos" title="Política de" emphasis="privacidade" compact art={null} />
@@ -60,14 +71,15 @@ export function Privacy() {
       <h2>Com quem compartilhamos</h2>
       <p>Provedor de pagamento, transportadoras, emissor fiscal e serviços de hospedagem, apenas no necessário para cada finalidade.</p>
       <h2>Seus direitos</h2>
-      <p>Acesso, correção, portabilidade, exclusão e revogação de consentimento, solicitados em Minha Vila &gt; Atendimento, com protocolo e resposta rastreável. Registros sujeitos a retenção legal (por exemplo, fiscais) são preservados pelo prazo exigido, e a resposta explica o tratamento aplicado.</p>
-      <p className="small muted">Pet Vila Club LTDA · CNPJ 69.194.320/0001-26 · contato@petvilaclub.com</p>
+      <p>Acesso, correção, portabilidade, exclusão e revogação de consentimento, solicitados em Minha Vila &gt; Atendimento, com protocolo e resposta rastreável, ou pelo e-mail <MailLink to={contacts.email('atendimento')} />. Registros sujeitos a retenção legal (por exemplo, fiscais) são preservados pelo prazo exigido, e a resposta explica o tratamento aplicado.</p>
+      <p className="small muted">Pet Vila Club LTDA · CNPJ 69.194.320/0001-26 · <MailLink to={contacts.email('contato')} /></p>
     </div>
     </>
   );
 }
 
 export function Terms() {
+  const contacts = useContacts();
   return (
     <>
     <PageHero tone="chamego" label="Documentos" title="Termos de uso e" emphasis="contratação" compact art={null} />
@@ -85,6 +97,9 @@ export function Terms() {
       <p>Na modalidade Mensal, cancelamentos antes da data de corte impedem novas cobranças; após o corte, o ciclo já processado é cobrado e entregue. Nas modalidades com fidelidade, o cancelamento solicitado vale ao fim do período contratado e as mensalidades seguem até lá. A pausa só está disponível fora do período de fidelidade. A data de efeito é informada na tela e o histórico é preservado.</p>
       <h2>Compras avulsas</h2>
       <p>Produtos, quantidades, descontos, frete, prazo e total são exibidos antes da confirmação. Pedidos não pagos no prazo são cancelados e a reserva de estoque é liberada.</p>
+      <h2>Contato</h2>
+      <p>Pedidos, entregas, trocas e cancelamentos: <MailLink to={contacts.email('atendimento')} />. Acesso à conta e problemas no checkout: <MailLink to={contacts.email('suporte')} />. Cobranças e notas fiscais: <MailLink to={contacts.email('financeiro')} />.</p>
+      <p className="small muted">Pet Vila Club LTDA · CNPJ 69.194.320/0001-26 · <MailLink to={contacts.email('contato')} /></p>
     </div>
     </>
   );

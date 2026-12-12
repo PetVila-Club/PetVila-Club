@@ -47,13 +47,19 @@ Sem chave nenhuma, os e-mails só aparecem no log do backend (desenvolvimento).
    cat >> .env <<'ENV'
    RESEND_API_KEY=re_COLE_AQUI
    EMAIL_FROM=PetVila Club <nao-responda@petvilaclub.com.br>
-   EMAIL_REPLY_TO=contato@petvilaclub.com
    ENV
    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
    ```
 
 6. Confira: `curl -s https://store.petvilaclub.com.br/api/health/` deve mostrar `"email_provider": "resend"`.
    Depois use **Esqueci minha senha** na loja com o seu e-mail.
+
+## Para onde vai a resposta do cliente
+
+O remetente é sempre `nao-responda@petvilaclub.com.br` (domínio verificado no Resend, sem caixa de entrada).
+A resposta (reply-to) e o e-mail do rodapé de cada aviso saem do departamento responsável pelo assunto, configurado em
+**/admin → Configurações → E-mails de contato** (ver [contatos.md](contatos.md)). `EMAIL_REPLY_TO` no `.env` só é usado
+se o endereço de um departamento estiver vazio, o que não acontece com o padrão.
 
 ## Visual dos e-mails (/admin → Marketing → E-mails → aba Visual)
 

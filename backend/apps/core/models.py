@@ -92,3 +92,28 @@ class OperationalAlert(TimeStampedModel):
 
     def __str__(self):
         return f"[{self.get_kind_display()}] {self.title}"
+
+
+class ContactDirectory(models.Model):
+    """E-mails de contato por departamento e para onde vai a resposta de cada aviso. Linha única, editada no /admin.
+
+    No banco fica só o que difere do padrão de `apps.core.contacts` (como o visual dos e-mails).
+    """
+
+    emails = models.JSONField("e-mails por departamento", default=dict, blank=True)
+    reply_to = models.JSONField("resposta de cada aviso", default=dict, blank=True,
+                                help_text="Aviso → departamento que recebe a resposta do cliente.")
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+", verbose_name="alterado por")
+    updated_at = models.DateTimeField("alterado em", auto_now=True)
+
+    class Meta:
+        verbose_name = "e-mails de contato"
+        verbose_name_plural = "e-mails de contato"
+
+    def __str__(self):
+        return "E-mails de contato"
+
+    @classmethod
+    def current(cls) -> "ContactDirectory":
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
