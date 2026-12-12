@@ -133,3 +133,63 @@ def test_free_colors(api, auth, staff, seeded):
     assert b["bg_color"] == "#1a2b3c"
     live = next(x for x in public(api)["banners"] if x["cta_label"] == "Ver cor")
     assert live["colors"] == {"bg": "#1a2b3c", "text": "#ffffff", "button": "#e25d28"}
+
+
+def _section(api, section, department=""):
+    url = f"/api/v1/store/banners/?section={section}"
+    if department:
+        url += f"&department={department}"
+    return [b["title"] for b in api.get(url).json()["banners"]]
+
+
+def test_banners_by_store_section(api, auth, staff, seeded):
+    from apps.catalog.models import StoreCategory
+
+    dept = StoreCategory.objects.filter(parent__isnull=True).first()
+    sub = StoreCategory.objects.create(parent=dept, slug=f"{dept.slug}-sub", name="Sub")
+    other = StoreCategory.objects.create(slug="outro-dept", name="Outro")
+    g = auth(staff["gestor"])
+    body = {"title": "T", "cta_label": "Ver", "cta_url": "/loja"}
+    # banner antigo continua na home; seções novas começam vazias
+    assert _section(api, "loja") == [] and _section(api, "club") == []
+    assert g.post("/api/v1/admin/home-banners/", {**body, "name": "Club", "title": "Club", "section": "club"},
+                  format="json").status_code == 201
+    assert g.post("/api/v1/admin/home-banners/", {**body, "name": "Loja", "title": "Loja toda", "section": "loja"},
+                  format="json").status_code == 201
+    r = g.post("/api/v1/admin/home-banners/", {**body, "name": "D", "title": "Só dept", "section": "loja",
+                                                 "department": dept.slug}, format="json")
+    assert r.status_code == 201, r.content
+    # departamento só na Loja e precisa existir
+    assert g.post("/api/v1/admin/home-banners/", {**body, "name": "x", "section": "club", "department": dept.slug},
+                  format="json").status_code == 400
+    assert g.post("/api/v1/admin/home-banners/", {**body, "name": "x", "section": "loja", "department": "nao-existe"},
+                  format="json").status_code == 400
+    assert g.post("/api/v1/admin/home-banners/", {**body, "name": "x", "section": "xyz"},
+                  format="json").status_code == 400
+
+    assert _section(api, "club") == ["Club"]
+    assert "Club" not in _section(api, "home")
+    assert _section(api, "loja") == ["Loja toda"]
+    assert _section(api, "loja", dept.slug) == ["Só dept"]
+    assert _section(api, "loja", sub.slug) == ["Só dept"]  # subcategoria usa o banner do departamento
+    assert _section(api, "loja", other.slug) == ["Loja toda"]  # departamento sem banner usa os da loja toda
+    assert api.get("/api/v1/store/banners/?section=xyz").status_code == 400
+
+    # painel: lista por seção, contadores e ordem só dentro da seção
+    data = g.get(f"/api/v1/admin/home-banners/?section=loja&department={dept.slug}").json()
+    assert [b["title"] for b in data["banners"]] == ["Só dept"]
+    counts = {s["value"]: s for s in data["sections"]}
+    assert counts["loja"]["total"] == 2 and counts["club"]["live"] == 1
+    assert next(d for d in data["departments"] if d["slug"] == dept.slug)["total"] == 1
+    assert data["all_store"]["total"] == 1
+    second = g.post("/api/v1/admin/home-banners/", {**body, "name": "Club 2", "title": "Club 2", "section": "club"},
+                    format="json").json()
+    club = g.get("/api/v1/admin/home-banners/?section=club").json()["banners"]
+    ids = [b["id"] for b in club]
+    assert ids[-1] == second["id"]
+    r = g.post("/api/v1/admin/home-banners/order/", {"section": "club", "ids": ids[::-1]}, format="json")
+    assert [b["id"] for b in r.json()["banners"]] == ids[::-1]
+    assert _section(api, "club") == ["Club 2", "Club"]
+    # ids de outra seção não entram
+    assert g.post("/api/v1/admin/home-banners/order/", {"section": "club", "ids": ids + [r.json()["banners"][0]["id"] + 999]},
+                  format="json").status_code == 400

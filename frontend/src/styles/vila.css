@@ -78,6 +78,12 @@ body { background: var(--paper); }
 .vila-faq summary span { flex: 0 0 1.8rem; height: 1.8rem; display: grid; place-items: center; border-radius: 50%; background: var(--terra); color: var(--chamego); transition: transform 200ms; }
 .vila-faq details[open] summary span { transform: rotate(45deg); }
 .vila-faq details p { padding-top: 1rem; font-size: .95rem; }
+/* Canais de contato por departamento (Ajuda) */
+.vila-contacts { display: grid; gap: .9rem; margin: 2rem 0 0; max-width: 28rem; }
+.vila-contacts dt { font-weight: 800; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--terra); }
+.vila-contacts dd { margin: .15rem 0 0; display: grid; gap: .1rem; }
+.vila-contacts dd a { font-weight: 700; color: var(--fucinho); overflow-wrap: anywhere; }
+.vila-contacts dd span { font-size: .85rem; opacity: .8; }
 
 /* Cabeçalho das páginas internas (PageHero) */
 .vhero { position: relative; margin-top: -10rem; padding: 12.5rem 0 4rem; overflow: clip; background: var(--patinha); color: var(--fucinho); }

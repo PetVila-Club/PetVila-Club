@@ -93,6 +93,7 @@ urlpatterns = [
     path("taxonomy/", settings_admin.taxonomy, name="admin-taxonomy"),
     path("taxonomy/<str:kind>/", settings_admin.taxonomy_item, name="admin-taxonomy-create"),
     path("taxonomy/<str:kind>/<int:pk>/", settings_admin.taxonomy_item, name="admin-taxonomy-item"),
+    path("contacts/", settings_admin.contacts, name="admin-contacts"),
     path("free-shipping-rules/", settings_admin.free_shipping_rules, name="admin-free-shipping-rules"),
     path("free-shipping-rules/<int:pk>/", settings_admin.free_shipping_rule_detail, name="admin-free-shipping-rule"),
     path("composition-slots/<int:pk>/", settings_admin.composition_slots, name="admin-composition-slots"),

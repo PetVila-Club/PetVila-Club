@@ -9,7 +9,7 @@ import AgentApprovals from './pages/AgentApprovals';
 import Alerts from './pages/Alerts';
 import Audit from './pages/Audit';
 import Boards from './pages/Boards';
-import Banners from './pages/Banners';
+import Banners, { BANNER_SECTIONS } from './pages/Banners';
 import Campaigns from './pages/Campaigns';
 import { CommunityCarouselAdmin, CommunityReview } from './pages/Community';
 import Costs from './pages/Costs';
@@ -28,6 +28,7 @@ import Stock from './pages/Stock';
 import Subscriptions from './pages/Subscriptions';
 import Support from './pages/Support';
 import Taxonomy from './pages/Taxonomy';
+import Contacts from './pages/Contacts';
 import Team from './pages/Team';
 import { AdminContext, Loading, Section, type SectionTab, useToasts } from './ui';
 
@@ -63,11 +64,14 @@ const SECTIONS: Record<string, SectionTab[]> = {
   configuracoes: [
     { path: '', label: 'Operação e integrações', element: <Settings /> },
     { path: 'categorias', label: 'Categorias e atributos', element: <Taxonomy /> },
+    { path: 'contatos', label: 'E-mails de contato', element: <Contacts /> },
   ],
   comunidade: [
     { path: '', label: 'Carrossel da loja', element: <CommunityCarouselAdmin /> },
     { path: 'aprovar', label: 'Para aprovar', element: <CommunityReview /> },
   ],
+  // Banners da store: uma aba por seção da loja (a Home continua em /admin/banners).
+  banners: BANNER_SECTIONS.map((s) => ({ path: s.path, label: s.label, element: <Banners key={s.value} section={s.value} /> })),
   equipe: [
     { path: '', label: 'Equipe e acessos', element: <Team /> },
     { path: 'aprovacoes', label: 'Aprovações dos agentes', element: <AgentApprovals /> },
@@ -105,7 +109,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: 'Marketing',
     items: [
       { to: '/admin/campanhas', label: 'Campanhas e cupons', icon: '✚', show: (me) => me.can.marketing_view },
-      { to: '/admin/banners', label: 'Banners da home', icon: '▭' },
+      { to: '/admin/banners', label: 'Banners da store', icon: '▭' },
       { to: '/admin/comunidade', label: 'Fotos da Vila', icon: '❤' },
       { to: '/admin/emails', label: 'E-mails', icon: '✉', show: (me) => !!me.can.emails_view },
     ],
@@ -239,7 +243,6 @@ export default function AdminApp() {
               )))}
               <Route path="planos" element={<Plans />} />
               <Route path="campanhas" element={<Campaigns />} />
-              <Route path="banners" element={<Banners />} />
               <Route path="cobrancas" element={<Payments />} />
               <Route path="emails" element={<Emails />} />
               <Route path="auditoria" element={<Audit />} />

@@ -7,6 +7,7 @@ from apps.accounts.views import (AddressViewSet, ForgotPasswordView, LoginView, 
 from apps.backoffice.banners import public_banners
 from apps.community.me_views import MuralLikeView, MyMediaViewSet, mural
 from apps.community.views import store_media
+from apps.backoffice.settings_admin import public_contacts
 from apps.catalog.views import CategoryViewSet, ProductViewSet, StoreDepartmentViewSet, TagViewSet
 from apps.core.ops import export_view, metrics_view
 from apps.fiscal.views import focusnfe_webhook
@@ -49,6 +50,7 @@ urlpatterns = [
     path("store/banners/", public_banners, name="store-banners"),
     path("community/media/", store_media, name="community-media"),
     path("community/mural/", mural, name="community-mural-list"),
+    path("store/contacts/", public_contacts, name="store-contacts"),
     path("checkout/quote/", quote, name="quote"),
     path("checkout/store/", checkout, name="checkout-store"),
     path("checkout/subscription/", contract_kit_view, name="checkout-subscription"),

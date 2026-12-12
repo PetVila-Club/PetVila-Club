@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { api } from '../../api/client';
 import { Alert } from '../../components/common';
+import { SectionBanners } from '../../components/CampaignCarousel';
 import { PageHero } from '../../components/PageHero';
 import { useAuth } from '../../lib/auth';
 
@@ -26,6 +27,7 @@ export default function VilaLayout() {
     <PageHero tone="chamego" compact art="dog" label="Minha Vila" title="Oi," emphasis={`${user?.full_name.split(' ')[0] ?? ''}.`}>
       {user?.is_member && <p><span className="badge badge--brand">Membro do Club</span></p>}
     </PageHero>
+    <SectionBanners section="minha_vila" inline />
     <div className="wrap page vila">
       <div className="vila__grid">
         <nav className="vila__nav" aria-label="Minha Vila">

@@ -162,7 +162,7 @@ export interface Ticket {
   messages: { id: number; body: string; from_team: boolean; created_at: string }[]; created_at: string;
 }
 
-/** Banner do carrossel da home (editado em /admin/banners). */
+/** Banner da store: carrossel de uma seção da loja (editado em /admin/banners). */
 export interface HomeBanner {
   id: number;
   title: string;
@@ -184,7 +184,11 @@ export interface HomeBanner {
   colors?: { bg?: string; text?: string; emphasis?: string; button?: string; button_text?: string };
 }
 
+/** Seções da loja que têm banners próprios no /admin (Banners da store). */
+export type StoreSection = 'home' | 'loja' | 'club' | 'produto' | 'carrinho' | 'ajuda' | 'minha_vila';
+
 export interface HomeBannersResponse {
+  section?: StoreSection;
   autoplay_seconds: number;
   banners: HomeBanner[];
 }

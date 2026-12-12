@@ -10,6 +10,12 @@ export const site = {
   locale: 'pt_BR',
   instagram: 'petvilaclub',
   contactEmail: 'contato@petvilaclub.com',
+  /** E-mails por departamento (@petvilaclub.com). Na loja eles vêm do /admin; aqui a LP é estática. */
+  emails: {
+    contato: 'contato@petvilaclub.com',
+    atendimento: 'atendimento@petvilaclub.com',
+    parcerias: 'parcerias@petvilaclub.com',
+  },
   legalName: 'Pet Vila Club LTDA',
   cnpj: '69.194.320/0001-26',
   themeColor: '#E25D28',
