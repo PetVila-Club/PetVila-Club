@@ -92,6 +92,7 @@ export interface Lookups {
   cost_operations?: Option[];
   cost_formats?: Option[];
   cost_payment_methods?: Option[];
+  cost_allocations?: Option[];
   campaign_channels: Option[];
   campaign_statuses: Option[];
   coupon_kinds: Option[];
@@ -162,12 +163,32 @@ export interface BoxResult {
 export interface MonthResult {
   month: string;
   revenue: Revenue & { adjustment: number; total: number };
-  counts: { boxes: number; orders: number; payments: number };
+  counts: { boxes: number; orders: number; payments: number; food_cycles?: number; active_subscriptions?: number };
   lines: ResultLine[];
   boxes: BoxResult[];
   estimated_cogs_cents: number;
   /** Frete das entregas da loja: etiqueta ou cotação; absorbed = frete grátis pago pela PetVila. */
   store_freight?: { cost_cents: number; estimated_cents: number; absorbed_cents: number; free_orders: number; manual_per_order?: boolean };
+  centers?: CenterResult[];
+  corporate?: CorporateResult;
+  allocation_bases?: Record<string, Record<string, number>>;
+}
+export interface CostLine { name: string; category?: string; value_cents: number; estimated_cents?: number; method?: string }
+export interface CenterResult {
+  key: 'subscriptions' | 'store'; label: string; revenue_cents: number; refunds_cents: number; taxes_cents: number;
+  net_revenue_cents: number; cogs_cents: number; gross_margin_cents: number; fees_cents: number; variable_cents: number;
+  variable_items: CostLine[]; contribution_cents: number; direct_fixed_cents: number; direct_fixed_items: CostLine[];
+  result_before_allocation_cents: number; allocated_cents: number; allocated_items: CostLine[];
+  result_after_allocation_cents: number; gross_margin: number | null; contribution_margin: number | null;
+  after_allocation_margin: number | null;
+}
+export interface CorporateFixed extends CostLine {
+  id: number; kind: string; allocation_method: string; allocation_subscriptions_bp: number; allocated_cents: number;
+  kept_reason?: string; parts?: Record<string, number>;
+}
+export interface CorporateResult {
+  key: 'corporate'; label: string; fixed_cents: number; fixed_items: CorporateFixed[]; allocated_out_cents: number;
+  campaigns_cents: number; result_cents: number; reconciles: boolean;
 }
 export interface ResultPoint {
   month: string; revenue: Revenue & { adjustment: number; total: number }; gross_profit: number; contribution: number;
@@ -186,7 +207,8 @@ export interface CostItem {
   value_format_label: string; amount_cents: number; rate_bp: number; payment_method: string; payment_method_label: string;
   included_quantity: number | null; is_optional: boolean; plan: number | null; plan_name: string | null; starts_on: string;
   ends_on: string | null; notes: string; is_active: boolean; previous: number | null; previous_name: string | null;
-  updated_at?: string; change_reason?: string;
+  updated_at?: string; change_reason?: string; allocation_method: string; allocation_method_label?: string;
+  allocation_subscriptions_bp: number;
 }
 export interface CostChange {
   id: number; cost_item: number | null; cost_name: string; action: string; action_label: string;

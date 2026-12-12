@@ -96,7 +96,8 @@ export default function Costs() {
 
   const newCost = () => setDraft({
     kind: 'fixed', category: 'other', operation: 'all', value_format: 'money', amount_cents: 0, rate_bp: 0,
-    payment_method: '', starts_on: firstOfMonth(), is_active: true, is_optional: false,
+    payment_method: '', starts_on: firstOfMonth(), is_active: true, is_optional: false, allocation_method: 'corporate',
+    allocation_subscriptions_bp: 0,
   });
 
   return (
@@ -198,7 +199,8 @@ function CostDrawer({ draft, setDraft, busy, onSave, reload }: {
           </select>
         </Field>
         <Field label="Operação" hint="Corporativo = despesa compartilhada (tecnologia, contabilidade).">
-          <select value={draft.operation || 'all'} onChange={(e) => set({ operation: e.target.value })}>
+          <select value={draft.operation || 'all'} onChange={(e) => set({ operation: e.target.value,
+            allocation_method: ['corporate', 'all'].includes(e.target.value) ? draft.allocation_method : 'corporate' })}>
             {lookups?.cost_operations?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </Field>
@@ -207,7 +209,8 @@ function CostDrawer({ draft, setDraft, busy, onSave, reload }: {
             const k = e.target.value;
             set({ kind: k, value_format: k === 'percent_revenue' ? 'percent' : PERCENT_KINDS.includes(k) ? draft.value_format : 'money',
               payment_method: k === 'per_charge' ? draft.payment_method : '', plan: PLAN_KINDS.includes(k) ? draft.plan : null,
-              operation: k === 'per_shipment' ? 'subscriptions' : draft.operation });
+              operation: k === 'per_shipment' ? 'subscriptions' : draft.operation,
+              allocation_method: ['fixed', 'one_off'].includes(k) ? draft.allocation_method : 'corporate' });
           }}>
             {lookups?.cost_kinds.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
@@ -251,6 +254,24 @@ function CostDrawer({ draft, setDraft, busy, onSave, reload }: {
               {lookups?.plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </Field>
+        )}
+        {['fixed', 'one_off'].includes(kind) && ['corporate', 'all'].includes(draft.operation || 'all') && (
+          <>
+            <Field label="Rateio gerencial" hint="Como esta despesa compartilhada se divide entre Assinaturas e Loja nos Centros de resultado.">
+              <select value={draft.allocation_method || 'corporate'} onChange={(e) => set({ allocation_method: e.target.value })}>
+                {lookups?.cost_allocations?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </Field>
+            {draft.allocation_method === 'manual' && (
+              <Field label="Parte das Assinaturas" hint={`A Loja fica com ${fmt.pct(1 - (draft.allocation_subscriptions_bp || 0) / 10000, 2)}.`}>
+                <span className="adm-input-affix adm-input-affix--end">
+                  <input type="number" min={0} max={100} step="0.01" value={(draft.allocation_subscriptions_bp || 0) / 100}
+                    onChange={(e) => set({ allocation_subscriptions_bp: Math.round(Number(e.target.value) * 100) })} />
+                  <span>%</span>
+                </span>
+              </Field>
+            )}
+          </>
         )}
         <Field label="Vigente a partir de" hint="Data futura = custo previsto, ainda não entra no resultado."><input type="date" value={draft.starts_on || ''} onChange={(e) => set({ starts_on: e.target.value })} /></Field>
         <Field label="Vigente até" hint="Vazio = sem data para acabar."><input type="date" value={draft.ends_on || ''} onChange={(e) => set({ ends_on: e.target.value || null })} /></Field>
