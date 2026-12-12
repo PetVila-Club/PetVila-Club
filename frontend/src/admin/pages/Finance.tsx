@@ -35,12 +35,12 @@ export default function Finance() {
   return (
     <div>
       <PageHeader title="Resultado e margem"
-        subtitle="Faturamento, custos e margem do mês (regime de caixa: cobranças confirmadas no mês). Custos fixos, impostos e custos por box vêm do cadastro de Custos."
+        subtitle="Faturamento, custos e margem do mês (regime de caixa: cobranças confirmadas no mês). Custos fixos, impostos e custos por box vêm da Estrutura de custos. Taxa de pagamento: o valor efetivo do Asaas quando ele informa o líquido; senão, a tarifa cadastrada do meio de pagamento."
         actions={<>
           <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mês">
             {monthOptions.map((m) => <option key={m} value={m}>{fmt.month(m, true)}</option>)}
           </select>
-          <Link to="/admin/resultado/custos" className="adm-btn">Cadastrar custos</Link>
+          <Link to="/admin/financeiro/custos" className="adm-btn">Cadastrar custos</Link>
         </>} />
 
       {result.error && <ErrorBox error={result.error} retry={result.reload} />}

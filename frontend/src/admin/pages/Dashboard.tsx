@@ -55,7 +55,7 @@ export default function Dashboard() {
         )}
         {k.result_month_cents !== null && (
           <Kpi label="Resultado do mês" value={fmt.money(k.result_month_cents)} tone={(k.result_month_cents ?? 0) < 0 ? 'danger' : 'ok'}
-            hint={<Link to="/admin/resultado">ver DRE</Link>} />
+            hint={<Link to="/admin/financeiro">ver DRE</Link>} />
         )}
       </div>
 

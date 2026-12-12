@@ -6,25 +6,66 @@ from apps.catalog.models import SKU, Product
 from apps.inventory.models import StockLevel
 
 from .coupons import describe, uses_of
-from .models import Campaign, CostItem, Coupon, ProjectionScenario
+from .models import CostItemChange, Campaign, CostItem, Coupon, ProjectionScenario
 
 
 class CostItemSerializer(serializers.ModelSerializer):
     category_label = serializers.CharField(source="get_category_display", read_only=True)
     kind_label = serializers.CharField(source="get_kind_display", read_only=True)
+    operation_label = serializers.CharField(source="get_operation_display", read_only=True)
+    value_format_label = serializers.CharField(source="get_value_format_display", read_only=True)
+    payment_method_label = serializers.CharField(source="get_payment_method_display", read_only=True)
     plan_name = serializers.CharField(source="plan.name", read_only=True, default=None)
+    nature = serializers.CharField(read_only=True)
+    previous_name = serializers.CharField(source="previous.name", read_only=True, default=None)
+    change_reason = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=500)
 
     class Meta:
         model = CostItem
-        fields = ["id", "name", "category", "category_label", "kind", "kind_label", "amount_cents", "rate_bp", "plan",
-                  "plan_name", "starts_on", "ends_on", "notes", "is_active", "updated_at"]
+        fields = ["id", "name", "description", "category", "category_label", "kind", "kind_label", "nature",
+                  "operation", "operation_label", "value_format", "value_format_label", "amount_cents", "rate_bp",
+                  "payment_method", "payment_method_label", "included_quantity", "is_optional", "plan", "plan_name",
+                  "starts_on", "ends_on", "notes", "is_active", "previous", "previous_name", "updated_at",
+                  "change_reason"]
+        read_only_fields = ["previous"]
 
     def validate(self, attrs):
-        fields = ["name", "category", "kind", "amount_cents", "rate_bp", "starts_on", "ends_on", "is_active"]
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        fields = ["name", "category", "kind", "operation", "value_format", "amount_cents", "rate_bp", "payment_method",
+                  "included_quantity", "plan", "starts_on", "ends_on", "is_active"]
         data = {f: getattr(self.instance, f) for f in fields} if self.instance else {}
         data.update({k: v for k, v in attrs.items() if k in fields})
-        CostItem(**data).clean()
+        probe = CostItem(**data)
+        try:
+            probe.clean()
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"detail": " ".join(exc.messages)}) from exc
+        if probe.value_format != attrs.get("value_format", probe.value_format):
+            attrs["value_format"] = probe.value_format
         return attrs
+
+    def create(self, validated_data):
+        validated_data.pop("change_reason", None)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        validated_data.pop("change_reason", None)
+        return super().update(instance, validated_data)
+
+
+class CostItemChangeSerializer(serializers.ModelSerializer):
+    action_label = serializers.CharField(source="get_action_display", read_only=True)
+    actor_name = serializers.SerializerMethodField()
+    changed_fields = serializers.ListField(read_only=True)
+
+    class Meta:
+        model = CostItemChange
+        fields = ["id", "cost_item", "cost_name", "action", "action_label", "before", "after", "changed_fields",
+                  "reason", "effective_from", "actor_name", "created_at"]
+
+    def get_actor_name(self, obj):
+        return (obj.actor.full_name or obj.actor.email) if obj.actor else None
 
 
 def _order_stats(orders):

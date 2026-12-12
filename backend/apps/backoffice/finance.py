@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from apps.core.services import get_setting
 
+from .fincalc import apply_rate, round_cents
 from .models import Campaign, CostItem, month_start
 
 DEFAULT_FEE_RATE = 0.035  # usado só sem histórico de valor líquido do Asaas
@@ -97,8 +98,12 @@ def fee_rate() -> float:
     return float(get_setting("payment_fee_rate", DEFAULT_FEE_RATE) or DEFAULT_FEE_RATE)
 
 
-def cost_items_for(month: date) -> list[CostItem]:
-    return [c for c in CostItem.objects.select_related("plan") if c.active_in(month)]
+BOX_UNIT_KINDS = (CostItem.Kind.PER_BOX, CostItem.Kind.PER_SHIPMENT)
+
+
+def cost_items_for(month: date, include_optional: bool = False) -> list[CostItem]:
+    return [c for c in CostItem.objects.select_related("plan") if c.active_in(month)
+            and (include_optional or not c.is_optional)]
 
 
 def campaign_spend_for(month: date) -> int:
@@ -155,6 +160,7 @@ def month_result(month: date) -> dict:
                                            status__in=paid_statuses).select_related("subscription"))
     revenue = {"club": 0, "food": 0, "store": 0, "adjustment": 0}
     fees = 0
+    no_net: list = []  # cobranças sem valor líquido do provedor: taxa vem das tarifas cadastradas
     for p in payments:
         if p.purpose == "order":
             revenue["store"] += p.value_cents
@@ -167,7 +173,7 @@ def month_result(month: date) -> dict:
         if p.net_value_cents is not None:
             fees += max(0, p.value_cents - p.net_value_cents)
         else:
-            fees += int(p.value_cents * fee_rate())
+            no_net.append(p)
     # Pedido pago todo com crédito PetVila não passa pelo provedor, mas é venda do mês.
     credit_only = Order.objects.filter(paid_at__date__gte=first, paid_at__date__lte=last, payments__isnull=True)
     revenue["store"] += sum(o.total_cents for o in credit_only)
@@ -207,15 +213,21 @@ def month_result(month: date) -> dict:
             row["estimated_cogs_cents"] += cost
     boxes_count = sum(r["boxes"] for r in by_box.values())
 
-    # Custos cadastrados
-    items = cost_items_for(first)
+    # Custos cadastrados (fonte única: Financeiro › Estrutura de custos)
+    items = [i for i in cost_items_for(first) if not i.is_optional]
+    op_revenue = {"subscriptions": revenue["club"] + revenue["adjustment"], "store": revenue["store"] + revenue["food"]}
+    op_revenue["all"] = gross
+    op_revenue["corporate"] = gross
+    gateway = [i for i in items if i.kind == CostItem.Kind.PER_CHARGE and i.payment_method]
+    fees += gateway_fees(no_net, gateway)
+    month_counts = _month_counts(first, last, payments, cycles, store_orders)
     taxes = 0
     variable: list[dict] = []
     fixed: list[dict] = []
     per_box_by_plan: dict[int | None, int] = defaultdict(int)
     for item in items:
         if item.kind == CostItem.Kind.PERCENT_REVENUE:
-            value = gross * item.rate_bp // 10000
+            value = apply_rate(op_revenue.get(item.operation, gross), item.rate_bp)
             if item.category == CostItem.Category.TAXES:
                 taxes += value
             else:
@@ -230,6 +242,13 @@ def month_result(month: date) -> dict:
             variable.append({"name": item.name, "category": item.category, "value_cents": value})
         elif item.kind == CostItem.Kind.PER_ORDER:
             variable.append({"name": item.name, "category": item.category, "value_cents": item.amount_cents * orders_count})
+        elif item.kind in (CostItem.Kind.PER_ITEM, CostItem.Kind.PER_SHIPMENT, CostItem.Kind.PER_INVOICE) or (
+                item.kind == CostItem.Kind.PER_CHARGE and not item.payment_method):
+            value, estimated = _counted_cost(item, month_counts)
+            variable.append({"name": item.name, "category": item.category, "value_cents": value,
+                             **({"estimated_cents": estimated} if estimated else {})})
+        elif item.kind == CostItem.Kind.PER_CHARGE:
+            continue  # tarifa do meio de pagamento: já entrou em "Taxas de pagamento"
         else:
             fixed.append({"name": item.name, "category": item.category, "value_cents": item.amount_cents,
                           "kind": item.kind})
@@ -294,6 +313,82 @@ def month_result(month: date) -> dict:
     }
 
 
+def gateway_fees(payments, rules: list[CostItem]) -> int:
+    """Taxa das cobranças sem valor líquido do provedor.
+
+    Usa a tarifa cadastrada do meio de pagamento (ex.: Pix R$ 0,79; cartão 2,49% + R$ 0,49). Sem tarifa cadastrada
+    para o meio, usa a taxa média histórica (fee_rate). Quando o Asaas informa o líquido, vale o valor efetivo.
+    """
+    total = 0
+    fallback = None
+    for p in payments:
+        rule = next((r for r in rules if r.payment_method == p.billing_type), None)
+        if rule is not None:
+            total += rule.rule().charge_cents(1, p.value_cents)
+        else:
+            if fallback is None:
+                fallback = fee_rate()
+            total += round_cents(p.value_cents * fallback)
+    return total
+
+
+def _operation_of_payment(p) -> str:
+    if p.purpose == "order" or (p.subscription and p.subscription.kind == "food"):
+        return "store"
+    return "subscriptions"
+
+
+def _month_counts(first: date, last: date, payments, cycles, store_orders) -> dict:
+    """Quantidades do mês que os custos por cobrança, envio, nota e item usam."""
+    from apps.fiscal.models import FiscalDocument
+    from apps.logistics.models import Shipment
+    from apps.orders.models import OrderLine
+
+    charges = defaultdict(lambda: {"count": 0, "value": 0})
+    for p in payments:
+        op = _operation_of_payment(p)
+        for key in (op, "all"):
+            charges[key]["count"] += 1
+            charges[key]["value"] += p.value_cents
+    kit_cycles = [c for c in cycles if c.subscription.kind != "food"]
+    shipments = list(Shipment.objects.filter(cycle_id__in=[c.pk for c in kit_cycles], resend_of__isnull=True)
+                     .exclude(status="canceled").values("cycle_id", "label_cost_cents"))
+    cycle_plan = {c.pk: (c.plan_id or c.subscription.plan_id) for c in kit_cycles}
+    shipped = {s["cycle_id"]: s["label_cost_cents"] for s in shipments}
+    box_shipments = [{"plan_id": cycle_plan[c.pk], "label_cost_cents": shipped.get(c.pk)} for c in kit_cycles]
+    invoices = FiscalDocument.objects.filter(procedure="provider", issued_at__date__gte=first, issued_at__date__lte=last,
+                                             status__in=["authorized", "canceled"]).exclude(
+        provider_environment="homologacao").count()
+    lines = OrderLine.objects.filter(order__in=store_orders)
+    items_count = sum(line.quantity for line in lines)
+    items_value = sum(line.unit_price_cents * line.quantity for line in lines)
+    return {"charges": charges, "box_shipments": box_shipments, "invoices": invoices,
+            "items": {"count": items_count, "value": items_value}}
+
+
+def _counted_cost(item: CostItem, counts: dict) -> tuple[int, int]:
+    """(valor, parte estimada) de um custo por item, envio, nota ou cobrança (sem meio de pagamento)."""
+    rule = item.rule()
+    if item.kind == CostItem.Kind.PER_ITEM:
+        return rule.charge_cents(counts["items"]["count"], counts["items"]["value"]), 0
+    if item.kind == CostItem.Kind.PER_INVOICE:
+        return rule.charge_cents(counts["invoices"]), 0
+    if item.kind == CostItem.Kind.PER_CHARGE:
+        c = counts["charges"].get(item.operation if item.operation != "corporate" else "all", {"count": 0, "value": 0})
+        return rule.charge_cents(c["count"], c["value"]), 0
+    # Envio de box: custo real da etiqueta; sem etiqueta ainda, o valor cadastrado (estimativa).
+    total = estimated = 0
+    for s in counts["box_shipments"]:
+        if item.plan_id and s["plan_id"] != item.plan_id:
+            continue
+        if s["label_cost_cents"] is not None:
+            total += s["label_cost_cents"]
+        else:
+            total += item.amount_cents
+            estimated += item.amount_cents
+    return total, estimated
+
+
 def store_freight(orders) -> dict:
     """Frete das entregas da loja: custo da etiqueta comprada ou, antes dela, a cotação cheia do checkout.
 
@@ -339,13 +434,14 @@ def plan_economics() -> list[dict]:
     rate_fee = fee_rate()
     month = month_start(timezone.localdate())
     items = cost_items_for(month)
-    tax_bp = sum(i.rate_bp for i in items if i.kind == CostItem.Kind.PERCENT_REVENUE)
+    tax_bp = sum(i.rate_bp for i in items if i.kind == CostItem.Kind.PERCENT_REVENUE
+                 and i.operation in ("all", "subscriptions"))
     out = []
     for plan in Plan.objects.filter(is_active=True).order_by("sort"):
         offer = plan.current_offer()
         avg = average_kit_cost(plan.pk)
         ref_cost = avg if avg is not None else (plan.max_cost_cents or 0)
-        per_box = sum(i.amount_cents for i in items if i.kind == CostItem.Kind.PER_BOX and i.plan_id in (None, plan.pk))
+        per_box = sum(i.amount_cents for i in items if i.kind in BOX_UNIT_KINDS and i.plan_id in (None, plan.pk))
         rows = []
         if offer:
             for row in offer.price_table():
@@ -552,7 +648,7 @@ def projection_defaults() -> dict:
         "growth_rate": 0.05,
         "fee_rate": round(fee_rate(), 4),
         "tax_rate": sum(i.rate_bp for i in items if i.kind == CostItem.Kind.PERCENT_REVENUE) / 10000,
-        "per_box_cost_cents": sum(i.amount_cents for i in items if i.kind == CostItem.Kind.PER_BOX and not i.plan_id),
+        "per_box_cost_cents": sum(i.amount_cents for i in items if i.kind in BOX_UNIT_KINDS and not i.plan_id),
         "fixed_costs_cents": sum(i.amount_cents for i in items if i.kind == CostItem.Kind.FIXED),
         "marketing_cents": campaign_spend_for(month),
         "cac_cents": 0,

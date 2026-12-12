@@ -16,14 +16,20 @@ def month_start(d: date) -> date:
 
 
 class CostItem(TimeStampedModel):
-    """Custo da operação que não nasce de um pedido: aluguel, equipe, embalagem por box, frete médio, imposto etc.
+    """Custo da operação: fonte única dos custos usados no resultado, na precificação e no simulador.
 
-    O tipo define como entra no resultado do mês:
+    O tipo (`kind`) é a incidência, isto é, como o custo entra no resultado do mês:
     - fixed: valor mensal enquanto estiver vigente;
     - one_off: valor único no mês de início;
     - per_box: valor por box (ciclo de kit) pago no mês;
     - per_order: valor por pedido da loja pago no mês;
-    - percent_revenue: percentual da receita bruta do mês (ex.: imposto do Simples).
+    - per_item: valor por unidade de produto vendida na loja (fixo e/ou % do valor do item);
+    - per_shipment: valor por envio de box (o real da etiqueta, quando existe; senão este valor como estimativa);
+    - per_charge: valor por cobrança paga (fixo e/ou % da cobrança), opcionalmente só de um meio de pagamento;
+    - per_invoice: valor por nota fiscal emitida pelo emissor, com franquia mensal opcional;
+    - percent_revenue: percentual da receita bruta do mês (da operação escolhida).
+
+    Fixo ou variável sai da incidência: fixed e one_off são fixos; o resto é variável.
     """
 
     class Category(models.TextChoices):
@@ -35,7 +41,10 @@ class CostItem(TimeStampedModel):
         LOGISTICS = "logistics", "Frete e logística"
         TAXES = "taxes", "Impostos"
         FEES = "fees", "Taxas e tarifas"
+        FISCAL = "fiscal", "Emissão fiscal"
         SERVICES = "services", "Serviços (contador, jurídico)"
+        COMMISSIONS = "commissions", "Comissões"
+        LOSSES = "losses", "Perdas e devoluções"
         OTHER = "other", "Outros"
 
     class Kind(models.TextChoices):
@@ -43,20 +52,58 @@ class CostItem(TimeStampedModel):
         ONE_OFF = "one_off", "Pontual (uma vez)"
         PER_BOX = "per_box", "Por box enviado"
         PER_ORDER = "per_order", "Por pedido da loja"
+        PER_ITEM = "per_item", "Por produto vendido na loja"
+        PER_SHIPMENT = "per_shipment", "Por envio de box"
+        PER_CHARGE = "per_charge", "Por cobrança"
+        PER_INVOICE = "per_invoice", "Por nota fiscal"
         PERCENT_REVENUE = "percent_revenue", "% da receita bruta"
 
+    class Operation(models.TextChoices):
+        ALL = "all", "Todas as operações"
+        SUBSCRIPTIONS = "subscriptions", "Assinaturas"
+        STORE = "store", "Loja"
+        CORPORATE = "corporate", "Corporativo"
+
+    class ValueFormat(models.TextChoices):
+        MONEY = "money", "Valor em R$"
+        PERCENT = "percent", "Percentual"
+        COMPOSITE = "composite", "Composto (% + R$)"
+
+    class PaymentMethod(models.TextChoices):
+        ANY = "", "Qualquer meio"
+        PIX = "PIX", "Pix"
+        CREDIT_CARD = "CREDIT_CARD", "Cartão de crédito"
+        BOLETO = "BOLETO", "Boleto"
+
+    FIXED_KINDS = ("fixed", "one_off")
+    PERCENT_KINDS = ("percent_revenue", "per_charge", "per_item")
+
     name = models.CharField("nome", max_length=120)
+    description = models.CharField("descrição", max_length=255, blank=True)
     category = models.CharField("categoria", max_length=20, choices=Category.choices, default=Category.OTHER)
-    kind = models.CharField("tipo", max_length=20, choices=Kind.choices, default=Kind.FIXED)
+    kind = models.CharField("incidência", max_length=20, choices=Kind.choices, default=Kind.FIXED)
+    operation = models.CharField("operação", max_length=20, choices=Operation.choices, default=Operation.ALL)
+    value_format = models.CharField("formato", max_length=12, choices=ValueFormat.choices, default=ValueFormat.MONEY)
     amount_cents = models.PositiveIntegerField("valor (centavos)", default=0, help_text="Para % da receita, deixe 0.")
     rate_bp = models.PositiveIntegerField("percentual (centésimos de %)", default=0,
-                                          help_text="Só para % da receita. 600 = 6,00%.")
+                                          help_text="600 = 6,00%. Usado no formato percentual ou composto.")
+    payment_method = models.CharField("meio de pagamento", max_length=20, choices=PaymentMethod.choices, blank=True,
+                                      default="", help_text="Só para custo por cobrança. Vazio = qualquer meio.")
+    included_quantity = models.PositiveIntegerField(
+        "franquia mensal", null=True, blank=True,
+        help_text="Quantidade incluída por mês que não paga (ex.: 100 notas no plano do emissor).")
+    is_optional = models.BooleanField(
+        "opcional", default=False,
+        help_text="Não entra no resultado realizado: só quando ligado na precificação ou no simulador (ex.: antecipação).")
     plan = models.ForeignKey("plans.Plan", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
                              verbose_name="só para o box", help_text="Só para custo por box. Vazio = todos os boxes.")
     starts_on = models.DateField("vigente a partir de")
     ends_on = models.DateField("vigente até", null=True, blank=True)
     notes = models.TextField("observações", blank=True)
     is_active = models.BooleanField("ativo", default=True)
+    previous = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                 verbose_name="valor anterior",
+                                 help_text="Quando um novo valor substitui outro a partir de uma data.")
 
     class Meta:
         verbose_name = "custo da operação"
@@ -66,11 +113,55 @@ class CostItem(TimeStampedModel):
     def __str__(self):
         return self.name
 
+    @property
+    def nature(self) -> str:
+        return "fixed" if self.kind in self.FIXED_KINDS else "variable"
+
     def clean(self):
-        if self.ends_on and self.ends_on < self.starts_on:
+        if self.ends_on and self.starts_on and self.ends_on < self.starts_on:
             raise ValidationError("A data final não pode ser antes do início.")
-        if self.kind == self.Kind.PERCENT_REVENUE and not self.rate_bp:
-            raise ValidationError("Informe o percentual da receita.")
+        if self.kind == self.Kind.PERCENT_REVENUE:
+            self.value_format = self.ValueFormat.PERCENT
+        if self.kind not in self.PERCENT_KINDS and self.value_format != self.ValueFormat.MONEY:
+            raise ValidationError("Percentual só vale para custos por cobrança, por produto vendido ou % da receita.")
+        if self.value_format == self.ValueFormat.PERCENT and not self.rate_bp:
+            raise ValidationError("Informe o percentual.")
+        if self.value_format == self.ValueFormat.COMPOSITE and not (self.rate_bp and self.amount_cents):
+            raise ValidationError("No formato composto, informe o percentual e o valor em R$.")
+        if self.payment_method and self.kind != self.Kind.PER_CHARGE:
+            raise ValidationError("Meio de pagamento só se aplica a custo por cobrança.")
+        if self.plan_id and self.kind not in (self.Kind.PER_BOX, self.Kind.PER_SHIPMENT):
+            raise ValidationError("Escolher um box só vale para custo por box ou por envio de box.")
+        if self.kind == self.Kind.PER_SHIPMENT and self.operation not in (self.Operation.SUBSCRIPTIONS,):
+            raise ValidationError("Custo por envio vale para os boxes (operação Assinaturas). "
+                                  "O frete da loja já entra pelo valor real da etiqueta ou da cotação.")
+
+    def save(self, *args, **kwargs):
+        # Mantém os campos de valor coerentes com o formato (o que não se aplica fica zerado).
+        if self.kind == self.Kind.PERCENT_REVENUE:
+            self.value_format = self.ValueFormat.PERCENT
+        if self.value_format == self.ValueFormat.MONEY:
+            self.rate_bp = 0
+        elif self.value_format == self.ValueFormat.PERCENT:
+            self.amount_cents = 0
+        super().save(*args, **kwargs)
+
+    def rule(self):
+        from .fincalc import CostRule
+
+        return CostRule(amount_cents=self.amount_cents, rate_bp=self.rate_bp, included_quantity=self.included_quantity)
+
+    def snapshot(self) -> dict:
+        """Campos que contam no histórico (valor anterior × novo)."""
+        return {
+            "name": self.name, "description": self.description, "category": self.category, "kind": self.kind,
+            "operation": self.operation, "value_format": self.value_format, "amount_cents": self.amount_cents,
+            "rate_bp": self.rate_bp, "payment_method": self.payment_method, "included_quantity": self.included_quantity,
+            "is_optional": self.is_optional, "plan": self.plan_id,
+            "starts_on": self.starts_on.isoformat() if self.starts_on else None,
+            "ends_on": self.ends_on.isoformat() if self.ends_on else None,
+            "notes": self.notes, "is_active": self.is_active,
+        }
 
     def active_in(self, month: date) -> bool:
         """Vigente em algum dia do mês."""
@@ -82,6 +173,43 @@ class CostItem(TimeStampedModel):
         if month_start(self.starts_on) > first:
             return False
         return not (self.ends_on and self.ends_on < first)
+
+
+class CostItemChange(models.Model):
+    """Histórico de um custo: valor anterior, novo valor, quem, quando, justificativa e vigência."""
+
+    class Action(models.TextChoices):
+        CREATED = "created", "Cadastrado"
+        CHANGED = "changed", "Alterado"
+        NEW_VALUE = "new_value", "Novo valor a partir de uma data"
+        DEACTIVATED = "deactivated", "Desativado"
+        REACTIVATED = "reactivated", "Reativado"
+        DELETED = "deleted", "Excluído"
+
+    cost_item = models.ForeignKey(CostItem, null=True, blank=True, on_delete=models.SET_NULL, related_name="changes",
+                                  verbose_name="custo")
+    cost_name = models.CharField("custo", max_length=120)
+    action = models.CharField("ação", max_length=20, choices=Action.choices)
+    before = models.JSONField("antes", null=True, blank=True)
+    after = models.JSONField("depois", null=True, blank=True)
+    reason = models.CharField("justificativa", max_length=500, blank=True)
+    effective_from = models.DateField("vale a partir de", null=True, blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name="+", verbose_name="quem")
+    created_at = models.DateTimeField("quando", auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = "alteração de custo"
+        verbose_name_plural = "histórico de custos"
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.cost_name} · {self.get_action_display()}"
+
+    @property
+    def changed_fields(self) -> list[str]:
+        before, after = self.before or {}, self.after or {}
+        return [k for k in sorted(set(before) | set(after)) if before.get(k) != after.get(k)]
 
 
 class Campaign(TimeStampedModel):

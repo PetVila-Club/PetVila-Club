@@ -16,9 +16,10 @@ from apps.core.services import Roles, audit, has_role, require_role
 from apps.catalog.store_tree import FOOD_SECTIONS
 from apps.inventory.models import StockLevel
 
-from . import board_cleanup, catalog, finance, purge
-from .models import Campaign, CostItem, Coupon, ProjectionScenario
-from .serializers import (AdminProductSerializer, AdminSKUSerializer, CampaignSerializer, CostItemSerializer,
+from . import board_cleanup, catalog, costs, finance, purge
+from .models import Campaign, CostItem, CostItemChange, Coupon, ProjectionScenario
+from .serializers import (AdminProductSerializer, AdminSKUSerializer, CampaignSerializer, CostItemChangeSerializer,
+                          CostItemSerializer,
                           CouponSerializer, ScenarioSerializer)
 
 ALL_STAFF = Roles.ALL
@@ -129,6 +130,9 @@ def lookups(request):
         "plans": [{"id": p.pk, "code": p.code, "name": p.name} for p in Plan.objects.order_by("sort")],
         "cost_categories": [{"value": v, "label": label} for v, label in CostItem.Category.choices],
         "cost_kinds": [{"value": v, "label": label} for v, label in CostItem.Kind.choices],
+        "cost_operations": [{"value": v, "label": label} for v, label in CostItem.Operation.choices],
+        "cost_formats": [{"value": v, "label": label} for v, label in CostItem.ValueFormat.choices],
+        "cost_payment_methods": [{"value": v, "label": label} for v, label in CostItem.PaymentMethod.choices],
         "campaign_channels": [{"value": v, "label": label} for v, label in Campaign.Channel.choices],
         "campaign_statuses": [{"value": v, "label": label} for v, label in Campaign.Status.choices],
         "coupon_kinds": [{"value": v, "label": label} for v, label in Coupon.Kind.choices],
@@ -139,16 +143,86 @@ def lookups(request):
 
 
 class CostItemViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
+    """Estrutura de custos: cadastro, histórico, novo valor com vigência e custos iniciais sugeridos."""
+
     serializer_class = CostItemSerializer
     read_roles = FINANCE
     write_roles = FINANCE
-    queryset = CostItem.objects.select_related("plan")
+    queryset = CostItem.objects.select_related("plan", "previous")
 
     def perform_create(self, serializer):
-        audit(self.request.user, "cost_item_created", serializer.save())
+        reason = serializer.validated_data.get("change_reason", "")
+        costs.log_create(self.request.user, serializer.save(), reason=reason)
 
     def perform_update(self, serializer):
-        audit(self.request.user, "cost_item_changed", serializer.save(), changes=self.request.data)
+        before = serializer.instance.snapshot()
+        reason = serializer.validated_data.get("change_reason", "")
+        costs.log_update(self.request.user, serializer.save(), before, reason=reason)
+
+    def perform_destroy(self, instance):
+        costs.log_delete(self.request.user, instance, reason=self.request.query_params.get("reason", ""))
+        instance.delete()
+
+    @action(detail=True, methods=["post"], url_path="new-value")
+    def new_value(self, request, pk=None):
+        from datetime import date as _date
+
+        item = self.get_object()
+        try:
+            starts_on = _date.fromisoformat(str(request.data.get("starts_on")))
+        except ValueError as exc:
+            raise DomainError("Informe a data a partir da qual vale o novo valor.") from exc
+
+        def opt_int(key):
+            value = request.data.get(key)
+            if value in (None, ""):
+                return None
+            try:
+                return max(0, int(value))
+            except (TypeError, ValueError) as exc:
+                raise DomainError("Valor inválido.") from exc
+
+        new = costs.new_value(request.user, item, starts_on=starts_on, amount_cents=opt_int("amount_cents"),
+                              rate_bp=opt_int("rate_bp"), reason=str(request.data.get("reason", "")))
+        return Response(CostItemSerializer(new).data, status=201)
+
+    @action(detail=True, methods=["get"])
+    def history(self, request, pk=None):
+        item = self.get_object()
+        ids = {item.pk}
+        # a cadeia de valores (anteriores e seguintes) conta como o mesmo custo
+        prev = item.previous
+        while prev is not None and prev.pk not in ids:
+            ids.add(prev.pk)
+            prev = prev.previous
+        nxt = list(CostItem.objects.filter(previous_id__in=ids).values_list("pk", flat=True))
+        while nxt:
+            new_ids = [i for i in nxt if i not in ids]
+            ids.update(new_ids)
+            nxt = list(CostItem.objects.filter(previous_id__in=new_ids).values_list("pk", flat=True)) if new_ids else []
+        rows = CostItemChange.objects.filter(cost_item_id__in=ids).select_related("actor")
+        return Response(CostItemChangeSerializer(rows, many=True).data)
+
+    @action(detail=False, methods=["get"])
+    def changes(self, request):
+        rows = CostItemChange.objects.select_related("actor")[:300]
+        return Response(CostItemChangeSerializer(rows, many=True).data)
+
+    @action(detail=False, methods=["get", "post"])
+    def defaults(self, request):
+        if request.method == "GET":
+            return Response({"items": costs.defaults_preview()})
+        from datetime import date as _date
+
+        try:
+            starts_on = _date.fromisoformat(str(request.data.get("starts_on") or timezone.localdate().replace(day=1)))
+        except ValueError as exc:
+            raise DomainError("Data de início inválida.") from exc
+        keys = request.data.get("keys") or []
+        if not isinstance(keys, list):
+            raise DomainError("Lista de custos inválida.")
+        created = costs.create_defaults(request.user, [str(k) for k in keys], starts_on)
+        return Response(CostItemSerializer(created, many=True).data, status=201)
 
 
 class CampaignViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
