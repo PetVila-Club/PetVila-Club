@@ -287,8 +287,9 @@ function CommunityStyles() {
   return (
     <style>{`
       .vila-wall { columns: 15rem; column-gap: 1.5rem; }
-      .vila-wall .vila-frame { break-inside: avoid; margin: 0 0 1.75rem; }
-      .vila-frame { position: relative; background: #fffdf8; padding: 0.7rem 0.7rem 0.6rem; border-radius: 0.4rem;
+      .vila-wall { padding-top: 0.8rem; }
+      .vila-wall .vila-frame { display: inline-block; width: 100%; break-inside: avoid; margin: 0 0 1.75rem; }
+      .vila-frame { position: relative; margin: 0; background: #fffdf8; padding: 0.7rem 0.7rem 0.6rem; border-radius: 0.4rem;
         box-shadow: 0 10px 24px -14px rgba(48, 31, 3, 0.45), 0 1px 0 rgba(48, 31, 3, 0.08);
         transform: rotate(var(--tilt, 0deg)); transition: transform 0.35s var(--ease-out); }
       .vila-frame:hover { transform: rotate(0deg) translateY(-3px); }
@@ -311,7 +312,7 @@ function CommunityStyles() {
       .vila-send__terms { background: var(--paper); padding: 0.75rem 0.9rem; border-radius: 0.8rem; }
       .vila-mine { display: grid; gap: 1rem; }
       .vila-mine__item { display: grid; gap: 1.25rem; align-items: start; }
-      .vila-mine__item .vila-frame { max-width: 13rem; }
+      .vila-mine__item .vila-frame { width: 100%; max-width: 13rem; box-sizing: border-box; }
       @media (min-width: 44rem) {
         .vila-send { grid-template-columns: 16rem 1fr; }
         .vila-mine__item { grid-template-columns: 13rem 1fr; }
