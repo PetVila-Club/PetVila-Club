@@ -94,6 +94,8 @@ def test_approval_shows_in_mural_emails_and_likes(api, auth, tutor, other_tutor,
     assert other.post(f"{MURAL}{pk}/like/").json() == {"id": pk, "likes": 1, "liked": True}
     assert other.post(f"{MURAL}{pk}/like/").json()["likes"] == 1  # curtir de novo não duplica
     assert c.get(MURAL).json()["items"][0]["mine"] is True
+    admin_item = next(i for i in g.get(ADMIN).json()["items"] if i["id"] == pk)
+    assert admin_item["likes"] == 1
     assert other.delete(f"{MURAL}{pk}/like/").json()["likes"] == 0
     assert api.get(MURAL).status_code == 401  # mural só para clientes logados
 

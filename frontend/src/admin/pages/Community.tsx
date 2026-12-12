@@ -217,41 +217,94 @@ function EditDrawer({ media, onClose, onSaved }: { media: AdminCommunityMedia; o
   );
 }
 
-/** Aba "Para aprovar": envios de assinantes esperando moderação. */
+const REASONS = [
+  'A foto ficou escura ou desfocada.',
+  'O cão não aparece bem na foto.',
+  'A foto mostra dados pessoais (endereço, documento ou placa).',
+  'A foto mostra crianças sem autorização do responsável.',
+  'A foto não segue as regras da comunidade.',
+];
+
+type ReviewTab = 'pending' | 'approved' | 'rejected' | 'archived';
+const REVIEW_TABS: { id: ReviewTab; label: string }[] = [
+  { id: 'pending', label: 'Para aprovar' },
+  { id: 'approved', label: 'No Mural da Vila' },
+  { id: 'rejected', label: 'Recusadas' },
+  { id: 'archived', label: 'Tiradas do mural' },
+];
+
+/** Aba "Para aprovar": fila de moderação dos envios dos assinantes pela Minha Vila. */
 export function CommunityReview() {
   const { me } = useAdmin();
   const canEdit = me.can.marketing_edit;
   const list = useCommunity();
   const { busy, run } = useAction();
-  const pending = (list.data?.items || []).filter((m) => m.status === 'pending');
-  const approve = (m: AdminCommunityMedia, store: boolean) => run(async () => {
-    await adminApi.post(`/community-media/${m.id}/approve/`, { show_in_store: store }); await list.reload();
-  }, store ? 'Aprovada e no carrossel' : 'Aprovada');
-  const reject = (m: AdminCommunityMedia) => {
-    const reason = window.prompt('Motivo da recusa (o assinante vê):', 'A foto ficou escura ou cortada.');
-    if (reason === null) return;
-    run(async () => { await adminApi.post(`/community-media/${m.id}/reject/`, { reason }); await list.reload(); }, 'Recusada');
-  };
+  const [tab, setTab] = useState<ReviewTab>('pending');
+  const [rejecting, setRejecting] = useState<number | null>(null);
+  const [reason, setReason] = useState(REASONS[0]);
+  const subs = (list.data?.items || []).filter((m) => m.source === 'subscriber');
+  const count = (t: ReviewTab) => subs.filter((m) => m.status === t).length;
+  const shown = subs.filter((m) => m.status === tab)
+    .sort((a, b) => (tab === 'pending' ? a.created_at.localeCompare(b.created_at) : (b.reviewed_at || '').localeCompare(a.reviewed_at || '')));
+
+  const act = (m: AdminCommunityMedia, path: string, body: object, msg: string) =>
+    run(async () => { await adminApi.post(`/community-media/${m.id}/${path}/`, body); setRejecting(null); await list.reload(); }, msg);
+
   return (
     <div>
-      <PageHeader title="Para aprovar" subtitle="Fotos e vídeos enviados pelos assinantes na Minha Vila. Só vai para a loja o que você aprovar e o assinante autorizou." />
-      {list.error ? <ErrorBox error={list.error} retry={list.reload} /> : !list.data ? <Loading /> : pending.length === 0 ? (
-        <Card className="adm-section"><EmptyState title="Nada esperando aprovação">Quando um assinante enviar uma foto, ela aparece aqui.</EmptyState></Card>
+      <PageHeader title="Fotos dos assinantes"
+        subtitle="O que os assinantes enviam pela Minha Vila. Aprovada, a foto entra no Mural da Vila (visto só por clientes logados); com a autorização dele, você também pode pôr no carrossel da loja. O assinante recebe e-mail quando você aprova ou recusa." />
+      <div className="adm-row" style={{ gap: '.4rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+        {REVIEW_TABS.map((t) => (
+          <Btn key={t.id} size="sm" variant={tab === t.id ? 'primary' : 'ghost'} onClick={() => { setTab(t.id); setRejecting(null); }}>
+            {t.label}{list.data ? ` (${count(t.id)})` : ''}
+          </Btn>
+        ))}
+      </div>
+      {list.error ? <ErrorBox error={list.error} retry={list.reload} /> : !list.data ? <Loading /> : shown.length === 0 ? (
+        <Card className="adm-section"><EmptyState title={tab === 'pending' ? 'Nada esperando aprovação' : 'Nada por aqui'}>
+          {tab === 'pending' ? 'Quando um assinante enviar uma foto pela Minha Vila, ela aparece aqui.' : 'Nenhum envio nesta situação.'}
+        </EmptyState></Card>
       ) : (
         <Card className="adm-section"><div className="adm-moments">
-          {pending.map((m) => (
+          {shown.map((m) => (
             <div key={m.id} className="adm-moment">
               <Thumb m={m} />
               <div className="adm-moment__info">
                 <strong>{who(m)}</strong>
-                {m.caption && <p className="adm-cell-sub">{m.caption}</p>}
-                <p className="adm-cell-sub">{m.customer_name || 'Assinante'}{m.dog_name ? ` · ${m.dog_name}` : ''} · {fmt.date(m.created_at)}</p>
-                <p className="adm-cell-sub">{m.consent_store ? 'Autorizou na loja' : 'Não autorizou na loja'}{m.consent_social ? ' e nas redes' : ''}</p>
-                {canEdit && (
+                {m.caption && <p className="adm-cell-sub">“{m.caption}”</p>}
+                <p className="adm-cell-sub">{m.customer_name || 'Assinante'}{m.customer_email ? ` · ${m.customer_email}` : ''}</p>
+                <p className="adm-cell-sub">Enviada em {fmt.date(m.created_at)}{m.reviewed_at && tab !== 'pending' ? ` · revisada em ${fmt.date(m.reviewed_at)}${m.reviewed_by_name ? ` por ${m.reviewed_by_name}` : ''}` : ''}</p>
+                <div className="adm-row" style={{ gap: '.3rem', flexWrap: 'wrap' }}>
+                  <Badge tone={m.consent_store ? 'ok' : ''}>{m.consent_store ? 'Autorizou na loja' : 'Só mural'}</Badge>
+                  {m.consent_social && <Badge tone="ok">Autorizou nas redes</Badge>}
+                  {m.in_store && <Badge tone="info">No carrossel</Badge>}
+                  {tab === 'approved' && <Badge>♥ {m.likes ?? 0}</Badge>}
+                </div>
+                {tab === 'rejected' && m.rejection_reason && <p className="adm-cell-sub">Motivo: {m.rejection_reason}</p>}
+                {m.processing === 'failed' && <p className="adm-cell-sub" style={{ color: 'var(--a-danger)' }}>{m.processing_error}</p>}
+                {canEdit && rejecting === m.id && (
+                  <div className="adm-consent">
+                    <strong>Motivo da recusa (vai no e-mail para o assinante)</strong>
+                    {REASONS.map((r) => (
+                      <label key={r} className="adm-check"><input type="radio" name={`r${m.id}`} checked={reason === r} onChange={() => setReason(r)} /> {r}</label>
+                    ))}
+                    <input value={reason} maxLength={240} onChange={(e) => setReason(e.target.value)} aria-label="Motivo" />
+                    <div className="adm-row" style={{ gap: '.4rem' }}>
+                      <Btn size="sm" variant="danger" disabled={busy || !reason.trim()} onClick={() => act(m, 'reject', { reason }, 'Recusada e avisada')}>Recusar e avisar</Btn>
+                      <Btn size="sm" variant="ghost" onClick={() => setRejecting(null)}>Cancelar</Btn>
+                    </div>
+                  </div>
+                )}
+                {canEdit && rejecting !== m.id && (
                   <div className="adm-row adm-moment__actions">
-                    {m.consent_store && <Btn size="sm" variant="primary" disabled={busy || m.processing !== 'ready'} onClick={() => approve(m, true)}>Aprovar e pôr na loja</Btn>}
-                    <Btn size="sm" disabled={busy || m.processing !== 'ready'} onClick={() => approve(m, false)}>Aprovar</Btn>
-                    <Btn size="sm" variant="danger" disabled={busy} onClick={() => reject(m)}>Recusar</Btn>
+                    {tab === 'pending' && <>
+                      {m.consent_store && <Btn size="sm" variant="primary" disabled={busy || m.processing !== 'ready'} onClick={() => act(m, 'approve', { show_in_store: true }, 'Aprovada, no mural e no carrossel')}>Aprovar e pôr na loja</Btn>}
+                      <Btn size="sm" variant={m.consent_store ? undefined : 'primary'} disabled={busy || m.processing !== 'ready'} onClick={() => act(m, 'approve', { show_in_store: false }, 'Aprovada, no mural')}>Aprovar para o mural</Btn>
+                      <Btn size="sm" variant="danger" disabled={busy} onClick={() => { setReason(REASONS[0]); setRejecting(m.id); }}>Recusar</Btn>
+                    </>}
+                    {tab === 'approved' && <Btn size="sm" disabled={busy} onClick={() => act(m, 'archive', {}, 'Saiu do mural')}>Tirar do mural</Btn>}
+                    {(tab === 'archived' || tab === 'rejected') && <Btn size="sm" disabled={busy || m.processing !== 'ready'} onClick={() => act(m, 'approve', { show_in_store: false }, 'Voltou para o mural')}>Pôr no mural</Btn>}
                   </div>
                 )}
               </div>

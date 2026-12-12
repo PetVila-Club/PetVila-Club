@@ -396,7 +396,7 @@ export interface AdminCommunityMedia {
   reviewed_by_name: string | null; reviewed_at: string | null; consent_accepted_at: string | null; consent_version: string;
   consent_store: boolean; consent_social: boolean; consent_note: string;
   processing: 'ready' | 'processing' | 'failed'; processing_error: string; width: number | null; height: number | null;
-  duration_seconds: string | null; size_bytes: number | null; created_at: string; updated_at: string;
+  duration_seconds: string | null; size_bytes: number | null; likes?: number; created_at: string; updated_at: string;
 }
 export interface AdminCommunityList {
   counts: Record<AdminCommunityMedia['status'], number>; ffmpeg: boolean;
