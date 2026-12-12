@@ -73,6 +73,7 @@ INSTALLED_APPS = [
     "apps.support",
     "apps.notifications",
     "apps.backoffice",
+    "apps.community",
 ]
 
 MIDDLEWARE = [

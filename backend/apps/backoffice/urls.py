@@ -1,6 +1,7 @@
 from django.urls import include, path, re_path
 from rest_framework.routers import DefaultRouter
 
+from apps.community.admin_api import CommunityMediaViewSet
 from apps.notifications import admin_api as emails
 
 from . import api_keys, banners, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
@@ -10,6 +11,7 @@ router = DefaultRouter()
 router.register("costs", views.CostItemViewSet, basename="admin-cost")
 router.register("campaigns", views.CampaignViewSet, basename="admin-campaign")
 router.register("home-banners", banners.HomeBannerViewSet, basename="admin-home-banner")
+router.register("community-media", CommunityMediaViewSet, basename="admin-community-media")
 router.register("coupons", views.CouponViewSet, basename="admin-coupon")
 router.register("scenarios", views.ScenarioViewSet, basename="admin-scenario")
 router.register("products", views.ProductAdminViewSet, basename="admin-product")
