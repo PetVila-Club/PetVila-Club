@@ -546,3 +546,23 @@ export type PriceProposalData = {
   reason: string; decision_note: string; created_by: string | null; decided_by: string | null; published_by: string | null;
   created_at: string; decided_at: string | null; published_at: string | null;
 };
+
+// Visão geral e histórico do Financeiro (etapa 6)
+export type RealizedMonth = {
+  month: string; revenue_cents: number; contribution_cents: number; result_cents: number;
+  contribution_margin: number | null; result_margin: number | null;
+  centers: { key: string; label: string; revenue_cents: number; result_cents: number }[]; reconciles: boolean;
+  counts: { boxes: number; orders: number; payments: number; food_cycles: number; active_subscriptions: number };
+};
+export type FinanceOverview = {
+  today: string;
+  realized: { current: RealizedMonth; previous: RealizedMonth; series: { month: string; revenue: { total: number }; contribution: number; result: number }[] };
+  projected: { months: { month: string; revenue_cents: number; result_cents: number; subscribers: number }[]; note: string };
+  pricing: { plans: PlanPricingRow[]; target_margin_bp: number; products: ProductPricingList['summary'] };
+  pending: { price_proposals: number; offers_in_review: number };
+  alerts: { level: 'danger' | 'warn' | 'info'; text: string; to: string }[];
+};
+export type PriceHistoryRow = {
+  id: number; at: string; action: string; action_label: string; object: string; object_type: string;
+  changes: Record<string, unknown>; reason: string; actor: string | null;
+};

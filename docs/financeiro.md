@@ -94,3 +94,17 @@ A calculadora de projeção (**Financeiro › Simulador**) agora calcula no serv
 - **Comparar cenários**: até 3 cenários salvos lado a lado com as premissas atuais.
 
 Simular nunca muda preço, custo ou assinatura.
+
+## Visão geral e histórico (etapa 6)
+
+- **Financeiro › Visão geral** (`/admin/financeiro`, `GET /api/v1/admin/finance/overview/`): alertas com link para a aba que resolve; **realizado** do mês (DRE até hoje, por centro, últimos 6 meses) e **projetado** dos próximos 3 meses (Simulador com premissas reais), sempre separados; margens dos boxes e situação dos produtos. O DRE do mês passou para `/admin/financeiro/resultado`.
+- **Financeiro › Histórico** ganhou a aba **Preços, ofertas e metas** (`GET /api/v1/admin/finance/price-history/`): mudanças de preço de produto, propostas, ofertas dos boxes e metas de margem, com antes e depois, quem fez e justificativa (vem da auditoria).
+- Abas do Financeiro: Visão geral, Resultado do mês, Custos, Centros de resultado, Preço dos boxes, Preço dos produtos, Simulador, Histórico.
+
+## Pendências e riscos conhecidos
+
+- Os custos iniciais sugeridos do PDR só entram quando alguém clica em "Custos iniciais sugeridos" (Custos).
+- Imposto de 4% é estimativa também nas assinaturas (box sai com NFS-e; confirmar alíquota com o contador).
+- Frete das etiquetas do box só entra no DRE como custo por envio cadastrado; a loja usa o frete real.
+- Cupom continua somando com promoção na loja avulsa (regra de cupom não mudou).
+- Todas as modalidades cobram mês a mês no Asaas; antecipação e parcelamento são só hipóteses do simulador.

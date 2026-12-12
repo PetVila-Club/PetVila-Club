@@ -14,6 +14,7 @@ import Campaigns from './pages/Campaigns';
 import Centers from './pages/Centers';
 import PlanPricing from './pages/PlanPricing';
 import ProductPricing from './pages/ProductPricing';
+import FinanceOverview from './pages/FinanceOverview';
 import { CommunityCarouselAdmin, CommunityReview } from './pages/Community';
 import CostHistory from './pages/CostHistory';
 import Costs from './pages/Costs';
@@ -62,11 +63,12 @@ const SECTIONS: Record<string, SectionTab[]> = {
   ],
   // Financeiro (PDR de 12/12/2026): as abas novas entram aqui conforme as etapas ficam prontas.
   financeiro: [
-    { path: '', label: 'Resultado do mês', element: <Finance /> },
-    { path: 'custos', label: 'Estrutura de custos', element: <Costs /> },
+    { path: '', label: 'Visão geral', element: <FinanceOverview /> },
+    { path: 'resultado', label: 'Resultado do mês', element: <Finance /> },
+    { path: 'custos', label: 'Custos', element: <Costs /> },
     { path: 'centros', label: 'Centros de resultado', element: <Centers /> },
-    { path: 'assinaturas', label: 'Precificação de assinaturas', element: <PlanPricing /> },
-    { path: 'produtos', label: 'Precificação de produtos', element: <ProductPricing /> },
+    { path: 'assinaturas', label: 'Preço dos boxes', element: <PlanPricing /> },
+    { path: 'produtos', label: 'Preço dos produtos', element: <ProductPricing /> },
     { path: 'projecao', label: 'Simulador', element: <Projection /> },
     { path: 'historico', label: 'Histórico', element: <CostHistory /> },
   ],
@@ -146,7 +148,7 @@ const OLD_PATHS: Record<string, string> = {
   assinantes: '/admin/clientes/assinantes',
   avaliacoes: '/admin/atendimento/avaliacoes',
   estoque: '/admin/produtos/lotes',
-  resultado: '/admin/financeiro',
+  resultado: '/admin/financeiro/resultado',
   'resultado/custos': '/admin/financeiro/custos',
   'resultado/projecao': '/admin/financeiro/projecao',
   custos: '/admin/financeiro/custos',
