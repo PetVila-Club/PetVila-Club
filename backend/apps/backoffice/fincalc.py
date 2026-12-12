@@ -142,3 +142,23 @@ def price_for_margin(*, fixed_costs_cents: int, rate_bp: int, target_margin_bp: 
     if denominator <= 0:
         return None
     return round_cents(Decimal(fixed_costs_cents) * BP / denominator)
+
+
+# ---------------------------------------------------------------- rateio
+
+
+def split_proportional(total_cents: int, weights: dict[str, int | float | Decimal]) -> dict[str, int] | None:
+    """Divide um valor pelos pesos sem perder centavo (maior resto). None quando todos os pesos são zero.
+
+    A soma das partes é sempre exatamente `total_cents`: nada some nem é contado duas vezes.
+    """
+    clean = {k: Decimal(str(w)) for k, w in weights.items() if w and Decimal(str(w)) > 0}
+    whole = sum(clean.values())
+    if not whole:
+        return None
+    raw = {k: Decimal(total_cents) * w / whole for k, w in clean.items()}
+    parts = {k: int(v.to_integral_value(rounding="ROUND_FLOOR")) for k, v in raw.items()}
+    rest = total_cents - sum(parts.values())
+    for k in sorted(raw, key=lambda k: (raw[k] - parts[k], k), reverse=True)[:max(0, rest)]:
+        parts[k] += 1
+    return {k: parts.get(k, 0) for k in weights}

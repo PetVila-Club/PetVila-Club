@@ -132,6 +132,7 @@ def lookups(request):
         "cost_kinds": [{"value": v, "label": label} for v, label in CostItem.Kind.choices],
         "cost_operations": [{"value": v, "label": label} for v, label in CostItem.Operation.choices],
         "cost_formats": [{"value": v, "label": label} for v, label in CostItem.ValueFormat.choices],
+        "cost_allocations": [{"value": v, "label": label} for v, label in CostItem.Allocation.choices],
         "cost_payment_methods": [{"value": v, "label": label} for v, label in CostItem.PaymentMethod.choices],
         "campaign_channels": [{"value": v, "label": label} for v, label in Campaign.Channel.choices],
         "campaign_statuses": [{"value": v, "label": label} for v, label in Campaign.Status.choices],

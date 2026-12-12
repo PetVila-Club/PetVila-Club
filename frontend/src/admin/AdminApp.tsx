@@ -11,6 +11,7 @@ import Audit from './pages/Audit';
 import Boards from './pages/Boards';
 import Banners, { BANNER_SECTIONS } from './pages/Banners';
 import Campaigns from './pages/Campaigns';
+import Centers from './pages/Centers';
 import { CommunityCarouselAdmin, CommunityReview } from './pages/Community';
 import CostHistory from './pages/CostHistory';
 import Costs from './pages/Costs';
@@ -61,6 +62,7 @@ const SECTIONS: Record<string, SectionTab[]> = {
   financeiro: [
     { path: '', label: 'Resultado do mês', element: <Finance /> },
     { path: 'custos', label: 'Estrutura de custos', element: <Costs /> },
+    { path: 'centros', label: 'Centros de resultado', element: <Centers /> },
     { path: 'projecao', label: 'Simulador', element: <Projection /> },
     { path: 'historico', label: 'Histórico', element: <CostHistory /> },
   ],

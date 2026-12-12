@@ -4,8 +4,8 @@ Evolução do módulo Financeiro do /admin pedida no PDR de 12/12/2026. Entregue
 
 | Etapa | Conteúdo | Situação |
 | --- | --- | --- |
-| 1 | Camada de fórmulas + Estrutura de custos + menu Financeiro | este PR |
-| 2 | Centros de resultado (Assinaturas, Loja, Corporativo) e rateio | próxima |
+| 1 | Camada de fórmulas + Estrutura de custos + menu Financeiro | PR #83 |
+| 2 | Centros de resultado (Assinaturas, Loja, Corporativo) e rateio | PR seguinte |
 | 3 | Precificação de assinaturas | — |
 | 4 | Precificação de produtos | — |
 | 5 | Simulador financeiro | — |
@@ -44,3 +44,21 @@ Evolução do módulo Financeiro do /admin pedida no PDR de 12/12/2026. Entregue
 
 API: `/api/v1/admin/costs/` (CRUD, `change_reason`), `/costs/{id}/new-value/`, `/costs/{id}/history/`,
 `/costs/changes/`, `/costs/defaults/`. Papéis: gestor e financeiro.
+
+## Centros de resultado e rateio (etapa 2)
+
+`month_result` monta o mês por operação e o consolidado é a soma (o mesmo código, sem conta paralela):
+
+- **Assinaturas**: cobranças do Club e de troca de box, custo dos kits, custos por box e por envio de box.
+- **Loja**: pedidos avulsos e ração recorrente (decisão de 12/12/2026), custo dos itens, frete da loja, custos por
+  pedido e por produto vendido.
+- **Corporativo**: custos fixos com operação Corporativo ou Todas, e campanhas.
+
+Custos variáveis de "Todas as operações" (imposto %, notificação por cobrança) são calculados sobre a base de cada
+operação; nota fiscal além da franquia é dividida pelas notas de cada operação.
+
+Rateio (`CostItem.allocation_method`, só para fixo compartilhado): manter no Corporativo (padrão), percentual manual
+(`allocation_subscriptions_bp`; a Loja fica com o resto, soma sempre 100%), quantidade de pedidos (boxes × pedidos da
+loja e ração), faturamento, assinaturas ativas + pedidos avulsos. Divisão com `fincalc.split_proportional` (maior
+resto, sem perder centavo). Sem base no mês, a despesa fica no Corporativo e continua no consolidado. O resultado
+traz `corporate.reconciles`: a soma dos centros sempre fecha com o consolidado.

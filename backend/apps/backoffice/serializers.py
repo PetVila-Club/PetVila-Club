@@ -17,6 +17,7 @@ class CostItemSerializer(serializers.ModelSerializer):
     payment_method_label = serializers.CharField(source="get_payment_method_display", read_only=True)
     plan_name = serializers.CharField(source="plan.name", read_only=True, default=None)
     nature = serializers.CharField(read_only=True)
+    allocation_method_label = serializers.CharField(source="get_allocation_method_display", read_only=True)
     previous_name = serializers.CharField(source="previous.name", read_only=True, default=None)
     change_reason = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=500)
 
@@ -26,14 +27,15 @@ class CostItemSerializer(serializers.ModelSerializer):
                   "operation", "operation_label", "value_format", "value_format_label", "amount_cents", "rate_bp",
                   "payment_method", "payment_method_label", "included_quantity", "is_optional", "plan", "plan_name",
                   "starts_on", "ends_on", "notes", "is_active", "previous", "previous_name", "updated_at",
-                  "change_reason"]
+                  "allocation_method", "allocation_method_label", "allocation_subscriptions_bp", "change_reason"]
         read_only_fields = ["previous"]
 
     def validate(self, attrs):
         from django.core.exceptions import ValidationError as DjangoValidationError
 
         fields = ["name", "category", "kind", "operation", "value_format", "amount_cents", "rate_bp", "payment_method",
-                  "included_quantity", "plan", "starts_on", "ends_on", "is_active"]
+                  "included_quantity", "plan", "starts_on", "ends_on", "is_active", "allocation_method",
+                  "allocation_subscriptions_bp"]
         data = {f: getattr(self.instance, f) for f in fields} if self.instance else {}
         data.update({k: v for k, v in attrs.items() if k in fields})
         probe = CostItem(**data)
