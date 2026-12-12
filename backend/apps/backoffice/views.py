@@ -209,6 +209,33 @@ def projection_defaults(request):
 
 
 @api_view(["GET"])
+def finance_overview(request):
+    """Visão geral do Financeiro: realizado, projetado (separados), alertas e pendências."""
+    from . import fin_overview
+
+    require_role(request.user, *FINANCE)
+    return Response(fin_overview.overview())
+
+
+@api_view(["GET"])
+def finance_price_history(request):
+    """Histórico de preços, ofertas, propostas e metas (da auditoria)."""
+    from . import fin_overview
+
+    require_role(request.user, *FINANCE)
+    return Response(fin_overview.price_history(request.query_params))
+
+
+@api_view(["POST"])
+def projection_run(request):
+    """Simulador: roda a projeção no servidor. {inputs, sensitivity?, compare?: [{name, inputs}]}. Nada é salvo."""
+    from . import simulator
+
+    require_role(request.user, *FINANCE)
+    return Response(simulator.simulate(request.data or {}))
+
+
+@api_view(["GET"])
 def lookups(request):
     require_role(request.user, *ALL_STAFF)
     from apps.plans.models import Plan

@@ -85,3 +85,26 @@ Aba **Financeiro › Precificação de produtos** (`/admin/financeiro/produtos`)
 - Produto ganhou marca e fornecedor; SKU ganhou preço promocional com período e preço mínimo (piso). A promoção vale no checkout da loja avulsa só dentro do período; a ração recorrente parte do preço cheio. Nenhum preço salvo pode ficar abaixo do piso.
 - Propostas de preço (`PriceProposal`): o financeiro simula e propõe (rascunho ou em revisão), o gestor aprova e publica; recusar exige motivo. Ao publicar, o SKU muda e o antes/depois vai para a auditoria. Se os preços mudaram depois da proposta, a publicação é bloqueada.
 - Código: `apps/backoffice/product_pricing.py`; APIs `/api/v1/admin/pricing/products/`, `/pricing/products/<id>/simulate/`, `/pricing/proposals/` e `/pricing/proposals/<id>/<review|approve|reject|archive|publish>/`.
+
+## Simulador no servidor (etapa 5)
+
+A calculadora de projeção (**Financeiro › Simulador**) agora calcula no servidor (`apps/backoffice/simulator.py`, `POST /api/v1/admin/projection/run/`), com o mesmo modelo de antes e os mesmos cenários salvos. A tela ganhou:
+
+- **O que mais mexe no resultado**: resultado acumulado com cada premissa (preço, churn, custo dos produtos, novos assinantes, fixos, CAC) 10% para cima e para baixo.
+- **Comparar cenários**: até 3 cenários salvos lado a lado com as premissas atuais.
+
+Simular nunca muda preço, custo ou assinatura.
+
+## Visão geral e histórico (etapa 6)
+
+- **Financeiro › Visão geral** (`/admin/financeiro`, `GET /api/v1/admin/finance/overview/`): alertas com link para a aba que resolve; **realizado** do mês (DRE até hoje, por centro, últimos 6 meses) e **projetado** dos próximos 3 meses (Simulador com premissas reais), sempre separados; margens dos boxes e situação dos produtos. O DRE do mês passou para `/admin/financeiro/resultado`.
+- **Financeiro › Histórico** ganhou a aba **Preços, ofertas e metas** (`GET /api/v1/admin/finance/price-history/`): mudanças de preço de produto, propostas, ofertas dos boxes e metas de margem, com antes e depois, quem fez e justificativa (vem da auditoria).
+- Abas do Financeiro: Visão geral, Resultado do mês, Custos, Centros de resultado, Preço dos boxes, Preço dos produtos, Simulador, Histórico.
+
+## Pendências e riscos conhecidos
+
+- Os custos iniciais sugeridos do PDR só entram quando alguém clica em "Custos iniciais sugeridos" (Custos).
+- Imposto de 4% é estimativa também nas assinaturas (box sai com NFS-e; confirmar alíquota com o contador).
+- Frete das etiquetas do box só entra no DRE como custo por envio cadastrado; a loja usa o frete real.
+- Cupom continua somando com promoção na loja avulsa (regra de cupom não mudou).
+- Todas as modalidades cobram mês a mês no Asaas; antecipação e parcelamento são só hipóteses do simulador.
