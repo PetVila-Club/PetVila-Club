@@ -28,6 +28,8 @@ class Dog(TimeStampedModel):
                   "a PetVila não faz recomendação clínica.",
     )
     notes = models.TextField("observações", blank=True)
+    photo = models.ImageField("foto de perfil", upload_to="dogs/", blank=True,
+                              help_text="Só aparece para o tutor e para a equipe. Não entra na versão do perfil.")
     is_active = models.BooleanField("ativo", default=True)
     profile_version = models.PositiveIntegerField("versão do perfil", default=0)
 

@@ -1,0 +1,8 @@
+{% extends "emails/base.html" %}
+{% block preheader %}A foto que você enviou não foi publicada desta vez.{% endblock %}
+{% block title %}Sobre a sua foto{% endblock %}
+{% block content %}
+<p style="margin:0 0 16px;">{{ intro|linebreaksbr }}</p>
+{% if reason %}<p style="margin:0 0 16px;"><strong>Motivo:</strong> {{ reason }}</p>{% endif %}
+{% include "emails/_button.html" with href=url label="Enviar outra foto" %}
+{% endblock %}

@@ -77,3 +77,17 @@ class CommunityMedia(TimeStampedModel):
         """Regra única de exibição na loja."""
         return (self.status == self.Status.APPROVED and self.show_in_store and self.consent_store
                 and self.processing == self.Processing.READY and bool(self.file))
+
+
+class CommunityLike(models.Model):
+    """Curtida de um cliente numa foto do Mural da Vila (uma por pessoa)."""
+
+    media = models.ForeignKey(CommunityMedia, on_delete=models.CASCADE, related_name="likes", verbose_name="foto")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="community_likes",
+                             verbose_name="cliente")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "curtida"
+        verbose_name_plural = "curtidas"
+        constraints = [models.UniqueConstraint(fields=["media", "user"], name="community_like_unique")]

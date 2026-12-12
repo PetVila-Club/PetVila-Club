@@ -44,6 +44,7 @@ PLACEHOLDERS = {
     "data_efetiva": ("effective", "Data em que o cancelamento vale"),
     "validade_horas": ("valid_hours", "Horas de validade do link"),
     "validade_dias": ("valid_days", "Dias de validade do link"),
+    "motivo": ("reason", "Motivo informado pela equipe"),
 }
 
 CATALOG = {
@@ -121,6 +122,20 @@ CATALOG = {
         "subject": "Cancelamento da assinatura {numero_assinatura}",
         "intro": "Oi, {nome}. Recebemos o cancelamento da assinatura {assinatura} ({numero_assinatura}).",
         "vars": ["nome", "assinatura", "numero_assinatura", "data_efetiva"],
+    },
+    K.COMMUNITY_APPROVED: {
+        "trigger": "Quando a equipe aprova uma foto ou vídeo que o assinante enviou pela Minha Vila.",
+        "subject": "A foto do {cao} entrou no Mural da Vila",
+        "intro": "Oi, {nome}. A foto que você enviou foi aprovada e já está no Mural da Vila. Obrigado por "
+                 "fazer parte da Vila!",
+        "vars": ["nome", "cao"],
+    },
+    K.COMMUNITY_REJECTED: {
+        "trigger": "Quando a equipe recusa uma foto ou vídeo enviado pelo assinante.",
+        "subject": "Sobre a foto que você enviou",
+        "intro": "Oi, {nome}. Desta vez não conseguimos publicar a foto que você enviou no Mural da Vila. "
+                 "Você pode enviar outra quando quiser.",
+        "vars": ["nome", "cao", "motivo"],
     },
 }
 
@@ -387,6 +402,19 @@ def shipped(shipment) -> None:
            what=what, reference=ref, carrier=shipment.carrier, tracking_code=shipment.tracking_code,
            tracking_url=shipment.tracking_url or "", is_resend=bool(shipment.resend_of_id),
            address=_address_line(shipment.shipping_address), url=site_url("/minha-vila/entregas"))
+
+
+def community_reviewed(media) -> None:
+    """Avisa o assinante quando a foto que ele enviou é aprovada ou recusada (envios da equipe não avisam)."""
+    if media.source != "subscriber" or not media.customer_id:
+        return
+    approved = media.status == "approved"
+    if not approved and media.status != "rejected":
+        return
+    kind = OutboundEmail.Kind.COMMUNITY_APPROVED if approved else OutboundEmail.Kind.COMMUNITY_REJECTED
+    notify(kind, media.customer, dedupe_key=f"{kind}:{media.pk}",
+           dog_name=media.dog.name if media.dog_id else "seu cão", reason=media.rejection_reason,
+           in_store=bool(media.is_public), url=site_url("/minha-vila/mural" if approved else "/minha-vila/fotos"))
 
 
 def subscription_canceled(sub, message: str) -> None:

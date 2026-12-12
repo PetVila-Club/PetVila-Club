@@ -19,6 +19,8 @@ class OutboundEmail(TimeStampedModel):
         PAYMENT_FAILED = "payment_failed", "Cobrança não aprovada"
         SHIPPED = "shipped", "Pedido enviado"
         SUBSCRIPTION_CANCELED = "subscription_canceled", "Assinatura cancelada"
+        COMMUNITY_APPROVED = "community_approved", "Foto aprovada no Mural da Vila"
+        COMMUNITY_REJECTED = "community_rejected", "Foto não aprovada"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Na fila"

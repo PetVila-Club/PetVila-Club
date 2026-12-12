@@ -1,0 +1,10 @@
+{% autoescape off %}A foto do {{ dog_name }} está no Mural!
+
+{{ intro }}
+{% if in_store %}Ela também foi escolhida para o carrossel da loja, como você autorizou.
+{% endif %}
+Você pode apagar a foto ou mudar as autorizações a qualquer momento em Minha Vila > Minhas fotos.
+
+Ver o Mural da Vila: {{ url }}
+{% include "emails/_footer.txt" %}
+{% endautoescape %}

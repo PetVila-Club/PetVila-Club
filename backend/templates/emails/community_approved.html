@@ -1,0 +1,9 @@
+{% extends "emails/base.html" %}
+{% block preheader %}Sua foto foi aprovada e já está no Mural da Vila.{% endblock %}
+{% block title %}A foto do {{ dog_name }} está no Mural!{% endblock %}
+{% block content %}
+<p style="margin:0 0 16px;">{{ intro|linebreaksbr }}</p>
+{% if in_store %}<p style="margin:0 0 16px;">Ela também foi escolhida para o carrossel da loja, como você autorizou.</p>{% endif %}
+<p style="margin:0 0 16px;font-size:14px;color:#6b5a4e;">Você pode apagar a foto ou mudar as autorizações a qualquer momento em Minha Vila &rsaquo; Minhas fotos.</p>
+{% include "emails/_button.html" with href=url label="Ver o Mural da Vila" %}
+{% endblock %}

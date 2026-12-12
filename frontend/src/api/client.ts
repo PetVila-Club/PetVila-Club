@@ -122,7 +122,9 @@ export function createSession(accessKey: string, refreshKey: string, refreshPath
 
   async function api<T>(path: string, opts: RequestOptions = {}, retry = true): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json', ...(opts.headers || {}) };
-    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    // FormData (envio de fotos) segue como multipart: o navegador define o Content-Type com o boundary.
+    const isForm = typeof FormData !== 'undefined' && opts.body instanceof FormData;
+    if (opts.body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
     // Catálogo e cotação aceitam token vencido sem 401 (tratam como visitante), então o 401 abaixo nunca
     // dispararia a renovação e um assinante logado veria preço de não membro e a oferta do Club.
     // Renova antes de enviar quando o access token está vencido ou quase.
@@ -136,7 +138,7 @@ export function createSession(accessKey: string, refreshKey: string, refreshPath
       res = await fetch(`${BASE}/api/v1${path}`, {
         method: opts.method || (opts.body !== undefined ? 'POST' : 'GET'),
         headers,
-        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+        body: isForm ? (opts.body as FormData) : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       });
     } catch {
       throw new ApiError(0, 'Sem conexão com o servidor. Verifique sua internet e tente de novo.');

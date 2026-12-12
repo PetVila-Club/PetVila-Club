@@ -9,6 +9,8 @@ import { useAuth } from '../../lib/auth';
 const TABS = [
   { to: '/minha-vila', label: 'Visão geral', end: true },
   { to: '/minha-vila/caes', label: 'Meus cães' },
+  { to: '/minha-vila/mural', label: 'Mural da Vila' },
+  { to: '/minha-vila/fotos', label: 'Minhas fotos' },
   { to: '/minha-vila/assinaturas', label: 'Assinaturas' },
   { to: '/minha-vila/entregas', label: 'Entregas e avaliações' },
   { to: '/minha-vila/pedidos', label: 'Pedidos da loja' },

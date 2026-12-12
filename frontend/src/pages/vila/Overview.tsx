@@ -9,6 +9,7 @@ export default function Overview() {
   const dogs = useApi<Dog[]>('/me/dogs/');
   const deliveries = useApi<Delivery[]>('/me/deliveries/');
   const payments = useApi<Payment[]>('/me/payments/');
+  const mural = useApi<{ items: { id: number; kind: string; url: string; poster_url: string; credit: string }[] }>('/community/mural/');
 
   if (subs.loading || dogs.loading) return <Spinner />;
   const pending = (payments.data || []).filter((p) => ['PENDING', 'OVERDUE'].includes(p.status));
@@ -58,6 +59,32 @@ export default function Overview() {
           <StatusBadge status={s.status} label={s.status_label} />
         </div>
       ))}
+      <div className="card stack vila-ov-mural">
+        <div className="list__item">
+          <div>
+            <p className="eyebrow">Mural da Vila</p>
+            <p className="small muted">Fotos dos cães da Vila. Assinantes podem mandar as suas.</p>
+          </div>
+          <div className="btn-row">
+            <Link to="/minha-vila/mural" className="btn btn--sm btn--ghost">Ver mural</Link>
+            <Link to="/minha-vila/fotos" className="btn btn--sm">Enviar foto</Link>
+          </div>
+        </div>
+        {(mural.data?.items.length ?? 0) > 0 && (
+          <div className="vila-ov-mural__strip">
+            {mural.data!.items.slice(0, 6).map((m) => (
+              <Link to="/minha-vila/mural" key={m.id} title={m.credit}>
+                <img src={m.kind === 'video' ? m.poster_url : m.url} alt={m.credit || 'Foto do mural'} loading="lazy" />
+              </Link>
+            ))}
+          </div>
+        )}
+        <style>{`
+          .vila-ov-mural__strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: 0.6rem; }
+          .vila-ov-mural__strip img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 0.6rem; border: 4px solid #fffdf8;
+            box-shadow: 0 6px 14px -10px rgba(48, 31, 3, 0.5); }
+        `}</style>
+      </div>
       {!subs.data?.length && (
         <div className="card card--dark stack">
           <h2 style={{ fontSize: 'var(--step-1)' }}>Ainda sem assinatura</h2>

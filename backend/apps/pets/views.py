@@ -1,9 +1,11 @@
 from django.db import transaction
-from rest_framework import serializers, viewsets
+from rest_framework import parsers, serializers, viewsets
+from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.catalog.models import Tag
 from apps.catalog.serializers import TagSerializer
+from apps.core.images import clean_customer_photo
 from apps.core.services import audit
 
 from .models import Dog
@@ -18,13 +20,14 @@ class DogSerializer(serializers.ModelSerializer):
                                                      many=True, required=False)
     missing_fields = serializers.SerializerMethodField()
     age_years = serializers.IntegerField(read_only=True)
+    photo = serializers.ImageField(read_only=True)
 
     class Meta:
         model = Dog
         fields = [
             "id", "name", "birth_date", "estimated_age_years", "age_years", "size", "weight_kg", "breed",
             "preferences", "restrictions", "preferences_detail", "restrictions_detail", "temperament", "bite_intensity",
-            "health_conditions", "notes", "is_active",
+            "health_conditions", "notes", "photo", "is_active",
             "profile_version", "missing_fields", "created_at",
         ]
         read_only_fields = ["id", "profile_version", "created_at"]
@@ -61,6 +64,20 @@ class DogViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         dog = serializer.save()
         dog.snapshot_version()
+
+    @action(detail=True, methods=["post", "delete"], parser_classes=[parsers.MultiPartParser])
+    def photo(self, request, pk=None):
+        """Foto de perfil do cão: envia (multipart, campo `photo`) ou remove."""
+        dog = self.get_object()
+        old = dog.photo.name if dog.photo else ""
+        if request.method == "DELETE":
+            dog.photo = None
+        else:
+            dog.photo.save("x.jpg", clean_customer_photo(request.FILES.get("photo"), max_side=900, prefix="cao"), save=False)
+        dog.save(update_fields=["photo", "updated_at"])
+        if old and old != (dog.photo.name if dog.photo else ""):
+            dog.photo.storage.delete(old)
+        return Response(self.get_serializer(dog).data)
 
     def destroy(self, request, *args, **kwargs):
         """Inativar não apaga obrigações nem entregas anteriores (PET-04)."""
