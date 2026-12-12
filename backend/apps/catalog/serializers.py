@@ -49,14 +49,18 @@ class SKUSerializer(serializers.ModelSerializer):
     contains = TagSerializer(many=True, read_only=True)
     recurring_price_cents = serializers.SerializerMethodField()
     recurring_member_price_cents = serializers.SerializerMethodField()
+    promo_active = serializers.SerializerMethodField()
 
     class Meta:
         model = SKU
         fields = [
             "id", "code", "variant_name", "unit_description", "price_cents", "list_price_cents", "member_price_cents",
             "net_weight_g", "weight_g", "available", "sellable", "contains", "suitable_sizes",
-            "recurring_price_cents", "recurring_member_price_cents",
+            "recurring_price_cents", "recurring_member_price_cents", "promo_active",
         ]
+
+    def get_promo_active(self, obj) -> bool:
+        return obj.promo_active()
 
     def get_recurring_price_cents(self, obj) -> int | None:
         """Preço por unidade se a ração virar pedido recorrente mensal (desconto de recorrência do /admin)."""
@@ -88,12 +92,13 @@ class ProductListSerializer(serializers.ModelSerializer):
     from_price_cents = serializers.SerializerMethodField()
     from_list_price_cents = serializers.SerializerMethodField()
     from_member_price_cents = serializers.SerializerMethodField()
+    on_promo = serializers.SerializerMethodField()
     sellable = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
         fields = ["id", "slug", "name", "short_description", "category", "store_category", "picture", "is_recurring_food", "is_originals",
-                  "from_price_cents", "from_list_price_cents", "from_member_price_cents", "sellable"]
+                  "from_price_cents", "from_list_price_cents", "from_member_price_cents", "on_promo", "sellable"]
 
     def _skus(self, obj):
         return [s for s in obj.skus.all() if s.is_active and s.price_cents]
@@ -110,8 +115,12 @@ class ProductListSerializer(serializers.ModelSerializer):
         """Menor preço de membro (SKU a SKU), para mostrar o benefício do Club a quem ainda não é membro."""
         if not get_setting("subscriber_price_enabled"):
             return None
-        prices = [unit_price(s, True) for s in self._skus(obj) if s.member_price_cents and s.member_price_cents < s.price_cents]
+        prices = [unit_price(s, True) for s in self._skus(obj)
+                  if s.member_price_cents and s.member_price_cents < unit_price(s, False)]
         return min(prices) if prices else None
+
+    def get_on_promo(self, obj) -> bool:
+        return any(s.promo_active() for s in self._skus(obj))
 
     def get_sellable(self, obj) -> bool:
         return any(s.is_sellable() for s in obj.skus.all())

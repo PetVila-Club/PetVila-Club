@@ -147,6 +147,61 @@ def pricing_plan_detail(request, pk: int):
     return Response(plan_pricing.plan_pricing(plan, request.data or {}))
 
 
+@api_view(["GET", "POST"])
+def pricing_products(request):
+    """Precificação de produtos: lista com margens (GET, filtros) e metas da loja e das categorias (POST)."""
+    from . import product_pricing
+
+    require_role(request.user, *FINANCE)
+    if request.method == "POST":
+        product_pricing.save_targets(request.data or {}, request.user)
+    return Response(product_pricing.list_rows(request.query_params))
+
+
+@api_view(["POST"])
+def pricing_product_simulate(request, pk: int):
+    """Simula novos preços de um SKU. Nada é salvo."""
+    from apps.catalog.models import SKU
+
+    from . import product_pricing
+
+    require_role(request.user, *FINANCE)
+    sku = get_object_or_404(SKU.objects.select_related("product__category"), pk=pk)
+    return Response(product_pricing.simulate(sku, request.data or {}))
+
+
+@api_view(["GET", "POST"])
+def price_proposals(request):
+    """Propostas de preço: lista (GET ?status=&sku=) e criação (POST, gestor ou financeiro)."""
+    from apps.catalog.models import SKU
+
+    from . import product_pricing
+    from .models import PriceProposal
+
+    require_role(request.user, *FINANCE)
+    if request.method == "POST":
+        sku = get_object_or_404(SKU.objects.select_related("product__category"), pk=request.data.get("sku"))
+        p = product_pricing.create_proposal(sku, request.data, request.user)
+        return Response(product_pricing.proposal_dict(p), status=201)
+    qs = PriceProposal.objects.select_related("sku__product", "created_by", "decided_by", "published_by")
+    if request.query_params.get("status"):
+        qs = qs.filter(status__in=request.query_params["status"].split(","))
+    if request.query_params.get("sku"):
+        qs = qs.filter(sku_id=request.query_params["sku"])
+    return Response([product_pricing.proposal_dict(p) for p in qs[:200]])
+
+
+@api_view(["POST"])
+def price_proposal_action(request, pk: int, verb: str):
+    from . import product_pricing
+    from .models import PriceProposal
+
+    require_role(request.user, *FINANCE)
+    p = get_object_or_404(PriceProposal, pk=pk)
+    p = product_pricing.act(p, verb, request.user, request.data.get("note", ""))
+    return Response(product_pricing.proposal_dict(p))
+
+
 @api_view(["GET"])
 def projection_defaults(request):
     require_role(request.user, *FINANCE)
@@ -406,9 +461,13 @@ class SKUAdminViewSet(RoleViewSetMixin, mixins.CreateModelMixin, mixins.UpdateMo
         audit(self.request.user, "sku_created", sku)
 
     def perform_update(self, serializer):
-        before = {k: getattr(serializer.instance, k) for k in ("price_cents", "member_price_cents", "cost_cents")}
+        before = {k: getattr(serializer.instance, k) for k in ("price_cents", "member_price_cents", "cost_cents",
+                                                                "promo_price_cents", "promo_starts_at", "promo_ends_at",
+                                                                "min_price_cents")}
         sku = serializer.save()
-        diff = {k: [v, getattr(sku, k)] for k, v in before.items() if getattr(sku, k) != v}
+        diff = {k: [str(v) if v is not None and not isinstance(v, int) else v,
+                    str(getattr(sku, k)) if getattr(sku, k) is not None and not isinstance(getattr(sku, k), int) else getattr(sku, k)]
+                for k, v in before.items() if getattr(sku, k) != v}
         if diff:
             audit(self.request.user, "sku_price_changed", sku, changes=diff)
 

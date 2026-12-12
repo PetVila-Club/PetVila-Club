@@ -31,6 +31,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
         <div className="pcard__media">
           <ProductPicture product={product} />
           <div className="pcard__flags">
+            {product.on_promo && <span className="flag">Promoção</span>}
             {product.is_recurring_food && <span className="flag">Receba todo mês</span>}
             {!product.sellable && <span className="flag flag--off">Esgotado</span>}
           </div>
@@ -42,7 +43,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
             {memberApplied && <span className="price--old">{money(product.from_list_price_cents)}</span>}
             <span className="price">{money(product.from_price_cents)}</span>
           </div>
-          {memberApplied && <p className="pcard__club">Seu preço de membro</p>}
+          {memberApplied && <p className="pcard__club">{product.on_promo ? 'Preço promocional' : 'Seu preço de membro'}</p>}
           {memberOffer && (
             <p className="pcard__club"><b>{money(product.from_member_price_cents)}</b> para membros do Club</p>
           )}

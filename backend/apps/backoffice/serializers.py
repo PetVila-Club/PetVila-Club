@@ -167,11 +167,13 @@ class AdminSKUSerializer(serializers.ModelSerializer):
     member_margin = serializers.SerializerMethodField()
     missing_sale_data = serializers.SerializerMethodField()
     sellable = serializers.SerializerMethodField()
+    promo_active = serializers.SerializerMethodField()
 
     class Meta:
         model = SKU
         fields = ["id", "product", "code", "variant_name", "unit_description", "price_cents", "member_price_cents",
-                  "cost_cents", "weight_g", "net_weight_g", "length_cm", "width_cm", "height_cm", "suitable_sizes",
+                  "cost_cents", "promo_price_cents", "promo_starts_at", "promo_ends_at", "min_price_cents", "promo_active",
+                  "weight_g", "net_weight_g", "length_cm", "width_cm", "height_cm", "suitable_sizes",
                   "attributes_complete", "requires_refrigeration", "tracks_lots", "ncm", "icms_origin", "is_active",
                   "sellable_in_store", "available", "physical", "reserved", "margin", "member_margin", "missing_sale_data", "sellable"]
         extra_kwargs = {"product": {"required": False}}
@@ -212,11 +214,20 @@ class AdminSKUSerializer(serializers.ModelSerializer):
     def get_sellable(self, obj):
         return obj.is_sellable()
 
+    def get_promo_active(self, obj):
+        return obj.promo_active()
+
     def validate(self, attrs):
-        price = attrs.get("price_cents", getattr(self.instance, "price_cents", None))
-        member = attrs.get("member_price_cents", getattr(self.instance, "member_price_cents", None))
-        if price and member and member > price:
-            raise serializers.ValidationError("O preço de membro não pode ser maior que o preço normal.")
+        from .product_pricing import DATE_KEYS, PRICE_KEYS, validate_prices
+
+        values = {k: attrs.get(k, getattr(self.instance, k, None)) for k in PRICE_KEYS + DATE_KEYS}
+        if not values["price_cents"]:  # SKU ainda sem preço: só as regras de membro e promoção
+            if values["promo_price_cents"]:
+                raise serializers.ValidationError("Defina o preço público antes do promocional.")
+            return attrs
+        errors = validate_prices(values, attrs.get("cost_cents", getattr(self.instance, "cost_cents", 0)))
+        if errors:
+            raise serializers.ValidationError(" ".join(errors))
         return attrs
 
 
@@ -232,7 +243,7 @@ class AdminProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = ["id", "name", "slug", "category", "category_name", "store_category", "store_category_name",
                   "short_description", "description", "conservation", "image_url", "picture", "images", "is_active",
-                  "is_recurring_food", "skus", "updated_at"]
+                  "is_recurring_food", "brand", "supplier", "skus", "updated_at"]
 
     def get_store_category_name(self, obj):
         return str(obj.store_category) if obj.store_category else None

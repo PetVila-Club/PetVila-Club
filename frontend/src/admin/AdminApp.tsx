@@ -13,6 +13,7 @@ import Banners, { BANNER_SECTIONS } from './pages/Banners';
 import Campaigns from './pages/Campaigns';
 import Centers from './pages/Centers';
 import PlanPricing from './pages/PlanPricing';
+import ProductPricing from './pages/ProductPricing';
 import { CommunityCarouselAdmin, CommunityReview } from './pages/Community';
 import CostHistory from './pages/CostHistory';
 import Costs from './pages/Costs';
@@ -65,6 +66,7 @@ const SECTIONS: Record<string, SectionTab[]> = {
     { path: 'custos', label: 'Estrutura de custos', element: <Costs /> },
     { path: 'centros', label: 'Centros de resultado', element: <Centers /> },
     { path: 'assinaturas', label: 'Precificação de assinaturas', element: <PlanPricing /> },
+    { path: 'produtos', label: 'Precificação de produtos', element: <ProductPricing /> },
     { path: 'projecao', label: 'Simulador', element: <Projection /> },
     { path: 'historico', label: 'Histórico', element: <CostHistory /> },
   ],

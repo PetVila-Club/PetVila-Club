@@ -74,3 +74,14 @@ Aba **Financeiro › Precificação de assinaturas** (`/admin/financeiro/assinat
 - Meta de margem (padrão 30%, parâmetro `plan_margin_target_bp`) com auditoria.
 - "Usar este preço" cria uma **oferta em rascunho** (financeiro também pode criar) e, se marcado, a envia para revisão (status novo "Em revisão"). Aprovar e publicar continuam só com o gestor em Boxes e preços. Nada muda o preço publicado sozinho.
 - Código: `apps/backoffice/plan_pricing.py`, APIs `GET/POST /api/v1/admin/pricing/plans/` e `POST /api/v1/admin/pricing/plans/<id>/`.
+
+## Precificação de produtos (etapa 4)
+
+Aba **Financeiro › Precificação de produtos** (`/admin/financeiro/produtos`), para gestor e financeiro.
+
+- Lista dos SKUs da loja com custo, preço público, de membro e promocional, margem após custos variáveis de cada um, meta e preço que entrega a meta (e o piso da margem mínima). Filtros por busca, categoria, marca, fornecedor, situação e meio de pagamento. Originals ficam fora da lista (meta própria guardada, `originals_margin_target_bp`).
+- Custos da loja por unidade: tributação, taxa do meio de pagamento, custos por produto e custos por pedido divididos pela média de produtos por pedido dos últimos 90 dias.
+- Metas: padrão da loja (`store_margin_target_bp` 35%, `store_margin_min_bp` 15%) e por categoria (`Category.margin_target_bp`/`margin_min_bp`). A meta vale para o preço público; a mínima para todos os preços.
+- Produto ganhou marca e fornecedor; SKU ganhou preço promocional com período e preço mínimo (piso). A promoção vale no checkout da loja avulsa só dentro do período; a ração recorrente parte do preço cheio. Nenhum preço salvo pode ficar abaixo do piso.
+- Propostas de preço (`PriceProposal`): o financeiro simula e propõe (rascunho ou em revisão), o gestor aprova e publica; recusar exige motivo. Ao publicar, o SKU muda e o antes/depois vai para a auditoria. Se os preços mudaram depois da proposta, a publicação é bloqueada.
+- Código: `apps/backoffice/product_pricing.py`; APIs `/api/v1/admin/pricing/products/`, `/pricing/products/<id>/simulate/`, `/pricing/proposals/` e `/pricing/proposals/<id>/<review|approve|reject|archive|publish>/`.

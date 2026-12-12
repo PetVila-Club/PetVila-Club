@@ -51,6 +51,9 @@ class Category(TimeStampedModel):
     )
     show_in_store = models.BooleanField("exibir na loja", default=True)
     sort = models.PositiveIntegerField("ordem", default=0)
+    # Precificação de produtos (Financeiro): vazio = vale a meta padrão da loja.
+    margin_target_bp = models.PositiveIntegerField("meta de margem (bp)", null=True, blank=True)
+    margin_min_bp = models.PositiveIntegerField("margem mínima aceitável (bp)", null=True, blank=True)
 
     class Meta:
         verbose_name = "categoria"
@@ -121,6 +124,8 @@ class Product(TimeStampedModel):
         "pode virar pedido recorrente", default=False,
         help_text="Ração: ao pôr no carrinho, o cliente escolhe receber todo mês com o desconto de recorrência.")
     is_originals = models.BooleanField("PetVila Originals", default=False)
+    brand = models.CharField("marca", max_length=80, blank=True)
+    supplier = models.CharField("fornecedor", max_length=120, blank=True)
 
     class Meta:
         verbose_name = "produto"
@@ -178,6 +183,12 @@ class SKU(TimeStampedModel):
     price_cents = models.PositiveIntegerField("preço (centavos)", null=True, blank=True)
     member_price_cents = models.PositiveIntegerField("preço de assinante (centavos)", null=True, blank=True)
     cost_cents = models.PositiveIntegerField("custo atual (centavos)", default=0)
+    # Preço promocional (loja avulsa): vale só dentro do período. Não entra na ração recorrente.
+    promo_price_cents = models.PositiveIntegerField("preço promocional (centavos)", null=True, blank=True)
+    promo_starts_at = models.DateTimeField("promoção a partir de", null=True, blank=True)
+    promo_ends_at = models.DateTimeField("promoção até", null=True, blank=True)
+    min_price_cents = models.PositiveIntegerField("preço mínimo (centavos)", null=True, blank=True,
+                                                  help_text="Piso de preço: nenhum preço publicado fica abaixo dele.")
 
     weight_g = models.PositiveIntegerField("peso com embalagem (g)", null=True, blank=True)
     net_weight_g = models.PositiveIntegerField("peso líquido (g)", null=True, blank=True)
@@ -239,6 +250,18 @@ class SKU(TimeStampedModel):
         if self.requires_refrigeration:
             missing.append("cadeia de refrigeração não homologada")
         return missing
+
+    def promo_active(self, now=None) -> bool:
+        from django.utils import timezone
+
+        if not self.promo_price_cents or not self.price_cents or self.promo_price_cents >= self.price_cents:
+            return False
+        now = now or timezone.now()
+        if self.promo_starts_at and now < self.promo_starts_at:
+            return False
+        if self.promo_ends_at and now >= self.promo_ends_at:
+            return False
+        return True
 
     def available_quantity(self) -> int:
         level = getattr(self, "stock", None)

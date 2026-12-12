@@ -7,7 +7,7 @@ export interface SKU {
   net_weight_g: number | null; weight_g: number | null; available: number; sellable: boolean;
   contains: Tag[]; suitable_sizes: string[];
   /** Ração que pode virar pedido recorrente mensal: preço por unidade com o desconto de recorrência. */
-  recurring_price_cents?: number | null; recurring_member_price_cents?: number | null;
+  recurring_price_cents?: number | null; recurring_member_price_cents?: number | null; promo_active?: boolean;
 }
 
 export interface StoreCategoryRef { slug: string; name: string; parent: { slug: string; name: string } | null }
@@ -15,7 +15,7 @@ export interface Department { slug: string; name: string; children: { slug: stri
 
 export interface ProductSummary {
   id: number; slug: string; name: string; short_description: string; category: Category; store_category: StoreCategoryRef | null; picture: string;
-  is_recurring_food: boolean; is_originals: boolean; from_price_cents: number | null; from_list_price_cents: number | null; from_member_price_cents: number | null;
+  is_recurring_food: boolean; is_originals: boolean; from_price_cents: number | null; from_list_price_cents: number | null; from_member_price_cents: number | null; on_promo?: boolean;
   sellable: boolean;
 }
 export interface Product extends ProductSummary {
@@ -66,7 +66,7 @@ export interface Payment {
 
 export interface QuoteLine {
   sku_id: number; sku_code: string; name: string; quantity: number; list_price_cents: number; unit_price_cents: number;
-  total_cents: number; member_unit_price_cents: number; available: number;
+  total_cents: number; member_unit_price_cents: number; available: number; promo_active?: boolean;
   /** Preço por unidade se o item virar pedido recorrente mensal; null quando o produto não permite. */
   recurring_unit_price_cents?: number | null;
 }

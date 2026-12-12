@@ -244,11 +244,13 @@ export interface AdminSKU {
   attributes_complete: boolean; requires_refrigeration: boolean; tracks_lots: boolean; ncm: string; icms_origin: number | null; is_active: boolean;
   sellable_in_store: boolean; available: number; physical: number; reserved: number; margin: number | null;
   member_margin: number | null; missing_sale_data: string[]; sellable: boolean;
+  promo_price_cents?: number | null; promo_starts_at?: string | null; promo_ends_at?: string | null; min_price_cents?: number | null;
+  promo_active?: boolean;
 }
 export interface AdminProduct {
   id: number; name: string; slug: string; category: number; category_name: string; store_category: number | null;
   store_category_name: string | null; short_description: string; description: string; conservation: string;
-  image_url: string; picture: string; images: { id: number | null; url: string }[]; is_active: boolean; is_recurring_food: boolean; skus: AdminSKU[]; updated_at: string;
+  image_url: string; picture: string; images: { id: number | null; url: string }[]; is_active: boolean; is_recurring_food: boolean; brand?: string; supplier?: string; skus: AdminSKU[]; updated_at: string;
 }
 
 export interface OfferRow {
@@ -510,4 +512,37 @@ export type PlanPricingDetail = {
   };
   product_cost_cents: number; breakdown: PriceBreakdownData | null; suggested_price_cents: number | null;
   modalities: PlanModality[]; alerts: { level: 'danger' | 'warn' | 'info'; text: string }[];
+};
+
+// Precificação de produtos (Financeiro, etapa 4)
+export type ProductPricingRow = {
+  id: number; code: string; name: string; product_id: number; category: string; category_id: number; brand: string;
+  supplier: string; is_active: boolean; cost_cents: number; price_cents: number | null; member_price_cents: number | null;
+  promo_price_cents: number | null; promo_starts_at: string | null; promo_ends_at: string | null; promo_active: boolean;
+  min_price_cents: number | null;
+  margins: Record<string, { gross: number | null; contribution: number | null; contribution_cents: number }>;
+  target_bp: number; min_bp: number; target_source: string; suggested_price_cents: number | null;
+  floor_price_cents: number | null; alerts: { level: 'danger' | 'warn' | 'info'; text: string }[];
+  level: 'ok' | 'warn' | 'danger'; pending_proposal: { id: number; status: string } | null;
+};
+export type ProductPricingList = {
+  targets: { target_bp: number; min_bp: number }; items_per_order: number; items_per_order_note: string;
+  categories: { id: number; name: string; margin_target_bp: number | null; margin_min_bp: number | null; skus: number }[];
+  brands: string[]; suppliers: string[];
+  summary: { skus: number; danger: number; warn: number; promo: number; without_cost: number; pending: number };
+  rows: ProductPricingRow[];
+};
+export type ProductSimulation = {
+  sku: { id: number; code: string; name: string; cost_cents: number };
+  values: Record<string, number | string | null>; current: Record<string, number>; cost_cents: number;
+  items_per_order: number; targets: { target_bp: number; min_bp: number; source: string };
+  points: { key: string; label: string; price_cents: number; breakdown: PriceBreakdownData }[];
+  errors: string[]; suggested_price_cents: number | null; floor_price_cents: number | null;
+};
+export type PriceProposalData = {
+  id: number; sku_id: number; sku_code: string; sku_name: string; status: string; status_label: string;
+  current: Record<string, number | string | null>; proposed: Record<string, number | string | null>;
+  analysis: { points?: { key: string; price_cents: number; contribution_margin: number | null }[] };
+  reason: string; decision_note: string; created_by: string | null; decided_by: string | null; published_by: string | null;
+  created_at: string; decided_at: string | null; published_at: string | null;
 };
