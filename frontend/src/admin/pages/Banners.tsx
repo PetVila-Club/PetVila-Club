@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { HomeBanner } from '../../api/types';
+import { Link } from 'react-router-dom';
+import type { HomeBanner, StoreSection } from '../../api/types';
 import { CampaignSlide } from '../../components/CampaignCarousel';
 import { adminApi, type AdminHomeBanner, type BannerImageSlot, type AdminHomeBanners, type Campaign, uploadBannerImage, useAdminApi } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Loading, PageHeader, useAction, useAdmin } from '../ui';
@@ -20,6 +21,17 @@ const STATUS_TONE: Record<AdminHomeBanner['status'], 'ok' | 'warn' | 'danger' | 
 };
 
 type Draft = Partial<AdminHomeBanner>;
+
+/** Seções da store com banners próprios: onde aparecem e o que a loja mostra quando não há nenhum no ar. */
+export const BANNER_SECTIONS: { value: StoreSection; path: string; label: string; where: string; empty: string }[] = [
+  { value: 'home', path: '', label: 'Home', where: 'O carrossel grande do topo da página inicial.', empty: 'Sem nenhum banner no ar, a home mostra os banners padrão (Loja e Club).' },
+  { value: 'loja', path: 'loja', label: 'Loja', where: 'No topo da página Loja (todos os produtos) e dos departamentos. Um departamento sem banner próprio usa os da loja toda. Na busca não aparecem.', empty: 'Sem banner no ar, a página mostra o cabeçalho padrão (título e ilustração).' },
+  { value: 'club', path: 'club', label: 'Club', where: 'No topo da página do Club (escolha do box), no lugar do cabeçalho.', empty: 'Sem banner no ar, a página mostra o cabeçalho padrão “Escolha o box do seu cão”.' },
+  { value: 'produto', path: 'produto', label: 'Produto', where: 'Em todas as páginas de produto, numa faixa abaixo do produto, antes de “Você também pode gostar”.', empty: 'Sem banner no ar, a faixa não aparece.' },
+  { value: 'carrinho', path: 'carrinho', label: 'Carrinho', where: 'No carrinho, numa faixa abaixo dos itens (e abaixo do aviso de carrinho vazio).', empty: 'Sem banner no ar, a faixa não aparece.' },
+  { value: 'ajuda', path: 'ajuda', label: 'Ajuda', where: 'No topo da página de Ajuda, no lugar do cabeçalho.', empty: 'Sem banner no ar, a página mostra o cabeçalho padrão “Como podemos ajudar?”.' },
+  { value: 'minha_vila', path: 'minha-vila', label: 'Minha Vila', where: 'Na área do cliente, numa faixa logo abaixo do “Oi, nome”. Bom para recados aos assinantes.', empty: 'Sem banner no ar, a faixa não aparece.' },
+];
 type ColorField = 'bg_color' | 'text_color' | 'emphasis_color' | 'button_color' | 'button_text_color';
 
 /** Cores de cada conjunto: valem quando a cor livre fica vazia. */
@@ -100,37 +112,58 @@ function Preview({ banner }: { banner: HomeBanner }) {
   );
 }
 
-export default function Banners() {
+export default function Banners({ section = 'home' }: { section?: StoreSection }) {
   const { me } = useAdmin();
   const canEdit = me.can.marketing_edit;
-  const list = useAdminApi<AdminHomeBanners>('/admin/home-banners/');
+  const info = BANNER_SECTIONS.find((s) => s.value === section) ?? BANNER_SECTIONS[0];
+  const [department, setDepartment] = useState('');
+  const scope = { section, department: section === 'loja' ? department : '' };
+  const list = useAdminApi<AdminHomeBanners>(`/admin/home-banners/?section=${scope.section}&department=${encodeURIComponent(scope.department)}`);
   const [draft, setDraft] = useState<Draft | null>(null);
   const { busy, run } = useAction();
   const banners = list.data?.banners || [];
   const live = banners.filter((b) => b.status === 'live').length;
+  const deptName = list.data?.departments.find((d) => d.slug === scope.department)?.name;
+  const scopeName = section === 'loja' ? (deptName ? `departamento ${deptName}` : 'loja toda') : info.label;
 
   const move = (from: number, to: number) => {
     const ids = banners.map((b) => b.id);
     const [moved] = ids.splice(from, 1);
     ids.splice(to, 0, moved);
-    run(async () => list.setData(await adminApi.post<AdminHomeBanners>('/home-banners/order/', { ids })), 'Ordem atualizada');
+    run(async () => list.setData(await adminApi.post<AdminHomeBanners>('/home-banners/order/', { ...scope, ids })), 'Ordem atualizada');
   };
-  const setAutoplay = (seconds: number) => run(async () => list.setData(await adminApi.post<AdminHomeBanners>('/home-banners/autoplay/', { seconds })),
+  const setAutoplay = (seconds: number) => run(async () => list.setData(await adminApi.post<AdminHomeBanners>('/home-banners/autoplay/', { ...scope, seconds })),
     seconds ? `Os banners passam sozinhos a cada ${seconds} segundos` : 'Passagem automática desligada');
   const toggle = (b: AdminHomeBanner) => run(async () => { await adminApi.patch(`/home-banners/${b.id}/`, { is_active: !b.is_active }); await list.reload(); },
     b.is_active ? 'Banner desativado' : 'Banner ativado');
-  const newBanner = () => setDraft({ name: '', is_active: true, theme: 'patinha', visual: 'boxes', title: '', emphasis: '', intro: '', description: '', cta_label: '', cta_url: '/loja', secondary_label: '', secondary_url: '', image_alt: '', product: null, campaign: null, starts_at: null, ends_at: null });
+  const newBanner = () => setDraft({ name: '', section: scope.section, department: scope.department, is_active: true, theme: 'patinha', visual: 'boxes', title: '', emphasis: '', intro: '', description: '', cta_label: '', cta_url: '/loja', secondary_label: '', secondary_url: '', image_alt: '', product: null, campaign: null, starts_at: null, ends_at: null });
 
   return (
     <div>
-      <PageHeader title="Banners da home"
-        subtitle="O carrossel do topo da loja. Crie um banner para cada campanha, escolha a ordem, as cores, a foto e o período em que ele aparece. Sem nenhum banner no ar, a loja mostra os banners padrão (Loja e Club)."
-        actions={canEdit && <Btn variant="primary" onClick={newBanner}>Novo banner</Btn>} />
+      <PageHeader title={`Banners da store · ${info.label}`}
+        subtitle={`${info.where} Crie um banner para cada campanha, escolha a ordem, as cores, a foto e o período em que ele aparece. ${info.empty}`}
+        actions={canEdit && <Btn variant="primary" onClick={newBanner}>Novo banner{section === 'loja' ? ` (${scopeName})` : ''}</Btn>} />
 
       {list.error ? <ErrorBox error={list.error} retry={list.reload} /> : !list.data ? <Loading /> : (
         <>
+          <SectionSummary data={list.data} current={section} />
+          {section === 'loja' && (
+            <Card className="adm-section" title="Onde aparece"
+              subtitle="“Loja toda” vale para a página Loja e para todo departamento que não tiver banner próprio. Um banner de departamento aparece nele e nas subcategorias dele.">
+              <div className="adm-row" role="group" aria-label="Escolher departamento">
+                <Btn size="sm" variant={!department ? 'primary' : 'default'} aria-pressed={!department} onClick={() => setDepartment('')}>
+                  Loja toda{list.data.all_store.total ? ` · ${list.data.all_store.live} no ar` : ''}
+                </Btn>
+                {list.data.departments.map((d) => (
+                  <Btn key={d.slug} size="sm" variant={department === d.slug ? 'primary' : 'default'} aria-pressed={department === d.slug} onClick={() => setDepartment(d.slug)}>
+                    {d.name}{d.total ? ` · ${d.live} no ar` : ''}
+                  </Btn>
+                ))}
+              </div>
+            </Card>
+          )}
           <Card className="adm-section" title="Passagem automática"
-            subtitle={`${live} ${live === 1 ? 'banner no ar' : 'banners no ar'}. A passagem pausa sozinha quando o cliente põe o mouse em cima, navega pelo teclado ou prefere menos movimento, e tem botão de pausa.`}>
+            subtitle={`${live} ${live === 1 ? 'banner no ar' : 'banners no ar'} em ${scopeName}. O intervalo vale para os carrosséis de todas as seções. A passagem pausa sozinha quando o cliente põe o mouse em cima, navega pelo teclado ou prefere menos movimento, e tem botão de pausa.`}>
             <div className="adm-row" role="group" aria-label="Intervalo da passagem automática">
               {list.data.autoplay_choices.map((s) => (
                 <Btn key={s} size="sm" variant={list.data!.autoplay_seconds === s ? 'primary' : 'default'} disabled={!canEdit || busy}
@@ -142,7 +175,9 @@ export default function Banners() {
           </Card>
 
           {banners.length === 0 ? (
-            <Card className="adm-section"><EmptyState title="Nenhum banner cadastrado">A home está mostrando os banners padrão. Crie o primeiro banner da sua campanha.</EmptyState></Card>
+            <Card className="adm-section"><EmptyState title={`Nenhum banner em ${scopeName}`}>{section === 'loja' && department
+              ? `Este departamento está usando os banners da loja toda (ou o cabeçalho padrão, se não houver). Crie um banner só para ${deptName || 'ele'}.`
+              : `${info.empty} Crie o primeiro banner da sua campanha.`}</EmptyState></Card>
           ) : (
             <div className="adm-banner-list adm-section">
               {banners.map((b, i) => (
@@ -176,12 +211,31 @@ export default function Banners() {
         </>
       )}
 
-      <BannerDrawer draft={draft} canEdit={canEdit} onClose={() => setDraft(null)} onSaved={() => { setDraft(null); list.reload(); }} />
+      <BannerDrawer draft={draft} canEdit={canEdit} departments={list.data?.departments || []} onClose={() => setDraft(null)} onSaved={() => { setDraft(null); list.reload(); }} />
     </div>
   );
 }
 
-function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | null; canEdit: boolean; onClose: () => void; onSaved: () => void }) {
+/** Quantos banners cada seção tem no ar: atalho para as outras abas. */
+function SectionSummary({ data, current }: { data: AdminHomeBanners; current: StoreSection }) {
+  return (
+    <div className="adm-row adm-section" style={{ gap: '0.4rem', flexWrap: 'wrap' }} aria-label="Banners no ar por seção">
+      <span className="adm-cell-sub">No ar agora:</span>
+      {BANNER_SECTIONS.map((s) => {
+        const c = data.sections.find((x) => x.value === s.value);
+        return (
+          <Link key={s.value} to={s.path ? `/admin/banners/${s.path}` : '/admin/banners'} className="adm-chip-link" aria-current={s.value === current ? 'page' : undefined}>
+            <Badge tone={c?.live ? 'ok' : ''}>{s.label}: {c?.live ?? 0}{c && c.total > c.live ? ` de ${c.total}` : ''}</Badge>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+function BannerDrawer({ draft, canEdit, departments, onClose, onSaved }: {
+  draft: Draft | null; canEdit: boolean; departments: { slug: string; name: string }[]; onClose: () => void; onSaved: () => void;
+}) {
   const { me, toast } = useAdmin();
   const [d, setD] = useState<Draft | null>(null);
   const [files, setFiles] = useState<Partial<Record<BannerImageSlot, File>>>({});
@@ -214,7 +268,7 @@ function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | nul
     if (missing && missing.length) { toast(`Falta preencher: ${missing.join(', ')}.`, 'error'); return; }
     run(async () => {
       const body: Record<string, unknown> = { ...cur };
-      for (const k of ['id', 'image', 'background_image', 'background_image_mobile', 'picture', 'status', 'status_label', 'product_name', 'campaign_name', 'theme_label', 'visual_label', 'updated_at', 'position']) delete body[k];
+      for (const k of ['id', 'section_label', 'image', 'background_image', 'background_image_mobile', 'picture', 'status', 'status_label', 'product_name', 'campaign_name', 'theme_label', 'visual_label', 'updated_at', 'position']) delete body[k];
       const saved = cur.id ? await adminApi.patch<AdminHomeBanner>(`/home-banners/${cur.id}/`, body) : await adminApi.post<AdminHomeBanner>('/home-banners/', body);
       for (const [slot, f] of Object.entries(files)) await uploadBannerImage(saved.id, f as File, slot as BannerImageSlot);
       setD(null); setFiles({});
@@ -248,6 +302,19 @@ function BannerDrawer({ draft, canEdit, onClose, onSaved }: { draft: Draft | nul
 
           <div className="adm-form" style={{ marginTop: '1rem' }}>
             <Field label="Nome interno" hint="Só aparece aqui no painel."><input value={cur.name || ''} onChange={(e) => set({ name: e.target.value })} placeholder="Ex.: Natal 2026" disabled={!canEdit} maxLength={80} /></Field>
+            <Field label="Seção da loja" hint="Em que página o banner aparece. Trocar aqui move o banner para a outra aba.">
+              <select value={cur.section || 'home'} onChange={(e) => set({ section: e.target.value as StoreSection, department: '' })} disabled={!canEdit}>
+                {BANNER_SECTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </select>
+            </Field>
+            {cur.section === 'loja' ? (
+              <Field label="Departamento" hint="Loja toda = página Loja e departamentos sem banner próprio.">
+                <select value={cur.department || ''} onChange={(e) => set({ department: e.target.value })} disabled={!canEdit}>
+                  <option value="">Loja toda</option>
+                  {departments.map((d) => <option key={d.slug} value={d.slug}>{d.name}</option>)}
+                </select>
+              </Field>
+            ) : <span />}
             <label className="adm-check"><input type="checkbox" checked={cur.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} disabled={!canEdit} /> Ativo (aparece na loja dentro do período)</label>
 
             <Field label="Título" hint="Ex.: Tudo o que o seu cão"><input value={cur.title || ''} onChange={(e) => set({ title: e.target.value })} disabled={!canEdit} maxLength={80} /></Field>

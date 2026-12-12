@@ -1,4 +1,8 @@
-"""Banners do carrossel da home da loja: cadastro no /admin e leitura pública pela loja."""
+"""Banners da store (carrosséis de cada seção da loja): cadastro no /admin e leitura pública pela loja.
+
+O modelo ainda se chama HomeBanner porque nasceu só para a home; hoje cada banner tem uma seção
+(home, loja, club, produto, carrinho, ajuda, minha_vila) e, na Loja, um departamento opcional.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +12,7 @@ from rest_framework import parsers, permissions, serializers, viewsets
 from rest_framework.decorators import action, api_view, authentication_classes, permission_classes
 from rest_framework.response import Response
 
-from apps.catalog.models import Product
+from apps.catalog.models import Product, StoreCategory
 from apps.core.exceptions import DomainError
 from apps.core.models import OperationalSetting
 from apps.core.services import DEFAULT_SETTINGS, Roles, audit, get_setting, require_role
@@ -53,15 +57,22 @@ class HomeBannerSerializer(serializers.ModelSerializer):
     campaign_name = serializers.CharField(source="campaign.name", read_only=True, default=None)
     theme_label = serializers.CharField(source="get_theme_display", read_only=True)
     visual_label = serializers.CharField(source="get_visual_display", read_only=True)
+    section_label = serializers.CharField(source="get_section_display", read_only=True)
 
     class Meta:
         model = HomeBanner
-        fields = ["id", "name", "is_active", "position", "starts_at", "ends_at", "title", "emphasis", "intro",
+        fields = ["id", "name", "section", "section_label", "department", "is_active", "position", "starts_at", "ends_at", "title", "emphasis", "intro",
                   "description", "cta_label", "cta_url", "secondary_label", "secondary_url", "theme", "theme_label",
                   "visual", "visual_label", "image", "picture", "product", "product_name", "image_alt", "background_image",
                   "background_image_mobile", "bg_color", "text_color", "emphasis_color", "button_color",
                   "button_text_color", "campaign", "campaign_name", "status", "status_label", "updated_at"]
         read_only_fields = ["position"]
+
+    def validate_department(self, value):
+        value = (value or "").strip()
+        if value and not StoreCategory.objects.filter(slug=value, parent__isnull=True).exists():
+            raise serializers.ValidationError("Departamento não encontrado.")
+        return value
 
     def get_status(self, obj):
         return status_of(obj)[0]
@@ -113,19 +124,45 @@ class PublicBannerSerializer(serializers.ModelSerializer):
         return obj.background_image_mobile.url if obj.background_image_mobile else ""
 
 
-def live_banners():
+SECTIONS = [c for c, _ in HomeBanner.Section.choices]
+
+
+def live_banners(section: str = HomeBanner.Section.HOME, department: str = ""):
     now = timezone.now()
-    qs = HomeBanner.objects.filter(is_active=True).select_related("product").prefetch_related("product__images")
+    qs = (HomeBanner.objects.filter(is_active=True, section=section, department=department)
+          .select_related("product").prefetch_related("product__images"))
     return [b for b in qs if b.is_live(now)]
+
+
+def department_of(slug: str) -> str:
+    """Slug do departamento de uma seção da loja (o próprio, ou o pai se for subcategoria)."""
+    if not slug:
+        return ""
+    cat = StoreCategory.objects.filter(slug=slug).select_related("parent").first()
+    if not cat:
+        return ""
+    return cat.parent.slug if cat.parent_id else cat.slug
 
 
 @api_view(["GET"])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
 def public_banners(request):
-    """Carrossel da home: banners no ar, na ordem do painel, e o intervalo da passagem automática."""
-    return Response({"autoplay_seconds": autoplay_seconds(),
-                     "banners": PublicBannerSerializer(live_banners(), many=True).data})
+    """Banners no ar de uma seção (`?section=`, padrão home), na ordem do painel, e o intervalo da passagem
+    automática. Na Loja, `?department=` (departamento ou subcategoria) mostra os banners daquele departamento;
+    se ele não tiver nenhum no ar, valem os da loja toda."""
+    section = request.query_params.get("section") or HomeBanner.Section.HOME
+    if section not in SECTIONS:
+        raise DomainError("Seção desconhecida.")
+    banners = []
+    if section == HomeBanner.Section.LOJA:
+        dept = department_of(request.query_params.get("department") or "")
+        if dept:
+            banners = live_banners(section, dept)
+    if not banners:
+        banners = live_banners(section)
+    return Response({"section": section, "autoplay_seconds": autoplay_seconds(),
+                     "banners": PublicBannerSerializer(banners, many=True).data})
 
 
 def _check_image(f) -> None:
@@ -149,12 +186,45 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
         super().initial(request, *args, **kwargs)
         require_role(request.user, *(VIEW_ROLES if request.method in ("GET", "HEAD", "OPTIONS") else EDIT_ROLES))
 
+    def _scope(self, data=None):
+        """Seção e departamento pedidos (query string ou corpo). Sem seção: todos (compatível com o painel antigo)."""
+        data = data if data is not None else self.request.query_params
+        section = data.get("section") or ""
+        if section and section not in SECTIONS:
+            raise DomainError("Seção desconhecida.")
+        department = (data.get("department") or "") if section == HomeBanner.Section.LOJA else ""
+        return section, department
+
     def list(self, request, *args, **kwargs):
+        return self._listing(*self._scope())
+
+    def _listing(self, section: str, department: str):
+        """Banners de uma seção (ou todos, sem seção) e os contadores de cada seção para as abas do painel."""
+        now = timezone.now()
+        counts = {s: {"total": 0, "live": 0} for s in SECTIONS}
+        dept_counts: dict[str, dict] = {}
+        for b in HomeBanner.objects.select_related("product").prefetch_related("product__images"):
+            live = b.is_live(now)
+            for bucket in [counts[b.section]] + ([dept_counts.setdefault(b.department, {"total": 0, "live": 0})]
+                                                 if b.section == HomeBanner.Section.LOJA else []):
+                bucket["total"] += 1
+                bucket["live"] += int(live)
+        qs = self.get_queryset()
+        if section:
+            qs = qs.filter(section=section, department=department)
+        departments = [{"slug": c.slug, "name": c.name, **dept_counts.get(c.slug, {"total": 0, "live": 0})}
+                       for c in StoreCategory.objects.filter(parent__isnull=True, is_active=True)]
         return Response({"autoplay_seconds": autoplay_seconds(), "autoplay_choices": AUTOPLAY_CHOICES,
-                         "banners": self.get_serializer(self.get_queryset(), many=True).data})
+                         "sections": [{"value": v, "label": l, **counts[v]} for v, l in HomeBanner.Section.choices],
+                         "departments": departments,
+                         "all_store": dept_counts.get("", {"total": 0, "live": 0}),
+                         "banners": self.get_serializer(qs, many=True).data})
 
     def perform_create(self, serializer):
-        last = HomeBanner.objects.order_by("-position").values_list("position", flat=True).first()
+        section = serializer.validated_data.get("section", HomeBanner.Section.HOME)
+        department = serializer.validated_data.get("department", "")
+        last = (HomeBanner.objects.filter(section=section, department=department)
+                .order_by("-position").values_list("position", flat=True).first())
         banner = serializer.save(position=(last + 1) if last is not None else 0)
         audit(self.request.user, "home_banner_created", banner)
 
@@ -206,14 +276,17 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="order")
     def order(self, request):
-        """Nova ordem do carrossel: {"ids": [...]}, o primeiro aparece primeiro."""
-        banners = {b.pk: b for b in HomeBanner.objects.all()}
+        """Nova ordem do carrossel de uma seção: {"section", "department", "ids": [...]}, o primeiro aparece
+        primeiro. Sem seção, a ordem é de todos os banners (painel antigo)."""
+        section, department = self._scope(request.data)
+        qs = HomeBanner.objects.filter(section=section, department=department) if section else HomeBanner.objects.all()
+        banners = {b.pk: b for b in qs}
         try:
             ids = [int(x) for x in request.data.get("ids") or []]
         except (TypeError, ValueError):
             raise DomainError("Ordem inválida.")
         if sorted(ids) != sorted(banners):
-            raise DomainError("A nova ordem precisa conter todos os banners.")
+            raise DomainError("A nova ordem precisa conter todos os banners desta seção.")
         with transaction.atomic():
             for pos, pk in enumerate(ids):
                 if banners[pk].position != pos:
@@ -221,7 +294,7 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
                     banners[pk].save(update_fields=["position"])
         if ids:
             audit(request.user, "home_banners_reordered", banners[ids[0]], changes={"ids": ids})
-        return self.list(request)
+        return self._listing(section, department)
 
     @action(detail=False, methods=["post"], url_path="autoplay")
     def autoplay(self, request):
@@ -235,7 +308,7 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
         obj, _ = OperationalSetting.objects.update_or_create(
             key=AUTOPLAY_KEY, defaults={"value": seconds, "description": DEFAULT_SETTINGS[AUTOPLAY_KEY][1]})
         audit(request.user, "setting_changed", obj, changes={"value": seconds})
-        return self.list(request)
+        return self._listing(*self._scope(request.data))
 
     @action(detail=False, methods=["get"], url_path="products")
     def products(self, request):

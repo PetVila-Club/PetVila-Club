@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import type { Plan } from '../api/types';
+import { SectionBanners } from '../components/CampaignCarousel';
 import { PageHero } from '../components/PageHero';
 import { FAQ, FaqList } from './Static';
 import { COMMITMENT_LABEL, money } from '../lib/format';
@@ -12,9 +13,10 @@ export default function Plans() {
 
   return (
     <>
+    <SectionBanners section="club" fallback={
     <PageHero tone="terra" label="Club PetVila" title="Escolha o box" emphasis="do seu cão." art="boxes">
       <p>São três boxes, cada um com um propósito: brincar, a rotina ou cuidar. Todo mês chega um box montado a partir do perfil do seu cão, com frete grátis. Enquanto a assinatura estiver ativa, você paga preço de membro nos produtos marcados da loja.</p>
-    </PageHero>
+    </PageHero>} />
     <div className="wrap page plans">
       {loading && <Spinner />}
       {error && <Alert tone="error">{error.message}</Alert>}

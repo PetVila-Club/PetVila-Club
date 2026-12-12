@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { Payment } from '../api/types';
 import { Alert, Spinner } from '../components/common';
+import { SectionBanners } from '../components/CampaignCarousel';
 import { PageHero } from '../components/PageHero';
 import { PaymentBox } from '../components/PaymentBox';
 import { useAuth } from '../lib/auth';
@@ -24,9 +25,10 @@ export function Help() {
   const contacts = useContacts();
   return (
     <>
+      <SectionBanners section="ajuda" fallback={
       <PageHero tone="patinha" label="Pode chegar, a gente ajuda" title="Como podemos" emphasis="ajudar?" art="dog">
         <p>Dúvidas frequentes e canais de atendimento. Solicitações de troca, cancelamento e privacidade geram protocolo rastreável.</p>
-      </PageHero>
+      </PageHero>} />
       <section className="wrap vila-faq" aria-labelledby="help-contact">
         <div>
           <p className="vila-label">Fale com a Vila</p>
