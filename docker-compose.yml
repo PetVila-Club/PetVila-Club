@@ -76,6 +76,8 @@ services:
     environment:
       <<: *backend-env
       RUN_MIGRATIONS: "0"
+    volumes:
+      - media:/app/media
     depends_on:
       backend:
         condition: service_healthy
