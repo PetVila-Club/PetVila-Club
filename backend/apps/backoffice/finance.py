@@ -7,6 +7,7 @@ Todos os valores em centavos.
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from datetime import date, timedelta
 
@@ -15,8 +16,10 @@ from django.utils import timezone
 
 from apps.core.services import get_setting
 
-from .fincalc import apply_rate, round_cents
+from .fincalc import apply_rate, ratio, round_cents, split_proportional
 from .models import Campaign, CostItem, month_start
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_FEE_RATE = 0.035  # usado só sem histórico de valor líquido do Asaas
 
@@ -147,8 +150,26 @@ def _kit_cost(cycle) -> tuple[int, bool]:
 # ---------------------------------------------------------------- resultado do mês
 
 
+OPERATIONS = ("subscriptions", "store")
+OPERATION_LABELS = {"subscriptions": "01 · Assinaturas", "store": "02 · Loja", "corporate": "03 · Corporativo"}
+
+
+def _new_bucket() -> dict:
+    return {"revenue": 0, "refunds": 0, "taxes": 0, "cogs": 0, "fees": 0, "variable": [], "fixed": []}
+
+
+def _split_by_op(item: CostItem, compute) -> dict[str, tuple[int, int]]:
+    """Custo variável por operação: a da operação escolhida ou, em Todas/Corporativo, cada operação com a sua base."""
+    ops = OPERATIONS if item.operation in CostItem.SHARED_OPERATIONS else (item.operation,)
+    return {op: compute(op) for op in ops}
+
+
 def month_result(month: date) -> dict:
-    """Resultado do mês (DRE gerencial simplificado) com quebra por box."""
+    """Resultado do mês (DRE gerencial) por centro de resultado e consolidado, com quebra por box.
+
+    Cada valor nasce numa operação (Assinaturas ou Loja) ou no Corporativo; o consolidado é a soma. O rateio só
+    move despesas fixas do Corporativo para as operações, então nada é contado duas vezes nem some.
+    """
     from apps.orders.models import Order, OrderLine
     from apps.payments.models import PAID_STATUSES, Payment, Refund
     from apps.subscriptions.models import Cycle
@@ -158,8 +179,8 @@ def month_result(month: date) -> dict:
                                           "CHARGEBACK_DISPUTE"}
     payments = list(Payment.objects.filter(confirmed_at__date__gte=first, confirmed_at__date__lte=last,
                                            status__in=paid_statuses).select_related("subscription"))
+    ops = {op: _new_bucket() for op in OPERATIONS}
     revenue = {"club": 0, "food": 0, "store": 0, "adjustment": 0}
-    fees = 0
     no_net: list = []  # cobranças sem valor líquido do provedor: taxa vem das tarifas cadastradas
     for p in payments:
         if p.purpose == "order":
@@ -170,16 +191,21 @@ def month_result(month: date) -> dict:
             revenue["food"] += p.value_cents
         else:
             revenue["club"] += p.value_cents
+        op = _operation_of_payment(p)
+        ops[op]["revenue"] += p.value_cents
         if p.net_value_cents is not None:
-            fees += max(0, p.value_cents - p.net_value_cents)
+            ops[op]["fees"] += max(0, p.value_cents - p.net_value_cents)
         else:
             no_net.append(p)
     # Pedido pago todo com crédito PetVila não passa pelo provedor, mas é venda do mês.
     credit_only = Order.objects.filter(paid_at__date__gte=first, paid_at__date__lte=last, payments__isnull=True)
-    revenue["store"] += sum(o.total_cents for o in credit_only)
+    credit_total = sum(o.total_cents for o in credit_only)
+    revenue["store"] += credit_total
+    ops["store"]["revenue"] += credit_total
     gross = sum(revenue.values())
-    refunds = Refund.objects.filter(status="done", updated_at__date__gte=first, updated_at__date__lte=last).aggregate(
-        s=Sum("value_cents"))["s"] or 0
+    for refund in Refund.objects.filter(status="done", updated_at__date__gte=first,
+                                        updated_at__date__lte=last).select_related("payment__subscription"):
+        ops[_operation_of_payment(refund.payment)]["refunds"] += refund.value_cents
 
     # Custo dos produtos
     store_orders = Order.objects.filter(paid_at__date__gte=first, paid_at__date__lte=last)
@@ -191,12 +217,14 @@ def month_result(month: date) -> dict:
                   .prefetch_related("kit__lines__sku"))
     by_box: dict[int, dict] = {}
     food_cogs = 0
+    food_cycles = 0
     club_cogs = 0
     estimated_cogs = 0
     for cycle in cycles:
         sub = cycle.subscription
         if sub.kind == "food":
             food_cogs += (sub.sku.cost_cents if sub.sku else 0) * sub.quantity
+            food_cycles += 1
             continue
         plan = cycle.plan or sub.plan
         cost, estimated = _kit_cost(cycle)
@@ -212,65 +240,158 @@ def month_result(month: date) -> dict:
         if estimated:
             row["estimated_cogs_cents"] += cost
     boxes_count = sum(r["boxes"] for r in by_box.values())
+    ops["subscriptions"]["cogs"] = club_cogs
+    ops["store"]["cogs"] = store_cogs + food_cogs
 
     # Custos cadastrados (fonte única: Financeiro › Estrutura de custos)
     items = [i for i in cost_items_for(first) if not i.is_optional]
-    op_revenue = {"subscriptions": revenue["club"] + revenue["adjustment"], "store": revenue["store"] + revenue["food"]}
-    op_revenue["all"] = gross
-    op_revenue["corporate"] = gross
     gateway = [i for i in items if i.kind == CostItem.Kind.PER_CHARGE and i.payment_method]
-    fees += gateway_fees(no_net, gateway)
-    month_counts = _month_counts(first, last, payments, cycles, store_orders)
-    taxes = 0
-    variable: list[dict] = []
-    fixed: list[dict] = []
+    for p in no_net:
+        ops[_operation_of_payment(p)]["fees"] += gateway_fees([p], gateway)
+    counts = _month_counts(first, last, payments, cycles, store_orders)
+    corporate_fixed: list[dict] = []
     per_box_by_plan: dict[int | None, int] = defaultdict(int)
+
+    def add_variable(op: str, item: CostItem, value: int, estimated: int = 0):
+        row = {"name": item.name, "category": item.category, "value_cents": value}
+        if estimated:
+            row["estimated_cents"] = estimated
+        ops[op]["variable"].append(row)
+
     for item in items:
-        if item.kind == CostItem.Kind.PERCENT_REVENUE:
-            value = apply_rate(op_revenue.get(item.operation, gross), item.rate_bp)
-            if item.category == CostItem.Category.TAXES:
-                taxes += value
-            else:
-                variable.append({"name": item.name, "category": item.category, "value_cents": value})
-        elif item.kind == CostItem.Kind.PER_BOX:
-            if item.plan_id:
-                count = by_box.get(item.plan_id, {}).get("boxes", 0)
-            else:
-                count = boxes_count
-            value = item.amount_cents * count
+        kind = item.kind
+        if kind == CostItem.Kind.PERCENT_REVENUE:
+            for op, (value, _) in _split_by_op(item, lambda o: (apply_rate(ops[o]["revenue"], item.rate_bp), 0)).items():
+                if item.category == CostItem.Category.TAXES:
+                    ops[op]["taxes"] += value
+                else:
+                    add_variable(op, item, value)
+        elif kind == CostItem.Kind.PER_BOX:
+            count = by_box.get(item.plan_id, {}).get("boxes", 0) if item.plan_id else boxes_count
             per_box_by_plan[item.plan_id] += item.amount_cents
-            variable.append({"name": item.name, "category": item.category, "value_cents": value})
-        elif item.kind == CostItem.Kind.PER_ORDER:
-            variable.append({"name": item.name, "category": item.category, "value_cents": item.amount_cents * orders_count})
-        elif item.kind in (CostItem.Kind.PER_ITEM, CostItem.Kind.PER_SHIPMENT, CostItem.Kind.PER_INVOICE) or (
-                item.kind == CostItem.Kind.PER_CHARGE and not item.payment_method):
-            value, estimated = _counted_cost(item, month_counts)
-            variable.append({"name": item.name, "category": item.category, "value_cents": value,
-                             **({"estimated_cents": estimated} if estimated else {})})
-        elif item.kind == CostItem.Kind.PER_CHARGE:
+            add_variable("subscriptions", item, item.amount_cents * count)
+        elif kind == CostItem.Kind.PER_ORDER:
+            add_variable("store", item, item.amount_cents * orders_count)
+        elif kind in (CostItem.Kind.PER_ITEM, CostItem.Kind.PER_SHIPMENT):
+            value, estimated = _counted_cost(item, counts)
+            add_variable("store" if kind == CostItem.Kind.PER_ITEM else "subscriptions", item, value, estimated)
+        elif kind == CostItem.Kind.PER_CHARGE and not item.payment_method:
+            rule = item.rule()
+            for op, (value, _) in _split_by_op(item, lambda o: (rule.charge_cents(
+                    counts["charges"].get(o, {"count": 0})["count"],
+                    counts["charges"].get(o, {"value": 0})["value"]), 0)).items():
+                add_variable(op, item, value)
+        elif kind == CostItem.Kind.PER_INVOICE:
+            total = item.rule().charge_cents(counts["invoices"])
+            if item.operation in OPERATIONS:
+                add_variable(item.operation, item, total)
+            else:
+                parts = split_proportional(total, counts["invoices_by_op"]) or {"subscriptions": 0, "store": 0}
+                for op in OPERATIONS:
+                    add_variable(op, item, parts.get(op, 0))
+        elif kind == CostItem.Kind.PER_CHARGE:
             continue  # tarifa do meio de pagamento: já entrou em "Taxas de pagamento"
         else:
-            fixed.append({"name": item.name, "category": item.category, "value_cents": item.amount_cents,
-                          "kind": item.kind})
+            row = {"id": item.pk, "name": item.name, "category": item.category, "value_cents": item.amount_cents,
+                   "kind": item.kind}
+            if item.operation in OPERATIONS:
+                ops[item.operation]["fixed"].append(row)
+            else:
+                corporate_fixed.append({**row, "allocation_method": item.allocation_method,
+                                        "allocation_subscriptions_bp": item.allocation_subscriptions_bp})
     freight = store_freight(store_orders)
     # Quem já lança um "frete médio por pedido" em Custos continua com ele: somar o frete real contaria duas vezes.
     freight["manual_per_order"] = any(i.kind == CostItem.Kind.PER_ORDER and i.category == CostItem.Category.LOGISTICS
                                       for i in items)
     if freight["cost_cents"] and not freight["manual_per_order"]:
-        variable.append({"name": "Frete das entregas da loja (etiquetas)", "category": CostItem.Category.LOGISTICS,
-                         "value_cents": freight["cost_cents"]})
+        ops["store"]["variable"].append({"name": "Frete das entregas da loja (etiquetas)",
+                                         "category": CostItem.Category.LOGISTICS, "value_cents": freight["cost_cents"]})
     campaigns = campaign_spend_for(first)
+
+    # Rateio gerencial das despesas fixas compartilhadas
+    from apps.subscriptions.models import Subscription
+
+    active_kits = len([s for s in subscriptions_at(min(last, timezone.localdate()),
+                                                   list(Subscription.objects.filter(started_at__isnull=False,
+                                                                                    kind="kit")))])
+    bases = {
+        "orders": {"subscriptions": boxes_count, "store": orders_count + food_cycles},
+        "revenue": {op: ops[op]["revenue"] for op in OPERATIONS},
+        "units": {"subscriptions": active_kits, "store": orders_count + food_cycles},
+    }
+    allocated = {op: [] for op in OPERATIONS}
+    for row in corporate_fixed:
+        method = row["allocation_method"]
+        if method == CostItem.Allocation.MANUAL:
+            parts = {"subscriptions": apply_rate(row["value_cents"], row["allocation_subscriptions_bp"])}
+            parts["store"] = row["value_cents"] - parts["subscriptions"]
+        elif method in bases:
+            parts = split_proportional(row["value_cents"], bases[method])
+        else:
+            parts = None
+        if parts is None:  # sem base no mês (ex.: operação sem vendas): o custo fica no Corporativo
+            row["allocated_cents"] = 0
+            row["kept_reason"] = "sem base de rateio no mês" if method in bases else ""
+            continue
+        row["allocated_cents"] = sum(parts.values())
+        row["parts"] = parts
+        for op in OPERATIONS:
+            if parts.get(op):
+                allocated[op].append({"name": row["name"], "value_cents": parts[op], "method": method})
+
+    # Consolidado = soma das operações + Corporativo
+    def total(key):
+        return sum(ops[op][key] for op in OPERATIONS)
+
+    refunds, taxes, fees = total("refunds"), total("taxes"), total("fees")
+    cogs = store_cogs + club_cogs + food_cogs
+    variable = [v for op in OPERATIONS for v in ops[op]["variable"]]
+    fixed = [f for op in OPERATIONS for f in ops[op]["fixed"]] + [
+        {k: v for k, v in f.items() if k in ("name", "category", "value_cents", "kind")} for f in corporate_fixed]
     variable_total = sum(v["value_cents"] for v in variable)
     fixed_total = sum(f["value_cents"] for f in fixed)
-    cogs = store_cogs + club_cogs + food_cogs
     net_revenue = gross - refunds - taxes
     gross_profit = net_revenue - cogs
     contribution = gross_profit - fees - variable_total
     result = contribution - fixed_total - campaigns
 
+    centers = []
+    for op in OPERATIONS:
+        b = ops[op]
+        var_total = sum(v["value_cents"] for v in b["variable"])
+        direct_fixed = sum(f["value_cents"] for f in b["fixed"])
+        alloc = sum(a["value_cents"] for a in allocated[op])
+        c_net = b["revenue"] - b["refunds"] - b["taxes"]
+        c_gross = c_net - b["cogs"]
+        c_contrib = c_gross - b["fees"] - var_total
+        c_direct = c_contrib - direct_fixed
+        centers.append({
+            "key": op, "label": OPERATION_LABELS[op], "revenue_cents": b["revenue"], "refunds_cents": b["refunds"],
+            "taxes_cents": b["taxes"], "net_revenue_cents": c_net, "cogs_cents": b["cogs"],
+            "gross_margin_cents": c_gross, "fees_cents": b["fees"], "variable_cents": var_total,
+            "variable_items": b["variable"], "contribution_cents": c_contrib, "direct_fixed_cents": direct_fixed,
+            "direct_fixed_items": b["fixed"], "result_before_allocation_cents": c_direct,
+            "allocated_cents": alloc, "allocated_items": allocated[op],
+            "result_after_allocation_cents": c_direct - alloc,
+            "gross_margin": ratio(c_gross, b["revenue"]), "contribution_margin": ratio(c_contrib, b["revenue"]),
+            "after_allocation_margin": ratio(c_direct - alloc, b["revenue"]),
+        })
+    corp_total = sum(f["value_cents"] for f in corporate_fixed)
+    corp_alloc = sum(f.get("allocated_cents", 0) for f in corporate_fixed)
+    corporate = {
+        "key": "corporate", "label": OPERATION_LABELS["corporate"], "fixed_cents": corp_total,
+        "fixed_items": corporate_fixed, "allocated_out_cents": corp_alloc, "campaigns_cents": campaigns,
+        "result_cents": -(corp_total - corp_alloc) - campaigns,
+    }
+    # Garantia: a soma dos centros é o resultado consolidado (nada duplicado, nada perdido).
+    corporate["reconciles"] = sum(c["result_after_allocation_cents"] for c in centers) + corporate["result_cents"] == result
+    if not corporate["reconciles"]:
+        logger.error("Centros de resultado não fecham com o consolidado em %s", first)
+
     # Margem por box: rateia taxa e imposto proporcionalmente à receita do box
-    rate_fee = (fees / gross) if gross else fee_rate()
-    rate_tax = (taxes / gross) if gross else 0
+    club_rev = ops["subscriptions"]["revenue"]
+    rate_fee = (ops["subscriptions"]["fees"] / club_rev) if club_rev else fee_rate()
+    rate_tax = (ops["subscriptions"]["taxes"] / club_rev) if club_rev else 0
     boxes = []
     for row in by_box.values():
         rev = row["revenue_cents"]
@@ -288,7 +409,8 @@ def month_result(month: date) -> dict:
     return {
         "month": first.isoformat()[:7],
         "revenue": {**revenue, "total": gross},
-        "counts": {"boxes": boxes_count, "orders": orders_count, "payments": len(payments)},
+        "counts": {"boxes": boxes_count, "orders": orders_count, "payments": len(payments),
+                   "food_cycles": food_cycles, "active_subscriptions": active_kits},
         "lines": [
             {"key": "gross", "label": "Receita bruta", "value_cents": gross, "pct": pct(gross), "level": 0},
             {"key": "refunds", "label": "(−) Estornos", "value_cents": -refunds, "pct": pct(-refunds), "level": 1},
@@ -307,6 +429,9 @@ def month_result(month: date) -> dict:
             {"key": "campaigns", "label": "(−) Campanhas", "value_cents": -campaigns, "pct": pct(-campaigns), "level": 1},
             {"key": "result", "label": "Resultado do mês", "value_cents": result, "pct": pct(result), "level": 0},
         ],
+        "centers": centers,
+        "corporate": corporate,
+        "allocation_bases": bases,
         "boxes": sorted(boxes, key=lambda b: b["plan"]),
         "estimated_cogs_cents": estimated_cogs,
         "store_freight": freight,
@@ -356,13 +481,15 @@ def _month_counts(first: date, last: date, payments, cycles, store_orders) -> di
     cycle_plan = {c.pk: (c.plan_id or c.subscription.plan_id) for c in kit_cycles}
     shipped = {s["cycle_id"]: s["label_cost_cents"] for s in shipments}
     box_shipments = [{"plan_id": cycle_plan[c.pk], "label_cost_cents": shipped.get(c.pk)} for c in kit_cycles]
-    invoices = FiscalDocument.objects.filter(procedure="provider", issued_at__date__gte=first, issued_at__date__lte=last,
-                                             status__in=["authorized", "canceled"]).exclude(
-        provider_environment="homologacao").count()
+    docs = FiscalDocument.objects.filter(procedure="provider", issued_at__date__gte=first, issued_at__date__lte=last,
+                                         status__in=["authorized", "canceled"]).exclude(provider_environment="homologacao")
+    invoices_by_op = {"subscriptions": docs.filter(shipment__kind="kit").count()}
+    invoices = docs.count()
+    invoices_by_op["store"] = invoices - invoices_by_op["subscriptions"]
     lines = OrderLine.objects.filter(order__in=store_orders)
     items_count = sum(line.quantity for line in lines)
     items_value = sum(line.unit_price_cents * line.quantity for line in lines)
-    return {"charges": charges, "box_shipments": box_shipments, "invoices": invoices,
+    return {"charges": charges, "box_shipments": box_shipments, "invoices": invoices, "invoices_by_op": invoices_by_op,
             "items": {"count": items_count, "value": items_value}}
 
 

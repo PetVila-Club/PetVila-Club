@@ -75,7 +75,15 @@ class CostItem(TimeStampedModel):
         CREDIT_CARD = "CREDIT_CARD", "Cartão de crédito"
         BOLETO = "BOLETO", "Boleto"
 
+    class Allocation(models.TextChoices):
+        CORPORATE = "corporate", "Manter inteiro no Corporativo"
+        MANUAL = "manual", "Percentual manual"
+        ORDERS = "orders", "Quantidade de pedidos (boxes + pedidos da loja)"
+        REVENUE = "revenue", "Faturamento proporcional"
+        UNITS = "units", "Assinaturas ativas + pedidos avulsos"
+
     FIXED_KINDS = ("fixed", "one_off")
+    SHARED_OPERATIONS = ("all", "corporate")
     PERCENT_KINDS = ("percent_revenue", "per_charge", "per_item")
 
     name = models.CharField("nome", max_length=120)
@@ -101,6 +109,12 @@ class CostItem(TimeStampedModel):
     ends_on = models.DateField("vigente até", null=True, blank=True)
     notes = models.TextField("observações", blank=True)
     is_active = models.BooleanField("ativo", default=True)
+    allocation_method = models.CharField(
+        "rateio gerencial", max_length=12, choices=Allocation.choices, default=Allocation.CORPORATE,
+        help_text="Só para custo fixo compartilhado (Corporativo ou Todas). Não muda preço publicado.")
+    allocation_subscriptions_bp = models.PositiveIntegerField(
+        "parte das Assinaturas no rateio manual (centésimos de %)", default=0,
+        help_text="Só no rateio manual. 3000 = 30% Assinaturas e 70% Loja (a soma é sempre 100%).")
     previous = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
                                  verbose_name="valor anterior",
                                  help_text="Quando um novo valor substitui outro a partir de uma data.")
@@ -132,6 +146,12 @@ class CostItem(TimeStampedModel):
             raise ValidationError("Meio de pagamento só se aplica a custo por cobrança.")
         if self.plan_id and self.kind not in (self.Kind.PER_BOX, self.Kind.PER_SHIPMENT):
             raise ValidationError("Escolher um box só vale para custo por box ou por envio de box.")
+        shared_fixed = self.kind in self.FIXED_KINDS and self.operation in self.SHARED_OPERATIONS
+        if self.allocation_method != self.Allocation.CORPORATE and not shared_fixed:
+            raise ValidationError("Rateio só vale para custo fixo compartilhado (operação Corporativo ou Todas). "
+                                  "Custos variáveis já entram na operação que os gerou.")
+        if self.allocation_method == self.Allocation.MANUAL and not (0 <= self.allocation_subscriptions_bp <= 10000):
+            raise ValidationError("A parte das Assinaturas precisa ficar entre 0% e 100%; a Loja fica com o resto.")
         if self.kind == self.Kind.PER_SHIPMENT and self.operation not in (self.Operation.SUBSCRIPTIONS,):
             raise ValidationError("Custo por envio vale para os boxes (operação Assinaturas). "
                                   "O frete da loja já entra pelo valor real da etiqueta ou da cotação.")
@@ -144,6 +164,8 @@ class CostItem(TimeStampedModel):
             self.rate_bp = 0
         elif self.value_format == self.ValueFormat.PERCENT:
             self.amount_cents = 0
+        if self.allocation_method != self.Allocation.MANUAL:
+            self.allocation_subscriptions_bp = 0
         super().save(*args, **kwargs)
 
     def rule(self):
@@ -157,7 +179,8 @@ class CostItem(TimeStampedModel):
             "name": self.name, "description": self.description, "category": self.category, "kind": self.kind,
             "operation": self.operation, "value_format": self.value_format, "amount_cents": self.amount_cents,
             "rate_bp": self.rate_bp, "payment_method": self.payment_method, "included_quantity": self.included_quantity,
-            "is_optional": self.is_optional, "plan": self.plan_id,
+            "is_optional": self.is_optional, "plan": self.plan_id, "allocation_method": self.allocation_method,
+            "allocation_subscriptions_bp": self.allocation_subscriptions_bp,
             "starts_on": self.starts_on.isoformat() if self.starts_on else None,
             "ends_on": self.ends_on.isoformat() if self.ends_on else None,
             "notes": self.notes, "is_active": self.is_active,

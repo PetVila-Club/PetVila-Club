@@ -6,7 +6,7 @@ export const COST_FIELD_LABEL: Record<string, string> = {
   name: 'Nome', description: 'Descrição', category: 'Categoria', kind: 'Incidência', operation: 'Operação',
   value_format: 'Formato', amount_cents: 'Valor', rate_bp: 'Percentual', payment_method: 'Meio de pagamento',
   included_quantity: 'Franquia', is_optional: 'Opcional', plan: 'Box', starts_on: 'Início', ends_on: 'Fim',
-  notes: 'Observações', is_active: 'Ativo',
+  notes: 'Observações', is_active: 'Ativo', allocation_method: 'Rateio', allocation_subscriptions_bp: 'Parte das Assinaturas',
 };
 
 const ACTION_TONE: Record<string, 'ok' | 'warn' | 'danger' | 'info' | ''> = {
@@ -23,7 +23,8 @@ export function useCostValueFormatter() {
       if (v === null || v === undefined || v === '') return '—';
       switch (field) {
         case 'amount_cents': return fmt.money(Number(v));
-        case 'rate_bp': return fmt.pct(Number(v) / 10000, 2);
+        case 'rate_bp': case 'allocation_subscriptions_bp': return fmt.pct(Number(v) / 10000, 2);
+        case 'allocation_method': return label(lookups?.cost_allocations, v);
         case 'starts_on': case 'ends_on': return fmt.date(String(v));
         case 'is_active': case 'is_optional': return v ? 'sim' : 'não';
         case 'category': return label(lookups?.cost_categories, v);
@@ -90,7 +91,7 @@ export default function CostHistory() {
   return (
     <div>
       <PageHeader title="Histórico financeiro"
-        subtitle="Toda alteração de custo e taxa: valor anterior, novo valor, quem fez, quando, justificativa e vigência. Preços e rateios entram aqui nas próximas etapas."
+        subtitle="Toda alteração de custo e taxa: valor anterior, novo valor, quem fez, quando, justificativa e vigência. Preços e composições entram aqui nas próximas etapas."
         actions={<input type="search" placeholder="Buscar custo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar custo" />} />
       <Card flush>
         {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : rows.length === 0 ? (
