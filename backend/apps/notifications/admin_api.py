@@ -12,6 +12,7 @@ from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
+from apps.core import contacts
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, has_role, require_role
 
@@ -42,6 +43,7 @@ def _template_payload(kind: str, tpl: EmailTemplate | None, stats: dict) -> dict
         "variables": [{"key": k, "label": services.PLACEHOLDERS[k][1]} for k in base["vars"]],
         "updated_at": tpl.updated_at if tpl else None,
         "updated_by": (tpl.updated_by.full_name or tpl.updated_by.email) if tpl and tpl.updated_by else None,
+        "reply_to": contacts.reply_to_for(kind),
         "sent_30d": stats.get((kind, "sent"), 0), "failed_30d": stats.get((kind, "failed"), 0),
     }
 
@@ -62,7 +64,7 @@ def templates(request):
         "can_edit": has_role(request.user, *EDIT),
         "provider": services.provider_name(),
         "from_email": services.settings.DEFAULT_FROM_EMAIL,
-        "reply_to": services.settings.EMAIL_REPLY_TO,
+        "reply_to": "por assunto",
     })
 
 
@@ -118,7 +120,7 @@ def template_test(request, kind: str):
     data = services.preview(kind, subject=texts.get("subject"), intro=texts.get("intro"),
                             context={"first_name": services.first_name(request.user)})
     try:
-        services.send_raw(request.user.email, "[Teste] " + data["subject"], data["text"], data["html"])
+        services.send_raw(request.user.email, "[Teste] " + data["subject"], data["text"], data["html"], kind)
     except Exception as exc:  # noqa: BLE001
         raise DomainError(f"O provedor recusou o envio: {exc}", status_code=502) from exc
     return Response({"detail": f"Teste enviado para {request.user.email}."})
@@ -290,7 +292,7 @@ def brand_test(request):
     data = services.preview(kind, context={"first_name": services.first_name(request.user)},
                             brand_override=request.data.get("options") or {})
     try:
-        services.send_raw(request.user.email, "[Teste] " + data["subject"], data["text"], data["html"])
+        services.send_raw(request.user.email, "[Teste] " + data["subject"], data["text"], data["html"], kind)
     except Exception as exc:  # noqa: BLE001
         raise DomainError(f"O provedor recusou o envio: {exc}", status_code=502) from exc
     return Response({"detail": f"Teste enviado para {request.user.email}."})

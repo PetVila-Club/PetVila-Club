@@ -6,6 +6,7 @@ import { useCart } from '../lib/cart';
 import { departmentOf, findSection, hueFor } from '../lib/departments';
 import { money } from '../lib/format';
 import { useApi } from '../lib/useApi';
+import { useContacts } from '../lib/contacts';
 import { DogArt, Logo } from './Brand';
 import './layout.css';
 
@@ -78,6 +79,7 @@ export function Layout() {
   const location = useLocation();
   const [params] = useSearchParams();
   const departments = useApi<Department[]>('/catalog/departments/');
+  const contacts = useContacts();
   const products = useApi<ProductSummary[]>('/catalog/products/');
   const section = location.pathname === '/loja' ? params.get('section') || '' : '';
   const activeDept = findSection(departments.data, section).department?.slug
@@ -198,7 +200,7 @@ export function Layout() {
             <Link to="/privacidade">Privacidade</Link>
             <Link to="/termos">Termos de contratação</Link>
           </nav>
-          <p className="ftr__legal small">Pet Vila Club LTDA · CNPJ 69.194.320/0001-26 · contato@petvilaclub.com</p>
+          <p className="ftr__legal small">Pet Vila Club LTDA · CNPJ 69.194.320/0001-26 · Atendimento: <a href={`mailto:${contacts.email('atendimento')}`}>{contacts.email('atendimento')}</a> · Contato: <a href={`mailto:${contacts.email('contato')}`}>{contacts.email('contato')}</a></p>
         </div>
         <div className="wrap ftr__signature" aria-hidden="true"><Logo tone="light" height="auto" /></div>
       </footer>

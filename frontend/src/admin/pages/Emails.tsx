@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { adminApi, useAdminApi } from '../api';
 import type { EmailList, EmailPreview, EmailRow, EmailTemplateRow, EmailTemplates } from '../api';
 import EmailBrand from './EmailBrand';
@@ -36,7 +37,7 @@ function Templates() {
     <>
       <div className="adm-callout adm-section adm-mail-sender">
         <span><strong>Remetente:</strong> {data.from_email}</span>
-        <span><strong>Respostas vão para:</strong> {data.reply_to || 'não definido'}</span>
+        <span><strong>Respostas:</strong> por assunto (<Link to="/admin/configuracoes/contatos">mudar em Configurações › E-mails de contato</Link>)</span>
         <span><strong>Envio:</strong> {PROVIDER[data.provider] || data.provider}</span>
       </div>
       <div className="adm-grid adm-grid--3 adm-section adm-mail-grid">
@@ -50,6 +51,7 @@ function Templates() {
             <strong className="adm-mail-card__title">{t.label}</strong>
             <span className="adm-mail-card__subject">{t.subject}</span>
             <span className="adm-cell-sub">{t.trigger}</span>
+            <span className="adm-cell-sub">Respostas para {t.reply_to}</span>
             <span className="adm-cell-sub">{fmt.num(t.sent_30d)} enviados em 30 dias</span>
           </button>
         ))}
