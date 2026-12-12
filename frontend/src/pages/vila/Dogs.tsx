@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import type { Dog } from '../../api/types';
 import { Alert, Empty, Spinner } from '../../components/common';
+import { DogPhotoEditor } from '../../components/DogAvatar';
 import { DogForm } from '../../components/Forms';
 import { SIZE_LABEL } from '../../lib/format';
 import { errorMessage, useApi } from '../../lib/useApi';
@@ -41,12 +42,15 @@ export default function Dogs() {
           ) : (
             <>
               <div className="list__item">
-                <div>
+                <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <DogPhotoEditor dog={dog} onChange={() => reload()} />
+                  <div>
                   <h3>{dog.name}</h3>
                   <p className="small muted">
                     {SIZE_LABEL[dog.size] || 'Porte não informado'} · {dog.weight_kg ? `${dog.weight_kg} kg` : 'peso não informado'} · {dog.age_years !== null ? `${dog.age_years} ano(s)` : 'idade não informada'}
                     {dog.breed ? ` · ${dog.breed}` : ''} · perfil v{dog.profile_version}
                   </p>
+                  </div>
                 </div>
                 <div className="btn-row">
                   <button type="button" className="btn btn--sm btn--ghost" onClick={() => setEditing(dog.id)}>Editar</button>
