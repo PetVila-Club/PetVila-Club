@@ -347,6 +347,7 @@ export interface EmailTemplateRow {
   kind: string; label: string; trigger: string; required: boolean; enabled: boolean;
   subject: string; intro: string; default_subject: string; default_intro: string; customized: boolean;
   variables: EmailVariable[]; updated_at: string | null; updated_by: string | null; sent_30d: number; failed_30d: number;
+  reply_to: string;
 }
 export interface EmailTemplates { templates: EmailTemplateRow[]; can_edit: boolean; provider: string; from_email: string; reply_to: string }
 export interface EmailRow {

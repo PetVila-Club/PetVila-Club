@@ -5,6 +5,7 @@ from apps.accounts.views import (AddressViewSet, ForgotPasswordView, LoginView, 
                                  ResetPasswordView, ConfirmEmailView, ResendConfirmationView,
                                  CheckoutAccountView, SetPasswordView)
 from apps.backoffice.banners import public_banners
+from apps.backoffice.settings_admin import public_contacts
 from apps.catalog.views import CategoryViewSet, ProductViewSet, StoreDepartmentViewSet, TagViewSet
 from apps.core.ops import export_view, metrics_view
 from apps.fiscal.views import focusnfe_webhook
@@ -43,6 +44,7 @@ urlpatterns = [
     path("auth/password/create/", SetPasswordView.as_view(), name="password-create"),
     path("me/", MeView.as_view(), name="me"),
     path("store/banners/", public_banners, name="store-banners"),
+    path("store/contacts/", public_contacts, name="store-contacts"),
     path("checkout/quote/", quote, name="quote"),
     path("checkout/store/", checkout, name="checkout-store"),
     path("checkout/subscription/", contract_kit_view, name="checkout-subscription"),

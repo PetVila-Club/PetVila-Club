@@ -16,6 +16,8 @@ from django.db import IntegrityError, transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
 
+from apps.core import contacts
+
 from .models import OutboundEmail
 
 logger = logging.getLogger(__name__)
@@ -234,7 +236,7 @@ def render(email: OutboundEmail, secret_context: dict | None = None, brand_overr
         "subject": email.subject,
         "site_url": site_url(),
         "help_url": site_url("/ajuda"),
-        "support_email": settings.EMAIL_REPLY_TO,
+        "support_email": contacts.reply_to_for(email.kind),
         "brand": brand.resolve(brand_override),
     }
     if not ctx.get("intro"):  # avisos gravados antes dos modelos editáveis
@@ -264,9 +266,9 @@ def provider_name() -> str:
         if "console" not in settings.EMAIL_BACKEND and "locmem" not in settings.EMAIL_BACKEND else "log"
 
 
-def send_raw(to: str, subject: str, text: str, html: str) -> None:
+def send_raw(to: str, subject: str, text: str, html: str, kind: str | None = None) -> None:
     message = EmailMultiAlternatives(subject=subject, body=text, from_email=settings.DEFAULT_FROM_EMAIL, to=[to],
-                                     reply_to=[settings.EMAIL_REPLY_TO] if settings.EMAIL_REPLY_TO else None)
+                                     reply_to=[contacts.reply_to_for(kind)])
     message.attach_alternative(html, "text/html")
     message.send()
 
@@ -279,7 +281,7 @@ def send(email: OutboundEmail, secret_context: dict | None = None) -> bool:
         html, text = render(email, secret_context)
         message = EmailMultiAlternatives(
             subject=email.subject, body=text, from_email=settings.DEFAULT_FROM_EMAIL, to=[email.to_email],
-            reply_to=[settings.EMAIL_REPLY_TO] if settings.EMAIL_REPLY_TO else None,
+            reply_to=[contacts.reply_to_for(email.kind)],
             headers={"Idempotency-Key": f"petvila-email-{email.pk}"},
         )
         message.attach_alternative(html, "text/html")
