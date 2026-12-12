@@ -89,6 +89,9 @@ export interface Lookups {
   plans: { id: number; code: string; name: string }[];
   cost_categories: Option[];
   cost_kinds: Option[];
+  cost_operations?: Option[];
+  cost_formats?: Option[];
+  cost_payment_methods?: Option[];
   campaign_channels: Option[];
   campaign_statuses: Option[];
   coupon_kinds: Option[];
@@ -178,9 +181,22 @@ export interface PlanEconomics {
 }
 
 export interface CostItem {
-  id: number; name: string; category: string; category_label: string; kind: string; kind_label: string;
-  amount_cents: number; rate_bp: number; plan: number | null; plan_name: string | null; starts_on: string;
-  ends_on: string | null; notes: string; is_active: boolean;
+  id: number; name: string; description: string; category: string; category_label: string; kind: string; kind_label: string;
+  nature: 'fixed' | 'variable'; operation: string; operation_label: string; value_format: 'money' | 'percent' | 'composite';
+  value_format_label: string; amount_cents: number; rate_bp: number; payment_method: string; payment_method_label: string;
+  included_quantity: number | null; is_optional: boolean; plan: number | null; plan_name: string | null; starts_on: string;
+  ends_on: string | null; notes: string; is_active: boolean; previous: number | null; previous_name: string | null;
+  updated_at?: string; change_reason?: string;
+}
+export interface CostChange {
+  id: number; cost_item: number | null; cost_name: string; action: string; action_label: string;
+  before: Record<string, unknown> | null; after: Record<string, unknown> | null; changed_fields: string[];
+  reason: string; effective_from: string | null; actor_name: string | null; created_at: string;
+}
+export interface CostDefault {
+  key: string; name: string; category: string; kind: string; operation: string; value_format: string;
+  amount_cents?: number; rate_bp?: number; payment_method?: string; included_quantity?: number; is_optional?: boolean;
+  description?: string; notes?: string; similar: { id: number; name: string } | null; suggested: boolean;
 }
 
 export interface OrderStats { orders: number; revenue_cents: number; discount_cents: number; pending: number }

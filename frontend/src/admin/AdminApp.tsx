@@ -12,6 +12,7 @@ import Boards from './pages/Boards';
 import Banners, { BANNER_SECTIONS } from './pages/Banners';
 import Campaigns from './pages/Campaigns';
 import { CommunityCarouselAdmin, CommunityReview } from './pages/Community';
+import CostHistory from './pages/CostHistory';
 import Costs from './pages/Costs';
 import Customers from './pages/Customers';
 import Dashboard from './pages/Dashboard';
@@ -56,10 +57,12 @@ const SECTIONS: Record<string, SectionTab[]> = {
     { path: '', label: 'Produtos e estoque', element: <Products /> },
     { path: 'lotes', label: 'Lotes e movimentos', element: <Stock />, show: (me) => !!me.can.stock_view },
   ],
-  resultado: [
-    { path: '', label: 'Resultado e margem', element: <Finance /> },
-    { path: 'custos', label: 'Custos', element: <Costs /> },
-    { path: 'projecao', label: 'Projeção', element: <Projection /> },
+  // Financeiro (PDR de 12/12/2026): as abas novas entram aqui conforme as etapas ficam prontas.
+  financeiro: [
+    { path: '', label: 'Resultado do mês', element: <Finance /> },
+    { path: 'custos', label: 'Estrutura de custos', element: <Costs /> },
+    { path: 'projecao', label: 'Simulador', element: <Projection /> },
+    { path: 'historico', label: 'Histórico', element: <CostHistory /> },
   ],
   configuracoes: [
     { path: '', label: 'Operação e integrações', element: <Settings /> },
@@ -118,7 +121,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: 'Financeiro',
     items: [
       { to: '/admin/cobrancas', label: 'Vendas e cobranças', icon: '$', show: (me) => !!me.can.payments_view },
-      { to: '/admin/resultado', label: 'Resultado', icon: '≋', show: (me) => me.can.finance },
+      { to: '/admin/financeiro', label: 'Financeiro', icon: '≋', show: (me) => me.can.finance },
     ],
   },
   {
@@ -137,8 +140,11 @@ const OLD_PATHS: Record<string, string> = {
   assinantes: '/admin/clientes/assinantes',
   avaliacoes: '/admin/atendimento/avaliacoes',
   estoque: '/admin/produtos/lotes',
-  custos: '/admin/resultado/custos',
-  projecao: '/admin/resultado/projecao',
+  resultado: '/admin/financeiro',
+  'resultado/custos': '/admin/financeiro/custos',
+  'resultado/projecao': '/admin/financeiro/projecao',
+  custos: '/admin/financeiro/custos',
+  projecao: '/admin/financeiro/projecao',
   categorias: '/admin/configuracoes/categorias',
   aprovacoes: '/admin/equipe/aprovacoes',
 };
