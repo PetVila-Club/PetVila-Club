@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { HomeBanner, HomeBannersResponse } from '../api/types';
+import type { HomeBanner, HomeBannersResponse, StoreSection } from '../api/types';
+import { api } from '../api/client';
 import { useApi } from '../lib/useApi';
 import { BoxArt } from './Brand';
 import '../pages/home.css';
@@ -67,15 +68,61 @@ export function CampaignSlide({ banner, index, total, active = true, heading = '
   );
 }
 
-/** Carrossel da home. Os banners vêm do /admin (Banners da home); sem nenhum no ar, mostra os padrões. */
+/** Carrossel da home. Os banners vêm do /admin (Banners da store > Home); sem nenhum no ar, mostra os padrões. */
 export function CampaignCarousel() {
-  const { data, error } = useApi<HomeBannersResponse>('/store/banners/');
+  const { data, error } = useApi<HomeBannersResponse>('/store/banners/?section=home');
   if (!data && !error) return <section className="campaigns campaigns--loading" aria-busy="true" aria-label="Campanhas PetVila" />;
   const banners = data?.banners.length ? data.banners : FALLBACK_BANNERS;
   return <Carousel banners={banners} autoplaySeconds={data?.autoplay_seconds || 0} />;
 }
 
-export function Carousel({ banners, autoplaySeconds = 0 }: { banners: HomeBanner[]; autoplaySeconds?: number }) {
+/** Respostas recentes por seção: voltar a uma página já vista não pisca o cabeçalho padrão. */
+const cache = new Map<string, { at: number; data: HomeBannersResponse }>();
+const CACHE_MS = 60_000;
+
+/**
+ * Banners no ar de uma seção da loja (Banners da store no /admin). Na Loja, `department` é o slug do
+ * departamento ou da subcategoria aberta; sem banner próprio, valem os da loja toda. `ready` fica falso só
+ * na primeira carga, para a página mostrar o cabeçalho padrão enquanto isso.
+ */
+export function useSectionBanners(section: StoreSection, department = '', enabled = true) {
+  const path = `/store/banners/?section=${section}${department ? `&department=${encodeURIComponent(department)}` : ''}`;
+  const cached = cache.get(path);
+  const [data, setData] = useState<HomeBannersResponse | null>(cached && Date.now() - cached.at < CACHE_MS ? cached.data : null);
+  const [ready, setReady] = useState(Boolean(data) || !enabled);
+  useEffect(() => {
+    if (!enabled) { setData(null); setReady(true); return; }
+    let alive = true;
+    const hit = cache.get(path);
+    if (hit && Date.now() - hit.at < CACHE_MS) { setData(hit.data); setReady(true); return; }
+    api<HomeBannersResponse>(path, { auth: false })
+      .then((res) => { cache.set(path, { at: Date.now(), data: res }); if (alive) setData(res); })
+      .catch(() => { if (alive) setData(null); })
+      .finally(() => { if (alive) setReady(true); });
+    return () => { alive = false; };
+  }, [path, enabled]);
+  return { banners: (enabled && data?.banners) || [], autoplaySeconds: data?.autoplay_seconds || 0, ready };
+}
+
+/**
+ * Banners de uma seção da loja. No topo da página (padrão) ocupam o lugar do cabeçalho; `inline` é a faixa
+ * mais baixa no meio da página (produto, carrinho, Minha Vila). Sem banner no ar, mostra `fallback`.
+ */
+export function SectionBanners({ section, department, inline = false, fallback = null }: {
+  section: StoreSection; department?: string; inline?: boolean; fallback?: ReactNode;
+}) {
+  const { banners, autoplaySeconds, ready } = useSectionBanners(section, department);
+  if (!ready || banners.length === 0) return <>{fallback}</>;
+  return <Carousel banners={banners} autoplaySeconds={autoplaySeconds} variant={inline ? 'inline' : 'page'} pageTitle={!inline} />;
+}
+
+export function Carousel({ banners, autoplaySeconds = 0, variant = 'home', pageTitle = true }: {
+  banners: HomeBanner[]; autoplaySeconds?: number;
+  /** home: o grande da página inicial; page: topo das páginas internas, mais baixo; inline: faixa no meio da página. */
+  variant?: 'home' | 'page' | 'inline';
+  /** O título do primeiro banner é o título da página (h1). Falso quando a página já tem o seu. */
+  pageTitle?: boolean;
+}) {
   const track = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const activeRef = useRef(active);
@@ -113,7 +160,7 @@ export function Carousel({ banners, autoplaySeconds = 0 }: { banners: HomeBanner
   }, [canAutoplay, paused, hold, autoplaySeconds, goTo]);
 
   return (
-    <section className="campaigns" aria-label="Campanhas PetVila" aria-roledescription="carrossel"
+    <section className={`campaigns campaigns--${variant}`} aria-label="Campanhas PetVila" aria-roledescription="carrossel"
       onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)}
       onFocus={() => setHold(true)}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHold(false); }}>
@@ -130,7 +177,7 @@ export function Carousel({ banners, autoplaySeconds = 0 }: { banners: HomeBanner
           if (element) setActive(Math.min(total - 1, Math.max(0, Math.round(element.scrollLeft / element.clientWidth))));
         }}>
         {banners.map((banner, index) => (
-          <CampaignSlide key={banner.id} banner={banner} index={index} total={total} active={active === index} heading={index === 0 ? 'h1' : 'h2'} />
+          <CampaignSlide key={banner.id} banner={banner} index={index} total={total} active={active === index} heading={index === 0 && pageTitle ? 'h1' : 'h2'} />
         ))}
       </div>
       {total > 1 && (

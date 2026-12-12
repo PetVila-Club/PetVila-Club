@@ -8,6 +8,7 @@ import { pct, RecurringToggle } from '../components/Recurring';
 import { RECURRING_MAX_QTY, useCart } from '../lib/cart';
 import { money } from '../lib/format';
 import { errorMessage } from '../lib/useApi';
+import { SectionBanners } from '../components/CampaignCarousel';
 import { PageHero } from '../components/PageHero';
 import '../components/recurring.css';
 
@@ -30,10 +31,13 @@ export default function Cart() {
 
   if (!cart.items.length) {
     return (
+      <>
       <PageHero tone="patinha" art="dog" label="Sua sacola da Vila" title="Seu carrinho" emphasis="está vazio.">
         <p>Brinquedos, snacks, higiene e alimentação esperando por ele.</p>
         <Link to="/loja" className="btn vila-button">Explorar a loja ↗</Link>
       </PageHero>
+      <SectionBanners section="carrinho" inline />
+      </>
     );
   }
 
@@ -116,6 +120,7 @@ export default function Cart() {
         </div>
       )}
     </div>
+    <SectionBanners section="carrinho" inline />
     </>
   );
 }

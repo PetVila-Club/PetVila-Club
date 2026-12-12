@@ -471,3 +471,5 @@ img.adm-photo { width: 112px; object-fit: cover; }
   .adm-sales-bar .adm-search { flex: 1 1 100%; max-width: none; }
 }
 @media (max-width: 720px) { .adm-chips { flex-basis: 100%; } }
+.adm-chip-link { text-decoration: none; border-radius: 999px; }
+.adm-chip-link[aria-current] { outline: 2px solid currentColor; outline-offset: 1px; }

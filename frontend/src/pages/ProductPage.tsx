@@ -4,6 +4,7 @@ import type { Product, ProductSummary } from '../api/types';
 import { ProductPicture, ProductRow } from '../components/Cards';
 import { ClubNote } from '../components/Club';
 import { Alert, Spinner } from '../components/common';
+import { SectionBanners } from '../components/CampaignCarousel';
 import { VilaPerks } from '../components/PageHero';
 import { useAuth } from '../lib/auth';
 import { pct, RecurringChoiceDialog } from '../components/Recurring';
@@ -135,6 +136,7 @@ export default function ProductPage() {
     </div>
     </section>
     <VilaPerks />
+    <SectionBanners section="produto" inline />
     <div className="wrap pdp-bottom">
       <div className="pdp__related">
         <ProductRow title="Você também pode gostar" link={sc ? `/loja?section=${sc.parent?.slug ?? sc.slug}` : '/loja'}
