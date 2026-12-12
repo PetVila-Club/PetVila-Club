@@ -67,7 +67,7 @@ export default function Cart() {
                     <strong>{line?.name || fline?.name || item.name}</strong>
                     <p className="small muted">
                       {fline ? <>{money(fline.unit_price_cents)} cada entrega mensal{fline.discount_cents > 0 ? ` · economia de ${money(fline.discount_cents)}/mês` : ''}</>
-                        : line ? <>{money(line.unit_price_cents)} cada{line.unit_price_cents < line.list_price_cents ? ' · preço de membro' : ''}</>
+                        : line ? <>{money(line.unit_price_cents)} cada{line.unit_price_cents < line.list_price_cents ? (line.promo_active && line.unit_price_cents !== line.member_unit_price_cents ? ' · promoção' : ' · preço de membro') : ''}</>
                           : 'Indisponível'}
                     </p>
                     {eligible && (

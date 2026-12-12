@@ -64,12 +64,16 @@ def joined_subscription(user, subscription_key: str | None) -> bool:
     ).exists()
 
 
-def unit_price(sku: SKU, member: bool) -> int:
+def unit_price(sku: SKU, member: bool, promo: bool = True) -> int:
+    """Preço cobrado: o menor entre tabela, promoção vigente (loja avulsa) e preço de membro."""
     if sku.price_cents is None:
         raise DomainError(f"{sku.display_name} está sem preço e não pode ser vendido.")
+    price = sku.price_cents
+    if promo and sku.promo_active():
+        price = min(price, sku.promo_price_cents)
     if member and get_setting("subscriber_price_enabled") and sku.member_price_cents:
-        return min(sku.member_price_cents, sku.price_cents)
-    return sku.price_cents
+        price = min(sku.member_price_cents, price)
+    return price
 
 
 def recurring_discount_rate() -> float:
@@ -91,7 +95,7 @@ def recurring_unit_price(sku: SKU, member: bool) -> int:
     Parte do preço que a pessoa pagaria hoje (preço de membro para assinante do Club) e aplica o desconto
     de recorrência. Se o desconto não somar com o preço de membro, o membro paga o menor dos dois.
     """
-    base = unit_price(sku, member)
+    base = unit_price(sku, member, promo=False)  # promoção é da compra avulsa, não fica presa à recorrência
     rate = recurring_discount_rate()
     full = sku.price_cents or 0
     if base < full and not get_setting("food_recurring_discount_with_member_price"):
@@ -130,6 +134,7 @@ class QuoteLine:
             "unit_price_cents": self.unit_price_cents,
             "total_cents": self.total_cents,
             "member_unit_price_cents": self.member_unit_price_cents,
+            "promo_active": self.sku.promo_active(),
             "available": self.sku.available_quantity(),
             # Ração que pode virar pedido recorrente mensal: preço por unidade com o desconto de recorrência.
             "recurring_unit_price_cents": recurring_unit_price(self.sku, self.member) if recurring_eligible(self.sku) else None,

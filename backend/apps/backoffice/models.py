@@ -578,3 +578,47 @@ class HomeBanner(TimeStampedModel):
         if self.ends_at and now >= self.ends_at:
             return False
         return not self.needs_picture or bool(self.picture)
+
+
+class PriceProposal(models.Model):
+    """Proposta de preço de um produto (SKU): o financeiro propõe, o gestor aprova e publica.
+
+    Só ao publicar o SKU muda. Guarda o antes, o proposto e a análise de margem do momento da proposta.
+    """
+
+    FIELDS = ("price_cents", "member_price_cents", "promo_price_cents", "promo_starts_at", "promo_ends_at",
+              "min_price_cents")
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Rascunho"
+        IN_REVIEW = "in_review", "Em revisão"
+        APPROVED = "approved", "Aprovada"
+        PUBLISHED = "published", "Publicada"
+        REJECTED = "rejected", "Recusada"
+        ARCHIVED = "archived", "Arquivada"
+
+    sku = models.ForeignKey("catalog.SKU", on_delete=models.PROTECT, related_name="price_proposals", verbose_name="SKU")
+    status = models.CharField("situação", max_length=12, choices=Status.choices, default=Status.DRAFT)
+    current = models.JSONField("preços quando foi proposta", default=dict)
+    proposed = models.JSONField("preços propostos", default=dict)
+    analysis = models.JSONField("análise de margem", default=dict, blank=True)
+    reason = models.TextField("justificativa", blank=True)
+    decision_note = models.TextField("observação da decisão", blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+", verbose_name="proposta por")
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+", verbose_name="decidida por")
+    published_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name="+", verbose_name="publicada por")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    published_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "proposta de preço"
+        verbose_name_plural = "propostas de preço"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Proposta #{self.pk} · {self.sku}"

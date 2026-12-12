@@ -156,7 +156,7 @@ function ProductDrawer({ product, onClose, onChanged, onPurge }: {
   const save = () => run(async () => {
     const body = { name: cur?.name, category: cur?.category, store_category: cur?.store_category ?? null, short_description: cur?.short_description || '',
       description: cur?.description || '', conservation: cur?.conservation || '', image_url: cur?.image_url || '', is_active: cur?.is_active ?? true,
-      is_recurring_food: !!cur?.is_recurring_food };
+      is_recurring_food: !!cur?.is_recurring_food, brand: cur?.brand || '', supplier: cur?.supplier || '' };
     const saved = cur?.id ? await adminApi.patch<AdminProduct>(`/products/${cur.id}/`, body) : await adminApi.post<AdminProduct>('/products/', body);
     setD(saved);
     setSkus(saved.skus);
@@ -210,6 +210,8 @@ function ProductDrawer({ product, onClose, onChanged, onPurge }: {
               <option value="" disabled>Escolha</option>{lookups?.kit_categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
             <Field label="Categoria na loja"><select value={cur.store_category ?? ''} onChange={(e) => set({ store_category: e.target.value ? Number(e.target.value) : null })} disabled={!canEdit}>
               <option value="">Não aparece no menu</option>{lookups?.store_categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+            <Field label="Marca"><input value={cur.brand || ''} onChange={(e) => set({ brand: e.target.value })} disabled={!canEdit} /></Field>
+            <Field label="Fornecedor" hint="Interno. Usado nos filtros da precificação."><input value={cur.supplier || ''} onChange={(e) => set({ supplier: e.target.value })} disabled={!canEdit} /></Field>
             <Field label="Resumo" wide><input value={cur.short_description || ''} onChange={(e) => set({ short_description: e.target.value })} disabled={!canEdit} /></Field>
             <Field label="Descrição" wide><textarea value={cur.description || ''} onChange={(e) => set({ description: e.target.value })} disabled={!canEdit} /></Field>
             <Field label="Conservação" wide><input value={cur.conservation || ''} onChange={(e) => set({ conservation: e.target.value })} disabled={!canEdit} /></Field>
@@ -288,7 +290,8 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
     const body = { product: s.product, code: s.code, variant_name: s.variant_name, unit_description: s.unit_description, price_cents: s.price_cents,
       member_price_cents: s.member_price_cents, cost_cents: s.cost_cents, weight_g: s.weight_g, length_cm: s.length_cm, width_cm: s.width_cm,
       height_cm: s.height_cm, is_active: s.is_active ?? true, sellable_in_store: s.sellable_in_store ?? true, ncm: s.ncm || '',
-      icms_origin: s.icms_origin ?? null };
+      icms_origin: s.icms_origin ?? null, promo_price_cents: s.promo_price_cents ?? null, promo_starts_at: s.promo_starts_at || null,
+      promo_ends_at: s.promo_ends_at || null, min_price_cents: s.min_price_cents ?? null };
     const saved = s.id ? await adminApi.patch<AdminSKU>(`/skus/${s.id}/`, body) : await adminApi.post<AdminSKU>('/skus/', body);
     setS(saved);
     onSaved(saved);
@@ -316,6 +319,15 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
         <Field label="Variante"><input value={s.variant_name} onChange={(e) => set({ variant_name: e.target.value })} placeholder="300 g, tamanho M" disabled={!canEdit} /></Field>
         <Field label="Preço"><MoneyInput value={s.price_cents} onChange={(v) => set({ price_cents: v })} disabled={!canEdit} /></Field>
         <Field label="Preço de membro"><MoneyInput value={s.member_price_cents} onChange={(v) => set({ member_price_cents: v })} disabled={!canEdit} /></Field>
+        <Field label="Preço promocional" hint={s.promo_active ? 'Promoção valendo agora na loja.' : 'Vale só no período abaixo. Não entra na ração recorrente.'}>
+          <MoneyInput value={s.promo_price_cents ?? null} onChange={(v) => set({ promo_price_cents: v })} disabled={!canEdit} /></Field>
+        <Field label="Promoção de / até" hint="Vazio = sem limite.">
+          <div className="adm-row" style={{ flexWrap: 'nowrap' }}>
+            <input type="datetime-local" value={toLocalInput(s.promo_starts_at)} onChange={(e) => set({ promo_starts_at: fromLocalInput(e.target.value) })} aria-label="Início da promoção" disabled={!canEdit} />
+            <input type="datetime-local" value={toLocalInput(s.promo_ends_at)} onChange={(e) => set({ promo_ends_at: fromLocalInput(e.target.value) })} aria-label="Fim da promoção" disabled={!canEdit} />
+          </div>
+        </Field>
+        <Field label="Preço mínimo" hint="Piso: nenhum preço pode ficar abaixo."><MoneyInput value={s.min_price_cents ?? null} onChange={(v) => set({ min_price_cents: v })} disabled={!canEdit} /></Field>
         <Field label="Custo" hint="Interno. Nunca aparece para o cliente."><MoneyInput value={s.cost_cents} onChange={(v) => set({ cost_cents: v ?? 0 })} disabled={!canEdit} /></Field>
         <Field label="Margem"><div className="adm-row"><MarginBar value={margin} /><span className="adm-note">membro</span><MarginBar value={memberMargin} /></div></Field>
         <Field label="Peso com embalagem (g)"><input type="number" value={s.weight_g ?? ''} onChange={(e) => set({ weight_g: e.target.value ? Number(e.target.value) : null })} disabled={!canEdit} /></Field>
@@ -437,4 +449,15 @@ function PurgeDrawer({ open, initial, archived, onClose, onDone }: {
       )}
     </Drawer>
   );
+}
+
+function toLocalInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fromLocalInput(v: string): string | null {
+  return v ? new Date(v).toISOString() : null;
 }

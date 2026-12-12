@@ -35,6 +35,8 @@ export default function ProductPage() {
 
   const sku = product.skus.find((s) => s.id === skuId) || product.skus[0];
   const member = sku && sku.price_cents !== null && sku.list_price_cents !== null && sku.price_cents < sku.list_price_cents;
+  // Promoção vigente: a etiqueta diz "Promoção", a menos que o preço de membro seja o que está valendo.
+  const promo = !!(member && sku?.promo_active && sku.price_cents !== sku.member_price_cents);
 
   const itemName = `${product.name}${sku?.variant_name ? ' · ' + sku.variant_name : ''}`;
   const rate = product.recurring_discount_rate ?? 0;
@@ -68,7 +70,7 @@ export default function ProductPage() {
             <p className="pdp__price">
               {member && <span className="price--old">{money(sku.list_price_cents)}</span>}
               <span className="price">{money(sku.price_cents)}</span>
-              {member && <span className="badge badge--brand">Preço de membro</span>}
+              {member && <span className="badge badge--brand">{promo ? 'Promoção' : 'Preço de membro'}</span>}
             </p>
           )}
           {sku && <ClubNote listCents={sku.list_price_cents} memberCents={sku.member_price_cents} />}
