@@ -40,7 +40,7 @@ export default function Plans() {
         <div className="adm-grid adm-grid--3">
           {data.map((p, i) => {
             const current = p.offers.find((o) => o.id === p.current_offer_id);
-            const pending = p.offers.filter((o) => o.status === 'draft' || o.status === 'approved');
+            const pending = p.offers.filter((o) => o.status === 'draft' || o.status === 'in_review' || o.status === 'approved');
             const econ = p.economics;
             const comp = p.compositions[0];
             return (
@@ -76,7 +76,7 @@ export default function Plans() {
                         <div><Badge tone={statusTone(o.status)}>v{o.version} · {o.status_label}</Badge>
                           <div className="adm-cell-sub">{o.prices.map((x) => `${x.label.split(' ')[0]} ${fmt.money(x.price_cents)}`).join(' · ')}</div></div>
                         {gestor && <div className="adm-row">
-                          {o.status === 'draft' && <Btn size="sm" busy={busy} onClick={() => offerAction(o, 'approve')}>Aprovar</Btn>}
+                          {(o.status === 'draft' || o.status === 'in_review') && <Btn size="sm" busy={busy} onClick={() => offerAction(o, 'approve')}>Aprovar</Btn>}
                           {o.status === 'approved' && <Btn size="sm" variant="primary" busy={busy} onClick={() => offerAction(o, 'publish')}>Publicar</Btn>}
                           <Btn size="sm" variant="ghost" onClick={() => offerAction(o, 'archive')}>Arquivar</Btn>
                         </div>}

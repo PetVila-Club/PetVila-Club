@@ -64,6 +64,7 @@ class OfferVersion(TimeStampedModel):
 
     class Status(models.TextChoices):
         DRAFT = "draft", "Rascunho"
+        IN_REVIEW = "in_review", "Em revisão"
         APPROVED = "approved", "Aprovada"
         PUBLISHED = "published", "Publicada"
         ARCHIVED = "archived", "Arquivada"

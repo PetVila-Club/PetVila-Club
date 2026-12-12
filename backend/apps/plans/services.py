@@ -20,10 +20,25 @@ def next_offer_version(plan: Plan) -> int:
 
 
 @transaction.atomic
+def submit_offer_for_review(offer: OfferVersion, actor, note: str = "") -> OfferVersion:
+    """Rascunho → Em revisão: o financeiro (ou o gestor) manda a proposta de preço para o gestor aprovar."""
+    require_role(actor, Roles.GESTOR, Roles.FINANCEIRO)
+    if offer.status != OfferVersion.Status.DRAFT:
+        raise DomainError("Só ofertas em rascunho podem ir para revisão.")
+    missing = [m for m in (offer.commitment_options or []) if not offer.price_for(m)]
+    if not offer.price_cents or missing:
+        raise DomainError("Defina o preço de todas as modalidades antes de mandar para revisão.", code="price_pending")
+    offer.status = OfferVersion.Status.IN_REVIEW
+    offer.save(update_fields=["status", "updated_at"])
+    audit(actor, "offer_submitted_for_review", offer, reason=note)
+    return offer
+
+
+@transaction.atomic
 def approve_offer(offer: OfferVersion, actor, note: str) -> OfferVersion:
     require_role(actor, Roles.GESTOR)
-    if offer.status != OfferVersion.Status.DRAFT:
-        raise DomainError("Só ofertas em rascunho podem ser aprovadas.")
+    if offer.status not in (OfferVersion.Status.DRAFT, OfferVersion.Status.IN_REVIEW):
+        raise DomainError("Só ofertas em rascunho ou em revisão podem ser aprovadas.")
     if not offer.price_cents:
         raise DomainError("Oferta sem preço não pode ser aprovada. O preço deste plano continua pendente.", code="price_pending")
     missing = [m for m in (offer.commitment_options or []) if not offer.price_for(m)]

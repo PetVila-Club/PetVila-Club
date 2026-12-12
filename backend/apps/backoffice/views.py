@@ -111,6 +111,42 @@ def plan_economics(request):
     return Response(finance.plan_economics())
 
 
+@api_view(["GET", "POST"])
+def pricing_plans(request):
+    """Precificação de assinaturas: resumo dos boxes (GET) e meta de margem (POST target_margin_bp)."""
+    from apps.core.models import OperationalSetting
+
+    from . import plan_pricing
+
+    require_role(request.user, *FINANCE)
+    if request.method == "POST":
+        try:
+            target = int(request.data.get("target_margin_bp"))
+        except (TypeError, ValueError) as exc:
+            raise DomainError("Meta de margem inválida.") from exc
+        if not 0 <= target < 10000:
+            raise DomainError("A meta de margem precisa ficar entre 0% e 99,99%.")
+        before = plan_pricing.target_margin_bp()
+        OperationalSetting.objects.update_or_create(
+            key="plan_margin_target_bp",
+            defaults={"value": target, "description": "Meta de margem após custos variáveis dos boxes (bp)."})
+        audit(request.user, "plan_margin_target_changed", OperationalSetting.objects.get(key="plan_margin_target_bp"),
+              reason=str(request.data.get("reason", ""))[:500], changes={"de": before, "para": target})
+    return Response({"target_margin_bp": plan_pricing.target_margin_bp(), "plans": plan_pricing.overview()})
+
+
+@api_view(["POST"])
+def pricing_plan_detail(request, pk: int):
+    """Simula a precificação de um box com os parâmetros da tela. Nada é salvo."""
+    from apps.plans.models import Plan
+
+    from . import plan_pricing
+
+    require_role(request.user, *FINANCE)
+    plan = get_object_or_404(Plan, pk=pk)
+    return Response(plan_pricing.plan_pricing(plan, request.data or {}))
+
+
 @api_view(["GET"])
 def projection_defaults(request):
     require_role(request.user, *FINANCE)
@@ -468,8 +504,11 @@ class PlanAdminViewSet(viewsets.ViewSet):
 
     @action(detail=True, methods=["post"])
     def offers(self, request, pk=None):
-        """Cria nova versão de oferta (rascunho) com a tabela de preços por modalidade."""
-        require_role(request.user, Roles.GESTOR)
+        """Cria nova versão de oferta (rascunho) com a tabela de preços por modalidade.
+
+        Financeiro também cria (propõe preço pela Precificação de assinaturas); aprovar e publicar seguem só do gestor.
+        """
+        require_role(request.user, Roles.GESTOR, Roles.FINANCEIRO)
         from apps.plans.models import OfferPrice, OfferVersion, Plan
         from apps.plans.services import next_offer_version
 
@@ -502,7 +541,9 @@ def offer_action(request, pk: int, verb: str):
 
     offer = get_object_or_404(OfferVersion, pk=pk)
     note = (request.data.get("note") or "").strip()
-    if verb == "approve":
+    if verb == "review":
+        services.submit_offer_for_review(offer, request.user, note)
+    elif verb == "approve":
         services.approve_offer(offer, request.user, note)
     elif verb == "publish":
         services.publish_offer(offer, request.user, None)
