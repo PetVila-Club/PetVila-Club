@@ -1,0 +1,8 @@
+{% autoescape off %}Sobre a sua foto
+
+{{ intro }}
+{% if reason %}Motivo: {{ reason }}
+{% endif %}
+Enviar outra foto: {{ url }}
+{% include "emails/_footer.txt" %}
+{% endautoescape %}

@@ -5,6 +5,7 @@ from apps.accounts.views import (AddressViewSet, ForgotPasswordView, LoginView, 
                                  ResetPasswordView, ConfirmEmailView, ResendConfirmationView,
                                  CheckoutAccountView, SetPasswordView)
 from apps.backoffice.banners import public_banners
+from apps.community.me_views import MuralLikeView, MyMediaViewSet, mural
 from apps.community.views import store_media
 from apps.catalog.views import CategoryViewSet, ProductViewSet, StoreDepartmentViewSet, TagViewSet
 from apps.core.ops import export_view, metrics_view
@@ -31,6 +32,8 @@ router.register("me/subscriptions", SubscriptionViewSet, basename="subscription"
 router.register("me/deliveries", DeliveryViewSet, basename="delivery")
 router.register("me/payments", MyPaymentViewSet, basename="payment")
 router.register("me/tickets", TicketViewSet, basename="ticket")
+router.register("me/community/photos", MyMediaViewSet, basename="my-community-media")
+router.register("community/mural", MuralLikeView, basename="community-mural")
 
 urlpatterns = [
     path("auth/register/", RegisterView.as_view(), name="register"),
@@ -45,6 +48,7 @@ urlpatterns = [
     path("me/", MeView.as_view(), name="me"),
     path("store/banners/", public_banners, name="store-banners"),
     path("community/media/", store_media, name="community-media"),
+    path("community/mural/", mural, name="community-mural-list"),
     path("checkout/quote/", quote, name="quote"),
     path("checkout/store/", checkout, name="checkout-store"),
     path("checkout/subscription/", contract_kit_view, name="checkout-subscription"),

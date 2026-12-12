@@ -144,6 +144,9 @@ class CommunityMediaViewSet(viewsets.ModelViewSet):
             setattr(media, k, v)
         media.save()
         audit(request.user, f"community_media_{status}", media, changes=extra or None)
+        from apps.notifications.services import community_reviewed
+
+        community_reviewed(media)  # avisa o assinante (só envios dele, só aprovada/recusada)
         return Response(self.get_serializer(media).data)
 
     @action(detail=True, methods=["post"])
