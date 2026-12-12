@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { adminApi, type ProjectionInputs, type Scenario, useAdminApi } from '../api';
 import { BarChart, boxColor, LineChart } from '../charts';
-import { COMMITMENTS, defaultChurnByCommitment, runProjection } from '../projection';
+import { COMMITMENTS, defaultChurnByCommitment, type SimulationResponse } from '../projection';
 import { Btn, Card, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, PercentInput, useAction } from '../ui';
 
 const C_LABEL: Record<number, string> = { 1: 'Mensal', 3: 'Trimestral', 6: 'Semestral', 12: 'Anual' };
@@ -20,9 +20,26 @@ export default function Projection() {
     }
   }, [defaults.data, inputs]);
 
-  const result = useMemo(() => (inputs ? runProjection(inputs) : null), [inputs]);
+  // A conta roda no servidor (simulator.py); a tela pede de novo 300 ms depois da última mudança.
+  const [sim, setSim] = useState<SimulationResponse | null>(null);
+  const [simError, setSimError] = useState<unknown>(null);
+  const [compareIds, setCompareIds] = useState<number[]>([]);
+  const compare = useMemo(() => (scenarios.data ?? []).filter((s) => compareIds.includes(s.id)).map((s) => ({ name: s.name, inputs: s.inputs })),
+    [scenarios.data, compareIds]);
+  useEffect(() => {
+    if (!inputs) return;
+    let alive = true;
+    const t = setTimeout(() => {
+      adminApi.post<SimulationResponse>('/projection/run/', { inputs, sensitivity: true, compare })
+        .then((r) => { if (alive) { setSim(r); setSimError(null); } })
+        .catch((e) => { if (alive) setSimError(e); });
+    }, 300);
+    return () => { alive = false; clearTimeout(t); };
+  }, [inputs, compare]);
+  const result = sim?.result ?? null;
 
   if (defaults.error) return <ErrorBox error={defaults.error} retry={defaults.reload} />;
+  if (simError && !result) return <ErrorBox error={simError} retry={() => setInputs((c) => (c ? { ...c } : c))} />;
   if (!inputs || !result) return <Loading />;
 
   const set = (patch: Partial<ProjectionInputs>) => setInputs((cur) => (cur ? { ...cur, ...patch } : cur));
@@ -59,7 +76,7 @@ export default function Projection() {
   return (
     <div>
       <PageHeader title="Calculadora de projeção"
-        subtitle="Simule crescimento, churn, preços e custos. As premissas começam com os números reais de hoje; tudo é editável e os resultados mudam na hora."
+        subtitle="Simule crescimento, churn, preços e custos. As premissas começam com os números reais de hoje; tudo é editável e a conta é refeita no servidor a cada mudança. Simular não muda preço, custo nem assinatura."
         actions={<>
           <select value={scenarioId ?? ''} onChange={(e) => load(e.target.value)} aria-label="Cenário">
             <option value="">Dados atuais (sem salvar)</option>
@@ -106,6 +123,52 @@ export default function Projection() {
         <Card title="Caixa acumulado" subtitle={inputs.initial_cash_cents ? `Começando com ${fmt.money(inputs.initial_cash_cents)}` : undefined}>
           <LineChart labels={labels} format={fmt.moneyAxis} area
             series={[{ key: 'c', name: 'Caixa acumulado', color: 'var(--s1)', values: result.months.map((m) => m.cumulative) }]} />
+        </Card>
+      </div>
+
+      {simError ? <div className="adm-callout adm-callout--danger adm-section">Não foi possível recalcular: confira as premissas. Os números abaixo são do último cálculo válido.</div> : null}
+
+      <div className="adm-grid adm-grid--2 adm-section">
+        <Card title="O que mais mexe no resultado" subtitle={`Resultado acumulado em ${inputs.horizon_months} meses se cada premissa variar 10%, uma de cada vez.`} flush>
+          <table className="adm-table">
+            <thead><tr><th>Premissa</th><th className="r">−10%</th><th className="r">+10%</th></tr></thead>
+            <tbody>
+              {(sim?.sensitivity ?? []).map((r) => (
+                <tr key={r.key}>
+                  <td>{r.label}</td>
+                  <td className={`r ${r.down_cents < 0 ? 'adm-neg' : ''}`}>{r.down_cents > 0 ? '+' : ''}{fmt.moneyShort(r.down_cents)}</td>
+                  <td className={`r ${r.up_cents < 0 ? 'adm-neg' : ''}`}>{r.up_cents > 0 ? '+' : ''}{fmt.moneyShort(r.up_cents)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+        <Card title="Comparar cenários" subtitle="Marque cenários salvos para ver lado a lado com as premissas atuais." flush>
+          <div className="adm-row" style={{ padding: '0.6rem 1rem', gap: '0.8rem', flexWrap: 'wrap' }}>
+            {!scenarios.data?.length && <span className="adm-cell-sub">Nenhum cenário salvo ainda.</span>}
+            {scenarios.data?.map((s) => (
+              <label key={s.id}><input type="checkbox" checked={compareIds.includes(s.id)} disabled={!compareIds.includes(s.id) && compareIds.length >= 3}
+                onChange={(e) => setCompareIds((ids) => (e.target.checked ? [...ids, s.id] : ids.filter((x) => x !== s.id)))} /> {s.name}</label>
+            ))}
+          </div>
+          <div className="adm-table-wrap">
+            <table className="adm-table">
+              <thead><tr><th>Indicador</th><th className="r">Atual</th>{sim?.compare?.map((c) => <th key={c.name} className="r">{c.name}</th>)}</tr></thead>
+              <tbody>
+                {([
+                  ['Assinantes no fim', (x: SimulationResponse['result']) => fmt.num(Math.round(x.endSubscribers))],
+                  ['MRR final', (x: SimulationResponse['result']) => fmt.money(x.endMrr)],
+                  ['Faturamento', (x: SimulationResponse['result']) => fmt.moneyShort(x.totalRevenue)],
+                  ['Resultado acumulado', (x: SimulationResponse['result']) => fmt.moneyShort(x.totalResult)],
+                  ['Ponto de equilíbrio', (x: SimulationResponse['result']) => (x.breakEvenMonth ? `Mês ${x.breakEvenMonth}` : 'Não atinge')],
+                  ['Necessidade de caixa', (x: SimulationResponse['result']) => fmt.money(x.cashNeed)],
+                ] as [string, (x: SimulationResponse['result']) => string][]).map(([label, f]) => (
+                  <tr key={label}><td>{label}</td><td className="r">{f(result)}</td>
+                    {sim?.compare?.map((c) => <td key={c.name} className="r">{f(c.summary as SimulationResponse['result'])}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Card>
       </div>
 

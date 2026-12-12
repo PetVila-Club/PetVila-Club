@@ -208,6 +208,15 @@ def projection_defaults(request):
     return Response(finance.projection_defaults())
 
 
+@api_view(["POST"])
+def projection_run(request):
+    """Simulador: roda a projeção no servidor. {inputs, sensitivity?, compare?: [{name, inputs}]}. Nada é salvo."""
+    from . import simulator
+
+    require_role(request.user, *FINANCE)
+    return Response(simulator.simulate(request.data or {}))
+
+
 @api_view(["GET"])
 def lookups(request):
     require_role(request.user, *ALL_STAFF)

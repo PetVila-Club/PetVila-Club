@@ -85,3 +85,12 @@ Aba **Financeiro › Precificação de produtos** (`/admin/financeiro/produtos`)
 - Produto ganhou marca e fornecedor; SKU ganhou preço promocional com período e preço mínimo (piso). A promoção vale no checkout da loja avulsa só dentro do período; a ração recorrente parte do preço cheio. Nenhum preço salvo pode ficar abaixo do piso.
 - Propostas de preço (`PriceProposal`): o financeiro simula e propõe (rascunho ou em revisão), o gestor aprova e publica; recusar exige motivo. Ao publicar, o SKU muda e o antes/depois vai para a auditoria. Se os preços mudaram depois da proposta, a publicação é bloqueada.
 - Código: `apps/backoffice/product_pricing.py`; APIs `/api/v1/admin/pricing/products/`, `/pricing/products/<id>/simulate/`, `/pricing/proposals/` e `/pricing/proposals/<id>/<review|approve|reject|archive|publish>/`.
+
+## Simulador no servidor (etapa 5)
+
+A calculadora de projeção (**Financeiro › Simulador**) agora calcula no servidor (`apps/backoffice/simulator.py`, `POST /api/v1/admin/projection/run/`), com o mesmo modelo de antes e os mesmos cenários salvos. A tela ganhou:
+
+- **O que mais mexe no resultado**: resultado acumulado com cada premissa (preço, churn, custo dos produtos, novos assinantes, fixos, CAC) 10% para cima e para baixo.
+- **Comparar cenários**: até 3 cenários salvos lado a lado com as premissas atuais.
+
+Simular nunca muda preço, custo ou assinatura.
