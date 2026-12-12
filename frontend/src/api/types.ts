@@ -53,7 +53,7 @@ export interface Dog {
   size: '' | 'pequeno' | 'medio' | 'grande'; weight_kg: string | null; breed: string; preferences: string[];
   restrictions: string[]; preferences_detail: Tag[]; restrictions_detail: Tag[]; notes: string; is_active: boolean;
   temperament: '' | 'calmo' | 'equilibrado' | 'agitado'; bite_intensity: '' | 'leve' | 'moderada' | 'forte';
-  health_conditions: string[];
+  health_conditions: string[]; photo: string | null;
   profile_version: number; missing_fields: string[];
 }
 

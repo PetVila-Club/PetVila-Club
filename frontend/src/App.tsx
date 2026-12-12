@@ -17,6 +17,7 @@ import Store from './pages/Store';
 import SubscribePlan from './pages/SubscribePlan';
 import SubscriptionConfirmation from './pages/SubscriptionConfirmation';
 import { Addresses, Orders, Payments, Profile, Support } from './pages/vila/Account';
+import { Mural, MyPhotos } from './pages/vila/Community';
 import Deliveries from './pages/vila/Deliveries';
 import Dogs from './pages/vila/Dogs';
 import Overview from './pages/vila/Overview';
@@ -60,6 +61,8 @@ export default function App() {
               <Route path="minha-vila" element={guard(<VilaLayout />)}>
                 <Route index element={<Overview />} />
                 <Route path="caes" element={<Dogs />} />
+                <Route path="mural" element={<Mural />} />
+                <Route path="fotos" element={<MyPhotos />} />
                 <Route path="assinaturas" element={<Subscriptions />} />
                 <Route path="entregas" element={<Deliveries />} />
                 <Route path="pedidos" element={<Orders />} />

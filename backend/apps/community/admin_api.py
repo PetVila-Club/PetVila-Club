@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from django.db import transaction
+from django.db.models import Count
 from django.utils import timezone
 from rest_framework import parsers, serializers, viewsets
 from rest_framework.decorators import action
@@ -33,6 +34,7 @@ class AdminMediaSerializer(serializers.ModelSerializer):
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     source_label = serializers.CharField(source="get_source_display", read_only=True)
     in_store = serializers.BooleanField(source="is_public", read_only=True)
+    likes = serializers.IntegerField(source="likes_count", read_only=True, default=0)
 
     class Meta:
         model = CommunityMedia
@@ -41,7 +43,7 @@ class AdminMediaSerializer(serializers.ModelSerializer):
                   "customer_name", "customer_email", "dog", "dog_name", "reviewed_by_name", "reviewed_at",
                   "consent_accepted_at", "consent_version", "consent_store", "consent_social", "consent_note",
                   "processing", "processing_error", "width", "height", "duration_seconds", "size_bytes",
-                  "created_at", "updated_at"]
+                  "likes", "created_at", "updated_at"]
         read_only_fields = ["kind", "source", "status", "rejection_reason", "position", "customer", "dog",
                             "reviewed_at", "consent_accepted_at", "consent_version", "processing", "processing_error",
                             "width", "height", "duration_seconds", "size_bytes"]
@@ -81,7 +83,8 @@ class CommunityMediaViewSet(viewsets.ModelViewSet):
     parser_classes = [parsers.JSONParser, parsers.MultiPartParser, parsers.FormParser]
 
     def get_queryset(self):
-        qs = CommunityMedia.objects.select_related("customer", "dog", "reviewed_by")
+        qs = (CommunityMedia.objects.select_related("customer", "dog", "reviewed_by")
+              .annotate(likes_count=Count("likes")))
         status = self.request.query_params.get("status")
         if status:
             qs = qs.filter(status=status)
@@ -144,6 +147,9 @@ class CommunityMediaViewSet(viewsets.ModelViewSet):
             setattr(media, k, v)
         media.save()
         audit(request.user, f"community_media_{status}", media, changes=extra or None)
+        from apps.notifications.services import community_reviewed
+
+        community_reviewed(media)  # avisa o assinante (só envios dele, só aprovada/recusada)
         return Response(self.get_serializer(media).data)
 
     @action(detail=True, methods=["post"])

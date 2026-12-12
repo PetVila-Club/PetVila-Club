@@ -47,6 +47,8 @@ REPLY_TO_DEFAULTS: dict[str, str] = {
     "subscription_canceled": "atendimento",
     "cycle_paid": "financeiro",
     "payment_failed": "financeiro",
+    "community_approved": "marketing",
+    "community_rejected": "marketing",
 }
 FALLBACK = "atendimento"
 
