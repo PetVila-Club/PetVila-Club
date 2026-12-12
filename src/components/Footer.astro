@@ -13,6 +13,7 @@ const year = new Date().getFullYear();
     </div>
     <nav class="ftr__links" aria-label="Rodapé">
       {site.contactEmail && <a href={`mailto:${site.contactEmail}`}>{site.contactEmail}</a>}
+      {site.emails.parcerias && <a href={`mailto:${site.emails.parcerias}`} aria-label={`Parcerias: ${site.emails.parcerias}`}>Parcerias: {site.emails.parcerias}</a>}
       {site.instagram && (
         <a href={`https://instagram.com/${site.instagram}`} rel="noopener" target="_blank" aria-label={`Instagram @${site.instagram}`}>@{site.instagram}</a>
       )}

@@ -204,7 +204,7 @@ MELHOR_ENVIO_CLIENT_ID = env("MELHOR_ENVIO_CLIENT_ID")
 MELHOR_ENVIO_CLIENT_SECRET = env("MELHOR_ENVIO_CLIENT_SECRET")
 MELHOR_ENVIO_TOKEN = env("MELHOR_ENVIO_TOKEN")
 # O Melhor Envio exige User-Agent com nome da aplicação e e-mail de contato técnico.
-MELHOR_ENVIO_CONTACT_EMAIL = env("MELHOR_ENVIO_CONTACT_EMAIL", "contato@petvilaclub.com.br")
+MELHOR_ENVIO_CONTACT_EMAIL = env("MELHOR_ENVIO_CONTACT_EMAIL", "tecnologia@petvilaclub.com")
 MELHOR_ENVIO_TIMEOUT_SECONDS = float(env("MELHOR_ENVIO_TIMEOUT_SECONDS", "12"))
 # Endereço público do backend, usado no retorno do OAuth (precisa ser igual ao cadastrado no aplicativo).
 BACKEND_PUBLIC_URL = env("BACKEND_PUBLIC_URL", "")

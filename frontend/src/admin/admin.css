@@ -471,6 +471,7 @@ img.adm-photo { width: 112px; object-fit: cover; }
   .adm-sales-bar .adm-search { flex: 1 1 100%; max-width: none; }
 }
 @media (max-width: 720px) { .adm-chips { flex-basis: 100%; } }
+<<<<<<< HEAD
 
 /* Comunidade: fotos e vídeos do carrossel "É sobre viver junto" em miniatura de polaroid */
 .adm-moments { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1.25rem; }
@@ -485,3 +486,7 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-moment__actions { flex-wrap: wrap; gap: .35rem; margin-top: .35rem; }
 .adm-moment-preview img, .adm-moment-preview video { max-width: 100%; max-height: 320px; border-radius: 8px; display: block; }
 .adm-consent { display: grid; gap: .5rem; padding: .9rem 1rem; background: #fbf6ef; border-radius: 10px; }
+=======
+.adm-chip-link { text-decoration: none; border-radius: 999px; }
+.adm-chip-link[aria-current] { outline: 2px solid currentColor; outline-offset: 1px; }
+>>>>>>> origin/main

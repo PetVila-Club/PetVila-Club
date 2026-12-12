@@ -11,7 +11,8 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework import serializers
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.catalog.models import Category, StoreCategory, Tag
@@ -190,7 +191,7 @@ def integrations(request):
                   "events_7d": PaymentEvent.objects.filter(received_at__gte=since).count(),
                   "errors": PaymentEvent.objects.exclude(error="").count()},
         "email": {"provider": provider_name(), "from": getattr(settings, "DEFAULT_FROM_EMAIL", ""),
-                  "reply_to": getattr(settings, "EMAIL_REPLY_TO", ""),
+                  "reply_to": "por assunto (Configurações › E-mails de contato)",
                   "sent_7d": email.filter(status="sent", created_at__gte=since).count(),
                   "failed_7d": email.filter(status="failed", created_at__gte=since).count(),
                   "pending": email.filter(status="pending").count(),
@@ -465,3 +466,39 @@ def composition_slots(request, pk: int):
         audit(request.user, "composition_slots_updated", comp, changes={"slots": len(slots.validated_data)})
         comp.refresh_from_db()
     return Response(_composition_payload(comp))
+
+
+# ---------------------------------------------------------------- e-mails de contato por departamento
+
+
+@api_view(["GET", "PATCH"])
+def contacts(request):
+    """Endereço de cada departamento e para onde vai a resposta de cada aviso automático."""
+    from apps.core import contacts as directory
+    from apps.core.models import ContactDirectory
+
+    require_role(request.user, *Roles.ALL)
+    row = ContactDirectory.current()
+    if request.method == "PATCH":
+        require_role(request.user, *CONFIG_EDIT)
+        new_emails, new_reply = directory.clean(request.data)
+        before = {"emails": row.emails, "reply_to": row.reply_to}
+        if "emails" in request.data:
+            row.emails = new_emails
+        if "reply_to" in request.data:
+            row.reply_to = new_reply
+        row.updated_by = request.user
+        row.save()
+        audit(request.user, "contacts_changed", row, changes={"antes": before,
+                                                              "depois": {"emails": row.emails, "reply_to": row.reply_to}})
+        row = ContactDirectory.objects.select_related("updated_by").get(pk=row.pk)
+    return Response({**directory.payload(row), "can_edit": has_role(request.user, *CONFIG_EDIT)})
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def public_contacts(request):
+    """Canais de contato mostrados na loja (Ajuda, rodapé, documentos)."""
+    from apps.core import contacts as directory
+
+    return Response({"contacts": directory.public()})

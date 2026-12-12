@@ -70,3 +70,45 @@
 .campaigns .has-c-btn .vila-button { background: var(--c-btn); border-color: var(--c-btn); }
 .campaigns .has-c-btn .vila-button:hover { background: color-mix(in srgb, var(--c-btn) 82%, #000); }
 .campaigns .has-c-btn-text .vila-button, .campaigns .has-c-btn-text .vila-button:hover { color: var(--c-btn-text); }
+/* Banners no meio da página (produto, carrinho, Minha Vila): faixa mais baixa, sem passar por baixo do menu */
+.campaigns--inline { margin-top: 0; }
+.campaigns--inline .vila-hero { margin-top: 0; padding: 3.5rem 0 5rem; }
+.campaigns--inline .vila-hero__grid { min-height: 22rem; }
+.campaigns--inline .vila-hero__scene { height: 24rem; }
+.campaigns--inline .campaign__title { font-size: clamp(2.8rem,4.6vw,4.6rem); margin-top: 0; }
+.campaigns--inline .vila-hero__intro { margin-top: 1.2rem; }
+.campaigns--inline .campaign__product, .campaigns--inline .campaign__photo { top: 0; inset: 0; }
+.campaigns--inline .campaign__product { inset: auto; top: 0; left: 18%; width: 64%; }
+.campaigns--inline .vila-hero__boxes { top: 3rem; width: 80%; right: 6%; }
+.campaigns--inline .vila-hero__orbit { width: 80%; top: 0; right: 6%; }
+@media(max-width:55.99rem) {
+  .campaigns--inline .vila-hero { padding: 2.5rem 0 5rem; }
+  .campaigns--inline .vila-hero__copy { min-height: 0; }
+  .campaigns--inline .vila-hero__scene { height: 18rem; }
+  .campaigns--inline .campaign__title { font-size: clamp(2.6rem,9vw,3.6rem); }
+  .campaigns--inline .campaign--has-bg .vila-hero__copy { padding-top: 12rem; }
+  .campaigns--inline .campaign__bg { height: 20rem; }
+}
+/* Cabeçalho enxuto da Loja quando o topo mostra banners: trilha, título e subcategorias */
+.shop-head { padding-top: 1.75rem; }
+.shop-head__crumbs { font-size: var(--step--1); opacity: .75; }
+.shop-head__crumbs a { color: inherit; }
+.shop-head h1 { font-size: clamp(2rem,3.6vw,3rem); letter-spacing: -.04em; margin-top: .35rem; }
+.shop-head .shop__subs { margin-top: .9rem; }
+/* Topo das páginas internas (Loja, Club, Ajuda): mesmo visual da home, mais baixo, para os produtos aparecerem logo */
+.campaigns--page .vila-hero { padding-bottom: 4.5rem; }
+.campaigns--page .vila-hero__grid { min-height: 27rem; }
+.campaigns--page .vila-hero__scene { height: 27rem; }
+.campaigns--page .campaign__title { font-size: clamp(3.2rem,5vw,5.2rem); }
+.campaigns--page .vila-hero__intro { margin-top: 1.3rem; }
+.campaigns--page .vila-hero__boxes { top: 4rem; width: 86%; right: 2%; }
+.campaigns--page .vila-hero__orbit { width: 86%; top: 1rem; right: 0; }
+.campaigns--page .campaign__product { top: 1.5rem; left: 14%; width: 72%; }
+.campaigns--page .campaign__photo { inset: 1rem 0 0; }
+.campaigns--page .vila-sticker, .campaigns--inline .vila-sticker { display: none; }
+@media(max-width:55.99rem) {
+  .campaigns--page .vila-hero__copy { min-height: 0; }
+  .campaigns--page .vila-hero__scene { height: 20rem; }
+  .campaigns--page .campaign__title { font-size: clamp(3rem,9vw,4.4rem); }
+}
+.campaigns--inline .campaign--none .vila-hero__grid { min-height: 0; }

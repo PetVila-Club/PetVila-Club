@@ -70,7 +70,7 @@
                 <a href="{{ help_url }}" style="color:{{ brand.footer_text }};">Ajuda</a>
               </div>
               <div style="opacity:0.85;font-size:12px;">
-                Você recebeu este e-mail porque tem uma conta na PetVila Club e ele trata de um pedido, assinatura ou acesso seu.{% if support_email %} Dúvidas? Responda este e-mail ou escreva para {{ support_email }}.{% endif %}
+                Você recebeu este e-mail porque tem uma conta na PetVila Club e ele trata de um pedido, assinatura ou acesso seu.{% if support_email %} Dúvidas? Responda este e-mail ou escreva para <a href="mailto:{{ support_email }}" style="color:{{ brand.footer_text }};">{{ support_email }}</a>.{% endif %}
                 {% if brand.company %}<br>{{ brand.company }}{% endif %}
               </div>
             </td>
