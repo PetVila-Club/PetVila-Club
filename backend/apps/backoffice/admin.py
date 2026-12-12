@@ -29,5 +29,5 @@ class ProjectionScenarioAdmin(admin.ModelAdmin):
 
 @admin.register(HomeBanner)
 class HomeBannerAdmin(admin.ModelAdmin):
-    list_display = ["name", "position", "is_active", "starts_at", "ends_at", "theme", "visual"]
-    list_filter = ["is_active", "theme"]
+    list_display = ["name", "section", "department", "position", "is_active", "starts_at", "ends_at", "theme", "visual"]
+    list_filter = ["section", "is_active", "theme"]

@@ -314,7 +314,18 @@ COLOR_FIELDS = ("bg_color", "text_color", "emphasis_color", "button_color", "but
 
 
 class HomeBanner(TimeStampedModel):
-    """Banner do carrossel da home da loja. Editado em /admin/banners; a loja lê os ativos e vigentes, em ordem."""
+    """Banner da store (carrossel). Cada um pertence a uma seção da loja (home, loja, club…); na seção Loja pode
+    valer para a loja toda ou só para um departamento. Editado em /admin/banners; a loja lê os ativos e vigentes,
+    em ordem, da seção da página."""
+
+    class Section(models.TextChoices):
+        HOME = "home", "Home"
+        LOJA = "loja", "Loja e departamentos"
+        CLUB = "club", "Club (boxes)"
+        PRODUTO = "produto", "Página de produto"
+        CARRINHO = "carrinho", "Carrinho"
+        AJUDA = "ajuda", "Ajuda"
+        MINHA_VILA = "minha_vila", "Minha Vila"
 
     class Theme(models.TextChoices):
         PATINHA = "patinha", "Patinha (laranja)"
@@ -328,6 +339,11 @@ class HomeBanner(TimeStampedModel):
         NONE = "none", "Nenhuma (só texto, bom com imagem de fundo)"
 
     name = models.CharField("nome interno", max_length=80, help_text="Só aparece no painel.")
+    section = models.CharField("seção da loja", max_length=20, choices=Section.choices, default=Section.HOME,
+                               db_index=True)
+    department = models.SlugField("departamento", max_length=50, blank=True,
+                                  help_text="Só na seção Loja: vazio = a loja toda; com o departamento, só nele "
+                                            "(e nas subcategorias dele).")
     is_active = models.BooleanField("ativo", default=True)
     position = models.PositiveSmallIntegerField("ordem", default=0)
     starts_at = models.DateTimeField("exibir a partir de", null=True, blank=True)
@@ -363,14 +379,16 @@ class HomeBanner(TimeStampedModel):
                                  verbose_name="campanha de marketing")
 
     class Meta:
-        verbose_name = "banner da home"
-        verbose_name_plural = "banners da home"
+        verbose_name = "banner da store"
+        verbose_name_plural = "banners da store"
         ordering = ["position", "id"]
 
     def __str__(self):
         return self.name
 
     def clean(self):
+        if self.section != self.Section.LOJA and self.department:
+            raise ValidationError("Departamento só vale para banners da seção Loja.")
         if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
             raise ValidationError("O fim da exibição precisa ser depois do início.")
         for label, url in (("do botão", self.cta_url), ("secundário", self.secondary_url)):

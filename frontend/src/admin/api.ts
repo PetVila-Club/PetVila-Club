@@ -1,5 +1,6 @@
 /** Chamadas da API do painel de gestão (/api/v1/admin). */
 import { ApiError, createSession } from '../api/client';
+import type { StoreSection } from '../api/types';
 import { useApi } from '../lib/useApi';
 
 /** Sessão do painel: tokens e renovação próprios, sem relação com o login de cliente da loja. */
@@ -38,7 +39,7 @@ export async function uploadProductImages(id: number, files: File[]): Promise<Ad
   return data as AdminProduct;
 }
 
-/** Envia (POST) a foto de um banner da home e devolve o banner atualizado. */
+/** Envia (POST) a foto de um banner da store e devolve o banner atualizado. */
 export type BannerImageSlot = 'main' | 'background' | 'background_mobile';
 export async function uploadBannerImage(id: number, file: File, slot: BannerImageSlot = 'main'): Promise<AdminHomeBanner> {
   const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '';
@@ -55,7 +56,7 @@ export async function uploadBannerImage(id: number, file: File, slot: BannerImag
 }
 
 export interface AdminHomeBanner {
-  id: number; name: string; is_active: boolean; position: number; starts_at: string | null; ends_at: string | null;
+  id: number; name: string; section: StoreSection; section_label: string; department: string; is_active: boolean; position: number; starts_at: string | null; ends_at: string | null;
   title: string; emphasis: string; intro: string; description: string; cta_label: string; cta_url: string;
   secondary_label: string; secondary_url: string; theme: 'patinha' | 'terra' | 'chamego'; theme_label: string;
   visual: 'boxes' | 'photo_round' | 'photo' | 'none'; visual_label: string; image: string | null; picture: string;
@@ -64,7 +65,13 @@ export interface AdminHomeBanner {
   product: number | null; product_name: string | null; image_alt: string; campaign: number | null; campaign_name: string | null;
   status: 'live' | 'scheduled' | 'ended' | 'off' | 'no_picture'; status_label: string; updated_at: string;
 }
-export interface AdminHomeBanners { autoplay_seconds: number; autoplay_choices: number[]; banners: AdminHomeBanner[] }
+interface BannerCount { total: number; live: number }
+export interface AdminHomeBanners {
+  autoplay_seconds: number; autoplay_choices: number[]; banners: AdminHomeBanner[];
+  sections: ({ value: StoreSection; label: string } & BannerCount)[];
+  departments: ({ slug: string; name: string } & BannerCount)[];
+  all_store: BannerCount;
+}
 
 export interface AdminMe {
   id: number;

@@ -9,7 +9,7 @@ import AgentApprovals from './pages/AgentApprovals';
 import Alerts from './pages/Alerts';
 import Audit from './pages/Audit';
 import Boards from './pages/Boards';
-import Banners from './pages/Banners';
+import Banners, { BANNER_SECTIONS } from './pages/Banners';
 import Campaigns from './pages/Campaigns';
 import Costs from './pages/Costs';
 import Customers from './pages/Customers';
@@ -63,6 +63,8 @@ const SECTIONS: Record<string, SectionTab[]> = {
     { path: '', label: 'Operação e integrações', element: <Settings /> },
     { path: 'categorias', label: 'Categorias e atributos', element: <Taxonomy /> },
   ],
+  // Banners da store: uma aba por seção da loja (a Home continua em /admin/banners).
+  banners: BANNER_SECTIONS.map((s) => ({ path: s.path, label: s.label, element: <Banners key={s.value} section={s.value} /> })),
   equipe: [
     { path: '', label: 'Equipe e acessos', element: <Team /> },
     { path: 'aprovacoes', label: 'Aprovações dos agentes', element: <AgentApprovals /> },
@@ -100,7 +102,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     group: 'Marketing',
     items: [
       { to: '/admin/campanhas', label: 'Campanhas e cupons', icon: '✚', show: (me) => me.can.marketing_view },
-      { to: '/admin/banners', label: 'Banners da home', icon: '▭' },
+      { to: '/admin/banners', label: 'Banners da store', icon: '▭' },
       { to: '/admin/emails', label: 'E-mails', icon: '✉', show: (me) => !!me.can.emails_view },
     ],
   },
@@ -233,7 +235,6 @@ export default function AdminApp() {
               )))}
               <Route path="planos" element={<Plans />} />
               <Route path="campanhas" element={<Campaigns />} />
-              <Route path="banners" element={<Banners />} />
               <Route path="cobrancas" element={<Payments />} />
               <Route path="emails" element={<Emails />} />
               <Route path="auditoria" element={<Audit />} />
