@@ -62,3 +62,15 @@ Rateio (`CostItem.allocation_method`, só para fixo compartilhado): manter no Co
 loja e ração), faturamento, assinaturas ativas + pedidos avulsos. Divisão com `fincalc.split_proportional` (maior
 resto, sem perder centavo). Sem base no mês, a despesa fica no Corporativo e continua no consolidado. O resultado
 traz `corporate.reconciles`: a soma dos centros sempre fecha com o consolidado.
+
+## Precificação de assinaturas (etapa 3)
+
+Aba **Financeiro › Precificação de assinaturas** (`/admin/financeiro/assinaturas`), para gestor e financeiro.
+
+- Cartões dos boxes com preço do Mensal, custo dos produtos e margem após custos variáveis.
+- Simulação por box: modalidade, meio de pagamento, antecipação, rateio (com boxes por mês), custo dos produtos (kits reais, composição atual mais barata/média/mais cara ou composição simulada), e dois modos: preço → margem e margem desejada → preço.
+- Composição do preço por box: produtos, embalagem, subsídio de frete, tributação, taxa de pagamento, notificações, emissão fiscal, antecipação e rateio. Três margens: bruta, após custos variáveis e após rateio.
+- Tabela de modalidades: todas cobram mês a mês no Asaas, então cada mês tem 1 box, 1 cobrança, 1 nota e 1 notificação.
+- Meta de margem (padrão 30%, parâmetro `plan_margin_target_bp`) com auditoria.
+- "Usar este preço" cria uma **oferta em rascunho** (financeiro também pode criar) e, se marcado, a envia para revisão (status novo "Em revisão"). Aprovar e publicar continuam só com o gestor em Boxes e preços. Nada muda o preço publicado sozinho.
+- Código: `apps/backoffice/plan_pricing.py`, APIs `GET/POST /api/v1/admin/pricing/plans/` e `POST /api/v1/admin/pricing/plans/<id>/`.

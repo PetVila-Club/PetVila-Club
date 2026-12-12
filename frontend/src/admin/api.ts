@@ -472,3 +472,42 @@ export function uploadCommunityMedia(fields: Record<string, string>, file: File,
     xhr.send(form);
   });
 }
+
+// Precificação de assinaturas (Financeiro, etapa 3)
+export type PlanPricingRow = {
+  id: number; code: string; name: string; tagline: string; price_cents: number; product_cost_cents: number;
+  cost_basis: string; contribution_margin: number | null; after_allocation_margin: number | null; alerts: number;
+};
+export type PlanPricingOverview = { target_margin_bp: number; plans: PlanPricingRow[] };
+export type PriceBreakdownData = {
+  price_cents: number; product_cost_cents: number; variable_costs: Record<string, number>; variable_total_cents: number;
+  allocated_fixed_cents: number; gross_margin_cents: number; gross_margin: number | null; contribution_cents: number;
+  contribution_margin: number | null; after_allocation_cents: number; after_allocation_margin: number | null;
+  estimated: string[]; missing: string[]; allocation_note: string | null; fixed_unit_cents: number; rate_bp: number;
+};
+export type CompositionLine = {
+  label: string; quantity: number; skus: number; min_cents: number | null; avg_cents: number | null; max_cents: number | null;
+  options: { sku_id: number; code: string; name: string; cost_cents: number }[];
+};
+export type PlanModality = {
+  commitment_months: number; label: string; billing: string; charges: number; boxes: number; invoices: number;
+  notifications: number; monthly_price_cents: number; contract_total_cents: number; discount_vs_monthly: number | null;
+  financing_cost_cents: number; contribution_cents: number; contribution_margin: number | null;
+  after_allocation_cents: number; after_allocation_margin: number | null; contract_contribution_cents: number;
+};
+export type PlanPricingDetail = {
+  plan: { id: number; code: string; name: string; tagline: string; max_cost_cents: number | null };
+  offer: { id: number; version: number; prices: Record<string, number> } | null;
+  params: {
+    commitment_months: number; price_cents: number; current_price_cents: number | null; cost_basis: string;
+    target_margin_bp: number; target_level: string; payment_method: string; anticipation: boolean;
+    include_allocation: boolean; boxes_per_month: number | null;
+  };
+  costs: {
+    real: { kits: number; min_cents: number; avg_cents: number; max_cents: number } | null;
+    composition: { version: number | null; lines: CompositionLine[]; min_cents: number; avg_cents: number; max_cents: number; lines_without_cost: string[] } | null;
+    budget_cents: number | null;
+  };
+  product_cost_cents: number; breakdown: PriceBreakdownData | null; suggested_price_cents: number | null;
+  modalities: PlanModality[]; alerts: { level: 'danger' | 'warn' | 'info'; text: string }[];
+};
