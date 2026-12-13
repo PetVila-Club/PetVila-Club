@@ -37,7 +37,8 @@ def _existing(key: str | None) -> StockMovement | None:
 
 @transaction.atomic
 def receive(sku: SKU, quantity: int, *, actor=None, lot_code: str = "", expires_on: date | None = None,
-            storage: str = "", reason: str = "Entrada de mercadoria", key: str | None = None) -> StockMovement:
+            storage: str = "", reason: str = "Entrada de mercadoria", key: str | None = None,
+            unit_cost_cents: int | None = None, reference=None) -> StockMovement:
     if quantity <= 0:
         raise DomainError("Quantidade de entrada deve ser positiva.")
     if (found := _existing(key)) is not None:
@@ -57,7 +58,73 @@ def receive(sku: SKU, quantity: int, *, actor=None, lot_code: str = "", expires_
     level.physical += quantity
     level.save(update_fields=["physical", "updated_at"])
     return StockMovement.objects.create(sku=sku, kind=StockMovement.Kind.ENTRY, quantity=quantity, lot=lot,
-                                        reason=reason, actor=actor, idempotency_key=key)
+                                        reason=reason, actor=actor, idempotency_key=key, unit_cost_cents=unit_cost_cents,
+                                        reference_type=reference._meta.label if reference is not None else "",
+                                        reference_id=str(reference.pk) if reference is not None else "")
+
+
+@transaction.atomic
+def reverse_entry(entry: StockMovement, *, actor, reason: str, key: str) -> StockMovement:
+    """Estorno de uma entrada: tira do saldo físico as unidades que ela trouxe (e do lote, se houver).
+
+    Não deixa o físico ficar abaixo do reservado: unidade já prometida a pedido ou box não pode sair por estorno.
+    """
+    if (found := _existing(key)) is not None:
+        return found
+    if entry.kind != StockMovement.Kind.ENTRY:
+        raise DomainError("Só entrada de mercadoria pode ser estornada.")
+    if actor is None or not reason.strip():
+        raise DomainError("Estorno exige motivo e responsável.")
+    level = _lock_level(entry.sku_id)
+    if level.physical - entry.quantity < level.reserved:
+        raise DomainError(f"Não há saldo livre para estornar {entry.quantity} un. de {entry.sku.display_name}: "
+                          f"físico {level.physical}, reservado {level.reserved}.", code="reversal_without_stock")
+    level.physical -= entry.quantity
+    level.save(update_fields=["physical", "updated_at"])
+    if entry.lot_id:
+        lot = Lot.objects.select_for_update().get(pk=entry.lot_id)
+        lot.quantity_received = max(0, lot.quantity_received - entry.quantity)
+        lot.quantity_remaining = max(0, lot.quantity_remaining - entry.quantity)
+        lot.save(update_fields=["quantity_received", "quantity_remaining"])
+    return StockMovement.objects.create(
+        sku_id=entry.sku_id, kind=StockMovement.Kind.REVERSAL, quantity=-entry.quantity, lot_id=entry.lot_id,
+        actor=actor, reason=reason[:255], idempotency_key=key, unit_cost_cents=entry.unit_cost_cents,
+        reference_type=entry.reference_type, reference_id=entry.reference_id)
+
+
+COST_CATEGORIES = {"packaging": "Embalagem", "promo": "Brinde e material promocional", "internal": "Uso interno",
+                   "loss": "Perda (avaria, vencimento)"}
+
+
+@transaction.atomic
+def consume(sku: SKU, quantity: int, *, category: str, actor=None, reason: str = "", key: str | None = None,
+            operation: str = "all", reference=None, allow_partial: bool = False) -> StockMovement | None:
+    """Baixa de consumo: insumo usado na expedição, brinde, uso interno ou perda. Vale o custo médio do momento.
+
+    Com allow_partial, baixa o que houver livre (a expedição nunca para por falta de fita ou papel de seda).
+    """
+    if category not in COST_CATEGORIES:
+        raise DomainError("Classificação de consumo inválida.")
+    if quantity <= 0:
+        raise DomainError("Quantidade de consumo deve ser positiva.")
+    if (found := _existing(key)) is not None:
+        return found
+    level = _lock_level(sku.pk)
+    free = level.physical - level.reserved
+    if quantity > free:
+        if not allow_partial:
+            raise InsufficientStock(sku, quantity, free)
+        quantity = free
+        if quantity <= 0:
+            return None
+    level.physical -= quantity
+    level.save(update_fields=["physical", "updated_at"])
+    cost = SKU.objects.filter(pk=sku.pk).values_list("cost_cents", flat=True).first() or 0
+    return StockMovement.objects.create(
+        sku=sku, kind=StockMovement.Kind.CONSUME, quantity=-quantity, actor=actor, idempotency_key=key,
+        reason=(reason or COST_CATEGORIES[category])[:255], unit_cost_cents=cost, cost_category=category,
+        operation=operation, reference_type=reference._meta.label if reference is not None else "",
+        reference_id=str(reference.pk) if reference is not None else "")
 
 
 @transaction.atomic
@@ -134,6 +201,7 @@ def ship(reserve_key: str, *, actor=None, lot: Lot | None = None, reason: str = 
     return StockMovement.objects.create(
         sku_id=reservation.sku_id, kind=StockMovement.Kind.SHIP, quantity=reservation.quantity, lot=lot,
         idempotency_key=ship_key, actor=actor, reason=reason,
+        unit_cost_cents=SKU.objects.filter(pk=reservation.sku_id).values_list("cost_cents", flat=True).first(),
         reference_type=reservation.reference_type, reference_id=reservation.reference_id,
     )
 

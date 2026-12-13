@@ -1,10 +1,10 @@
-from django.db.models import Prefetch, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from rest_framework import permissions, viewsets
 
 from apps.core.jwt import ScopedJWTAuthentication
 from apps.orders.pricing import is_member
 
-from .models import SKU, Category, Product, StoreCategory, Tag
+from .models import SKU, STORE_PURPOSES, Category, Product, StoreCategory, Tag
 from .originals import hide_categories, hide_products
 from .serializers import (CategorySerializer, ProductDetailSerializer, ProductListSerializer, StoreDepartmentSerializer,
                           TagSerializer)
@@ -52,6 +52,8 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         qs = (
             Product.objects.filter(is_active=True, category__show_in_store=True)
+            # Produto só de box, insumo, brinde ou uso interno não aparece na loja.
+            .filter(Exists(SKU.objects.filter(product=OuterRef("pk"), purpose__in=STORE_PURPOSES)))
             .select_related("category", "store_category__parent")
             .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product").prefetch_related("contains")),
                               "images")

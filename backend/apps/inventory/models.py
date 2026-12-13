@@ -65,12 +65,21 @@ class StockMovement(models.Model):
         RETURN_QUARANTINE = "return_quarantine", "Devolução para inspeção"
         RETURN_APPROVED = "return_approved", "Devolução aprovada (volta a vendável)"
         RETURN_REJECTED = "return_rejected", "Devolução reprovada (descarte)"
+        CONSUME = "consume", "Consumo (insumo, brinde, uso interno)"
+        REVERSAL = "reversal", "Estorno de entrada"
 
     sku = models.ForeignKey(SKU, on_delete=models.PROTECT, related_name="movements")
     kind = models.CharField("tipo", max_length=30, choices=Kind.choices)
     quantity = models.IntegerField("quantidade")
     lot = models.ForeignKey(Lot, null=True, blank=True, on_delete=models.PROTECT)
     reason = models.CharField("motivo", max_length=255, blank=True)
+    unit_cost_cents = models.PositiveIntegerField("custo unitário", null=True, blank=True,
+                                                  help_text="Custo de cada unidade nesta movimentação (entradas da nota, "
+                                                            "consumo, perdas). Base da valoração e do histórico.")
+    cost_category = models.CharField("classificação do custo", max_length=12, blank=True,
+                                     help_text="Consumo e perdas: packaging, promo, internal ou loss.")
+    operation = models.CharField("centro de resultado", max_length=20, blank=True,
+                                 help_text="Consumo: subscriptions, store ou all (Financeiro).")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     reference_type = models.CharField(max_length=60, blank=True)
     reference_id = models.CharField(max_length=64, blank=True)

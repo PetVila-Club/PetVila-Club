@@ -234,6 +234,9 @@ def ship(shipment: Shipment, *, actor, system: bool = False) -> Shipment:
         shipment.shipped_at = timezone.now()
         shipment.save(update_fields=["status", "shipped_at", "updated_at"])
         _propagate(shipment, "shipped")
+        from apps.purchasing.central import consume_for_shipment
+
+        consume_for_shipment(shipment, actor=actor if getattr(actor, "is_authenticated", False) else None)
     audit(actor, "shipment_shipped", shipment)
     from apps.notifications import services as emails
 

@@ -180,7 +180,8 @@ def suggest(*, profile: dict, composition, kit_models: list, history_dog: set[in
         slots = []
         for line in lines:
             candidates = list(
-                SKU.objects.filter(product__category__in=line.categories(), is_active=True)
+                SKU.objects.filter(product__category__in=line.categories(), is_active=True,
+                                   purpose__in=("box", "store_box"))
                 .select_related("product").prefetch_related("contains")
             )
             in_pool = [s for s in candidates if s.pk in pool]

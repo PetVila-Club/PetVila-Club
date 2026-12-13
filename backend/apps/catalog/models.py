@@ -54,6 +54,10 @@ class Category(TimeStampedModel):
     # Precificação de produtos (Financeiro): vazio = vale a meta padrão da loja.
     margin_target_bp = models.PositiveIntegerField("meta de margem (bp)", null=True, blank=True)
     margin_min_bp = models.PositiveIntegerField("margem mínima aceitável (bp)", null=True, blank=True)
+    # Desconto de membro sugerido (D5): vazio = sem regra, o preço de membro fica como pendência na precificação.
+    member_discount_bp = models.PositiveIntegerField("desconto de membro sugerido (bp)", null=True, blank=True)
+    sku_prefix = models.CharField("prefixo do SKU", max_length=6, blank=True,
+                                  help_text="Usado no código dos SKUs novos: PREFIXO-00001. Vazio = gerado pelo nome.")
 
     class Meta:
         verbose_name = "categoria"
@@ -172,6 +176,26 @@ class ProductImage(models.Model):
         return f"{self.product} #{self.position + 1}"
 
 
+class FiscalStatus(models.TextChoices):
+    MISSING = "", "Sem NCM"
+    SUPPLIER = "supplier", "Informado pelo fornecedor"
+    VALIDATED = "validated", "Validado pelo fiscal"
+    DIVERGENT = "divergent", "Divergente entre notas"
+
+
+class Purpose(models.TextChoices):
+    STORE = "store", "Venda avulsa na PetVila Store"
+    BOX = "box", "Composição dos boxes"
+    STORE_BOX = "store_box", "Venda avulsa e boxes"
+    OPERATIONAL = "operational", "Insumo operacional"
+    PROMO = "promo", "Brinde ou material promocional"
+    INTERNAL = "internal", "Uso interno"
+
+
+BOX_PURPOSES = ("box", "store_box")
+STORE_PURPOSES = ("store", "store_box")
+
+
 class SKU(TimeStampedModel):
     """Unidade vendável/entregue. Inativos permanecem no histórico (LOJ-01)."""
 
@@ -213,7 +237,12 @@ class SKU(TimeStampedModel):
     requires_refrigeration = models.BooleanField("exige refrigeração", default=False)
     tracks_lots = models.BooleanField("controla lote e validade", default=False)
 
+    gtin = models.CharField("EAN/GTIN", max_length=14, blank=True, db_index=True,
+                            help_text="Código de barras da unidade vendida pela PetVila.")
     ncm = models.CharField("NCM", max_length=10, blank=True)
+    cest = models.CharField("CEST", max_length=7, blank=True)
+    ncm_status = models.CharField("situação do NCM/CEST", max_length=12, choices=FiscalStatus.choices,
+                                  default=FiscalStatus.MISSING, blank=True)
     icms_origin = models.PositiveSmallIntegerField(
         "origem da mercadoria", null=True, blank=True,
         help_text="Vazio = origem padrão das regras da NF-e. 0 nacional, 1 importado direto, 2 importado comprado no Brasil…")
@@ -221,6 +250,9 @@ class SKU(TimeStampedModel):
 
     is_active = models.BooleanField("ativo", default=True)
     sellable_in_store = models.BooleanField("vendável na loja avulsa", default=True)
+    purpose = models.CharField("destinação", max_length=12, choices=Purpose.choices, default=Purpose.STORE_BOX,
+                               help_text="Insumo, brinde e uso interno nunca aparecem na loja nem nos boxes.")
+    last_cost_cents = models.PositiveIntegerField("último custo de aquisição (centavos)", null=True, blank=True)
 
     class Meta:
         verbose_name = "SKU"
@@ -275,6 +307,7 @@ class SKU(TimeStampedModel):
             and self.is_active
             and self.product.is_active
             and self.sellable_in_store
+            and self.purpose in STORE_PURPOSES
             and not self.missing_sale_data()
             and self.available_quantity() > 0
         )
