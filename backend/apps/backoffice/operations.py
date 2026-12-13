@@ -61,6 +61,9 @@ def shipment_data(shipment, user):
         actions.append("sync_label")
     if s.status in ("shipped", "exception") and has_role(user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO):
         actions.append("deliver")
+    if (s.label_provider == "melhorenvio" and s.label_registered_at and s.status in ("checked", "shipped")
+            and has_role(user, Roles.GESTOR, Roles.OPERACAO)):
+        actions.append("print_label")
     return {
         "id": s.pk, "number": s.number, "kind": s.kind, "kind_label": s.get_kind_display(),
         "status": s.status, "status_label": s.get_status_display(), "customer": customer(s.user),

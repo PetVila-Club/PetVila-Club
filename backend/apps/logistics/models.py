@@ -183,3 +183,74 @@ class TrackingEvent(models.Model):
 
     def __str__(self):
         return f"{self.event} · {self.external_id}"
+
+
+class LabelPrintSettings(models.Model):
+    """Impressão das etiquetas na térmica da expedição pelo QZ Tray (uma linha só).
+
+    O certificado vai para o QZ Tray do computador da expedição (override.crt); a chave privada fica só aqui
+    (ou nas variáveis QZ_TRAY_* do servidor, que têm prioridade) e assina cada pedido de impressão.
+    """
+
+    class FileFormat(models.TextChoices):
+        PDF = "pdf", "PDF (qualquer térmica com driver)"
+        ZPL = "zpl", "ZPL (térmica compatível com Zebra)"
+
+    auto_buy_on_invoice = models.BooleanField(
+        "comprar a etiqueta sozinha quando a NF-e for autorizada", default=False)
+    auto_print = models.BooleanField("imprimir sozinha quando a etiqueta for comprada", default=True)
+    file_format = models.CharField("formato do arquivo", max_length=5, choices=FileFormat.choices,
+                                   default=FileFormat.PDF)
+    certificate_pem = models.TextField("certificado (público)", blank=True)
+    private_key_pem = models.TextField(blank=True)
+    certificate_created_at = models.DateTimeField("certificado gerado em", null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "impressão de etiquetas"
+        verbose_name_plural = "impressão de etiquetas"
+
+    def __str__(self):
+        return "Impressão de etiquetas"
+
+    @classmethod
+    def load(cls) -> "LabelPrintSettings":
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class LabelPrintJob(TimeStampedModel):
+    """Etiqueta na fila da impressora térmica. O /admin aberto no computador da expedição busca e imprime."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Na fila"
+        PRINTING = "printing", "Imprimindo"
+        PRINTED = "printed", "Impressa"
+        FAILED = "failed", "Falhou"
+        CANCELED = "canceled", "Cancelada"
+
+    class Source(models.TextChoices):
+        AUTO = "auto", "Automática"
+        MANUAL = "manual", "Pedida no /admin"
+
+    shipment = models.ForeignKey(Shipment, on_delete=models.CASCADE, related_name="print_jobs")
+    status = models.CharField("situação", max_length=12, choices=Status.choices, default=Status.PENDING,
+                              db_index=True)
+    source = models.CharField("origem", max_length=8, choices=Source.choices, default=Source.MANUAL)
+    attempts = models.PositiveSmallIntegerField("tentativas", default=0)
+    printer = models.CharField("impressora", max_length=200, blank=True)
+    error = models.CharField("erro", max_length=500, blank=True)
+    claimed_at = models.DateTimeField("pega para imprimir em", null=True, blank=True)
+    printed_at = models.DateTimeField("impressa em", null=True, blank=True)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name="+", verbose_name="pedida por")
+    printed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+", verbose_name="impressa no login de")
+
+    class Meta:
+        verbose_name = "etiqueta na fila de impressão"
+        verbose_name_plural = "fila de impressão de etiquetas"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.shipment.number} · {self.get_status_display()}"

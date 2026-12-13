@@ -6,7 +6,8 @@ import { Badge, Btn, Card, ErrorBox, Field, fmt, Loading, useAction } from '../u
 export type LabelInfo = {
   enabled: boolean; provider: string; external_id: string; external_status: string; service_id: number | null;
   cost_cents: number | null; print_url: string; commercial: boolean | null; fiscal_mode: 'invoice' | 'declaration' | 'blocked';
-  fiscal_detail: string; pending_purchase: boolean;
+  fiscal_detail: string; pending_purchase: boolean; can_print: boolean;
+  last_print: { id: number; status: string; status_label: string; error: string; printed_at: string | null; created_at: string } | null;
 };
 type Option = { id: number; label: string; price_cents: number; full_price_cents: number; eta_days: number | null };
 
@@ -63,11 +64,19 @@ export function MelhorEnvioLabel({ shipmentId, label, actions, onChange }: {
     {label.pending_purchase && <div className="adm-callout adm-callout--warn">A compra parou no meio ({STATUS_LABEL[label.external_status] || label.external_status}).
       Confira o saldo da carteira do Melhor Envio e continue; a mesma etiqueta é aproveitada.
       <div><Btn variant="primary" busy={busy} onClick={() => act('buy_label', {}, 'Etiqueta comprada e rastreio registrado')}>Continuar compra</Btn></div></div>}
+    {label.last_print && <p>Impressora: <Badge tone={label.last_print.status === 'printed' ? 'ok' : label.last_print.status === 'failed' ? 'danger' : 'warn'}>{label.last_print.status_label}</Badge>
+      {label.last_print.printed_at && <span className="adm-muted"> · {dateTime(label.last_print.printed_at)}</span>}
+      {label.last_print.error && <span className="adm-muted"> · {label.last_print.error}</span>}</p>}
     {hasLabel && <p>Situação no Melhor Envio: <Badge tone={label.external_status === 'delivered' ? 'ok' : 'info'}>{STATUS_LABEL[label.external_status] || label.external_status || '—'}</Badge>
       {label.cost_cents != null && <> · custo {fmt.money(label.cost_cents)}</>}
       {label.commercial === false && <> · declaração de conteúdo</>}{label.commercial && <> · com NF-e</>}</p>}
     <div className="adm-row">
-      {label.print_url && <a className="adm-btn adm-btn--primary" href={label.print_url} target="_blank" rel="noreferrer">Imprimir etiqueta ↗</a>}
+      {label.can_print && actions.includes('print_label') && <Btn variant="primary" busy={busy} onClick={() => run(async () => {
+        await adminApi.post(`/shipments/${shipmentId}/print_label/`, {});
+        window.dispatchEvent(new Event('pv:print-queue'));
+        await onChange();
+      }, 'Etiqueta enviada para a fila da impressora')}>{label.last_print?.status === 'printed' ? 'Reimprimir na térmica' : 'Imprimir na térmica'}</Btn>}
+      {label.print_url && <a className="adm-btn" href={label.print_url} target="_blank" rel="noreferrer">Abrir etiqueta ↗</a>}
       {actions.includes('sync_label') && <Btn busy={busy} onClick={() => act('sync_label', {}, 'Rastreio atualizado')}>Atualizar rastreio</Btn>}
       {actions.includes('cancel_label') && <Btn variant="danger" busy={busy} onClick={() => {
         const reason = window.prompt('Motivo do cancelamento da etiqueta');

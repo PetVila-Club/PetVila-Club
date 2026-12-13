@@ -23,6 +23,8 @@ import Dashboard from './pages/Dashboard';
 import Emails from './pages/Emails';
 import Finance from './pages/Finance';
 import Incidents from './pages/Incidents';
+import LabelPrinter from './pages/LabelPrinter';
+import { StationPill } from './printing/StationPill';
 import Payments from './pages/Payments';
 import Plans from './pages/Plans';
 import Products from './pages/Products';
@@ -48,6 +50,7 @@ const SECTIONS: Record<string, SectionTab[]> = {
   expedicao: [
     { path: '', label: 'Envios', element: <Boards kind="shipping" /> },
     { path: 'ocorrencias', label: 'Ocorrências', element: <Incidents />, show: (me) => !!me.can.incidents_view },
+    { path: 'impressora', label: 'Impressora', element: <LabelPrinter />, show: (me) => !!me.can.label_print },
   ],
   clientes: [
     { path: '', label: 'Clientes', element: <Customers />, show: (me) => !!me.can.customers_view },
@@ -266,6 +269,7 @@ export default function AdminApp() {
           </main>
         </div>
         {menuOpen && <button type="button" className="adm-scrim" aria-label="Fechar menu" onClick={() => setMenuOpen(false)} />}
+        {me.can.label_print && <StationPill />}
         {toasts}
       </div>
     </AdminContext.Provider>
