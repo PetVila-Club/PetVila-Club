@@ -2,7 +2,7 @@
 
 Versão 1 (01/12/2026): três boxes Happy, Essential e Care.
 Versão 2 (13/12/2026, pedido do Felipe): categorias de composição revistas (Brinquedos, Mordedores resistentes,
-Mordedores naturais, Higiene e limpeza, Complementos alimentares, Snacks naturais, Cuidados com os pelos) e
+Mordedores naturais, Higiene e limpeza, Complementos alimentares, Snacks naturais, Cuidado e bem-estar) e
 identidade de cada box.
 
 O que faz:

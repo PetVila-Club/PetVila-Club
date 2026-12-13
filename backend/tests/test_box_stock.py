@@ -16,7 +16,7 @@ def _care():
 def test_stock_view_lists_products_per_slot_and_boxes_possible(auth, staff):
     care, comp = _care()
     data = auth(staff["curador"]).get(f"/api/v1/admin/composition-stock/{comp.pk}/").json()
-    assert [line["label"] for line in data["lines"]] == ["Cuidados com os pelos", "Mordedor natural", "Snacks naturais"]
+    assert [line["label"] for line in data["lines"]] == ["Cuidado e bem-estar", "Mordedor natural", "Snacks naturais"]
     pelos = data["lines"][0]
     names = {p["name"] for p in pelos["products"]}
     assert "Escova de pelos macia" in names and "Condicionador de pelos 250 ml" in names
@@ -30,7 +30,7 @@ def test_stock_view_lists_products_per_slot_and_boxes_possible(auth, staff):
 
 def test_chosen_products_drive_cost_capacity_and_curation(auth, staff):
     care, comp = _care()
-    line = next(line for line in comp.ordered_lines() if line.label == "Cuidados com os pelos")
+    line = next(line for line in comp.ordered_lines() if line.label == "Cuidado e bem-estar")
     escova = SKU.objects.get(product__slug="escova-pelos")
     client = auth(staff["curador"])
     data = client.put(f"/api/v1/admin/composition-stock/{comp.pk}/", {"choices": {str(line.pk): [escova.pk]}},
@@ -52,7 +52,7 @@ def test_chosen_products_drive_cost_capacity_and_curation(auth, staff):
     profile = {"size": "medio", "restrictions": [], "preferences": []}
     result = engine.suggest(profile=profile, composition=comp, kit_models=[], history_dog=set(), history_household=set(),
                             stock={s.pk: 10 for s in SKU.objects.all()})
-    slot = next(c for c in result["categories"] if c["slot"] == "Cuidados com os pelos")
+    slot = next(c for c in result["categories"] if c["slot"] == "Cuidado e bem-estar")
     assert slot["lines"] == [(escova.pk, 1)]
 
     # Sem estoque do escolhido: cai para os outros produtos em estoque da vaga.
@@ -64,7 +64,7 @@ def test_chosen_products_drive_cost_capacity_and_curation(auth, staff):
 
     # Rascunho criado a partir da publicada leva a seleção junto.
     draft = plan_services.clone_composition(comp, staff["gestor"])
-    assert list(draft.lines.get(label="Cuidados com os pelos").skus.all()) == [escova]
+    assert list(draft.lines.get(label="Cuidado e bem-estar").skus.all()) == [escova]
 
 
 def test_box_price_uses_stock_cost_until_there_are_real_kits(auth, staff):

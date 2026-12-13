@@ -16,6 +16,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from apps.catalog.models import SKU, Category, StoreCategory, Tag
+from apps.plans.models import Plan
 from apps.core.exceptions import DomainError
 from apps.core.models import AuditLog, OperationalAlert, OperationalSetting
 from apps.core.services import DEFAULT_SETTINGS, Roles, audit, has_role, require_role
@@ -210,6 +211,7 @@ class KitCategoryInput(serializers.Serializer):
     shared_between_boxes = serializers.BooleanField(required=False)
     show_in_store = serializers.BooleanField(required=False)
     sort = serializers.IntegerField(min_value=0, required=False)
+    box_ids = serializers.ListField(child=serializers.IntegerField(), required=False)
 
 
 class StoreCategoryInput(serializers.Serializer):
@@ -239,7 +241,9 @@ def _taxonomy_payload(user) -> dict:
         "kit_categories": [{"id": c.pk, "name": c.name, "slug": c.slug, "description": c.description,
                             "is_kit_category": c.is_kit_category, "shared_between_boxes": c.shared_between_boxes,
                             "show_in_store": c.show_in_store, "sort": c.sort,
-                            "boxes": [p.name for p in c.box_plans.all()], "products": c.products.count()} for c in cats],
+                            "boxes": [p.name for p in c.box_plans.all()], "box_ids": [p.pk for p in c.box_plans.all()],
+                            "products": c.products.count()} for c in cats],
+        "plans": [{"id": p.pk, "name": p.name} for p in Plan.objects.order_by("sort")],
         "store_categories": [{"id": c.pk, "name": c.name, "slug": c.slug, "parent": c.parent_id, "sort": c.sort,
                               "is_active": c.is_active} for c in StoreCategory.objects.order_by("parent_id", "sort", "name")],
         "tags": [{"id": t.pk, "name": t.name, "code": t.code, "kind": t.kind, "kind_label": t.get_kind_display()}
@@ -301,6 +305,7 @@ def taxonomy_item(request, kind: str, pk: int | None = None):
     data = ser(data=request.data, partial=obj is not None)
     data.is_valid(raise_exception=True)
     v = dict(data.validated_data)
+    box_ids = v.pop("box_ids", None)
     if "name" in v:
         v["name"] = v["name"].strip()
         if not v["name"]:
@@ -326,7 +331,27 @@ def taxonomy_item(request, kind: str, pk: int | None = None):
             setattr(obj, k, val)
         obj.save()
         audit(request.user, f"{kind}_updated", obj, changes={k: str(val) for k, val in v.items()})
+    if model is Category and box_ids is not None:
+        _set_category_boxes(obj, box_ids, request.user)
     return Response(_taxonomy_payload(request.user))
+
+
+def _set_category_boxes(cat: Category, box_ids: list[int], actor) -> None:
+    """Em quais boxes a categoria pode entrar (categorias elegíveis de cada box)."""
+    if box_ids and not cat.is_kit_category:
+        raise DomainError("Marque \"Usada nas vagas dos boxes\" para escolher os boxes da categoria.")
+    if len(set(box_ids)) > 1 and not cat.shared_between_boxes:
+        cat.shared_between_boxes = True
+        cat.save(update_fields=["shared_between_boxes", "updated_at"])
+    before = sorted(cat.box_plans.values_list("pk", flat=True))
+    for plan in Plan.objects.all():
+        if plan.pk in box_ids:
+            plan.eligible_categories.add(cat)
+        else:
+            plan.eligible_categories.remove(cat)
+    after = sorted(cat.box_plans.values_list("pk", flat=True))
+    if before != after:
+        audit(actor, "kit-category_boxes", cat, changes={"antes": before, "depois": after})
 
 
 # ---------------------------------------------------------------- regras de frete grátis

@@ -5,7 +5,8 @@ As quantidades são referência de curadoria e nunca são exibidas ao cliente; o
 """
 
 # slug, nome, ordem, descrição, pode compor mais de um box
-# Revisão de 13/12/2026 (Felipe): seis títulos de composição + "Cuidados com os pelos" para a identidade do Care.
+# Revisão de 13/12/2026 (Felipe): seis títulos de composição + "Cuidado e bem-estar" para a identidade do Care.
+# Ponto de partida: nomes, descrições e boxes de cada categoria são editáveis em Configurações › Categorias.
 KIT_CATEGORIES = [
     ("brinquedos", "Brinquedos", 10, "Bolinhas, cordas, pelúcias, interativos e recheáveis.", False),
     ("mordedor-resistente", "Mordedores resistentes", 20,
@@ -16,8 +17,8 @@ KIT_CATEGORIES = [
     ("complemento-alimentar", "Complementos alimentares", 31,
      "Alimentos úmidos, molhos e complementos para a refeição.", False),
     ("snack-natural", "Snacks naturais", 40, "Petiscos naturais e desidratados.", False),
-    ("cuidados-pelos", "Cuidados com os pelos", 41,
-     "Escovas, condicionador, hidratante e tratamento da pelagem.", False),
+    ("cuidado-bem-estar", "Cuidado e bem-estar", 41,
+     "Pelos, pele e patas: escovas, condicionador, hidratante e afins.", False),
 ]
 
 # Categorias de kit anteriores -> nova categoria. "mordedor" é decidido produto a produto (natural ou resistente)
@@ -91,11 +92,11 @@ BOXES = {
     "care": {
         "name": "Vila Care", "tagline": "Para cuidar.", "purpose": "Pelos, mordedores e snacks naturais", "sort": 3,
         "highlight": True, "max_cost_cents": 7000,
-        "description": "Cuidado com o seu cão: um item para os pelos, mordedor natural e snacks naturais, "
+        "description": "Cuidado com o seu cão: um item de cuidado e bem-estar, mordedor natural e snacks naturais, "
                        "escolhidos a partir do perfil dele.",
-        "categories": ["cuidados-pelos", "mordedor-natural", "snack-natural"],
+        "categories": ["cuidado-bem-estar", "mordedor-natural", "snack-natural"],
         "slots": [
-            ("Cuidados com os pelos", ["cuidados-pelos"], 1),
+            ("Cuidado e bem-estar", ["cuidado-bem-estar"], 1),
             ("Mordedor natural", ["mordedor-natural"], 1),
             ("Snacks naturais", ["snack-natural"], 2),
         ],

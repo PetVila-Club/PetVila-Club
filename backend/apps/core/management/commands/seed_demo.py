@@ -87,8 +87,8 @@ PRODUCTS = [
     ("complemento-alimentar", "Complemento ômega 3 em pó", "omega-3", 4990, 4490, 1500, ["peixe"], ALL, True, False),
     ("complemento-alimentar", "Complemento probiótico", "probiotico", 4490, 3990, 1400, [], ALL, True, False),
     ("complemento-alimentar", "Molho natural de frango 200 ml", "molho-frango", 1990, 1790, 650, ["frango"], ALL, True, False),
-    ("cuidados-pelos", "Condicionador de pelos 250 ml", "condicionador-pelos", 3690, 3290, 1250, ["sem-perfume"], ALL, True, False),
-    ("cuidados-pelos", "Spray desembaraçante de pelos", "spray-desembaracante", 3290, 2990, 1100, ["sem-perfume"], ALL, True, False),
+    ("cuidado-bem-estar", "Condicionador de pelos 250 ml", "condicionador-pelos", 3690, 3290, 1250, ["sem-perfume"], ALL, True, False),
+    ("cuidado-bem-estar", "Spray desembaraçante de pelos", "spray-desembaracante", 3290, 2990, 1100, ["sem-perfume"], ALL, True, False),
     # Originals: suspensos, preservados para o futuro
     ("originals", "Bandana PetVila Originals", "bandana-originals", 4990, 4490, 1500, ["algodao"], ALL, True, False),
     ("originals", "Pote de petiscos PetVila Originals", "pote-originals", 5990, 5390, 2100, [], ALL, True, False),
@@ -97,7 +97,7 @@ PRODUCTS = [
     ("racao", "Ração Natural Adulto Cordeiro 2 kg", "racao-adulto-cordeiro", 12990, 11990, 7000, ["cordeiro"], ALL, True, True),
     ("racao", "Ração úmida Natural Frango 400 g", "racao-umida-frango", 1490, 1290, 600, ["frango"], ALL, True, False),
     ("passeio", "Guia de algodão 1,5 m", "guia-algodao", 6990, 6290, 2500, ["algodao"], ALL, True, False),
-    ("cuidados-pelos", "Escova de pelos macia", "escova-pelos", 3990, 3590, 1300, [], ALL, True, False),
+    ("cuidado-bem-estar", "Escova de pelos macia", "escova-pelos", 3990, 3590, 1300, [], ALL, True, False),
     ("loja", "Comedouro de cerâmica", "comedouro-ceramica", 7990, 7190, 3000, [], ALL, True, False),
 ]
 

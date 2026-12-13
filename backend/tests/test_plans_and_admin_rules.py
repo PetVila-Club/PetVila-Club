@@ -48,7 +48,7 @@ def test_public_plan_api_shows_three_boxes_with_price_table_and_no_internal_cost
         assert internal not in raw
     assert data["happy"]["composition"]["categories"] == ["Brinquedos", "Mordedor resistente"]
     assert data["essential"]["composition"]["categories"] == ["Higiene", "Complemento alimentar", "Mordedor"]
-    assert data["care"]["composition"]["categories"] == ["Cuidados com os pelos", "Mordedor natural", "Snacks naturais"]
+    assert data["care"]["composition"]["categories"] == ["Cuidado e bem-estar", "Mordedor natural", "Snacks naturais"]
 
 
 def test_boxes_are_drafts_until_a_manager_publishes(db):

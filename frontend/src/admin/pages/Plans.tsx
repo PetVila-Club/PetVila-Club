@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { adminApi, type AdminPlan, type OfferRow, useAdminApi } from '../api';
 import { boxColor } from '../charts';
@@ -37,7 +38,8 @@ export default function Plans() {
   return (
     <div>
       <PageHeader title="Boxes e preços"
-        subtitle="Os três boxes do Club, a tabela de preços por modalidade, o teto de custo e a margem de cada um. Mudar preço cria uma nova versão da oferta, que precisa ser aprovada e publicada; contratos fechados não mudam." />
+        subtitle="Os três boxes do Club, a tabela de preços por modalidade, o teto de custo e a margem de cada um. Mudar preço cria uma nova versão da oferta, que precisa ser aprovada e publicada; contratos fechados não mudam."
+        actions={<Link className="adm-btn adm-btn--sm" to="/admin/configuracoes/categorias">Categorias dos boxes</Link>} />
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : (
         <div className="adm-grid adm-grid--3">
           {data.map((p, i) => {
