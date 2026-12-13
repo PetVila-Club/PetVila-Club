@@ -175,8 +175,9 @@ class AdminSKUSerializer(serializers.ModelSerializer):
                   "cost_cents", "promo_price_cents", "promo_starts_at", "promo_ends_at", "min_price_cents", "promo_active",
                   "weight_g", "net_weight_g", "length_cm", "width_cm", "height_cm", "suitable_sizes",
                   "attributes_complete", "requires_refrigeration", "tracks_lots", "ncm", "icms_origin", "is_active",
+                  "gtin", "cest", "ncm_status", "purpose", "last_cost_cents",
                   "sellable_in_store", "available", "physical", "reserved", "margin", "member_margin", "missing_sale_data", "sellable"]
-        extra_kwargs = {"product": {"required": False}}
+        extra_kwargs = {"product": {"required": False}, "last_cost_cents": {"read_only": True}}
 
     def _level(self, obj):
         try:

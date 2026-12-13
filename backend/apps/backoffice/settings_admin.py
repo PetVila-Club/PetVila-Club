@@ -212,6 +212,13 @@ class KitCategoryInput(serializers.Serializer):
     show_in_store = serializers.BooleanField(required=False)
     sort = serializers.IntegerField(min_value=0, required=False)
     box_ids = serializers.ListField(child=serializers.IntegerField(), required=False)
+    # Compras via NF-e: desconto de assinante sugerido (D5) e prefixo do código do SKU (D8).
+    member_discount_bp = serializers.IntegerField(min_value=0, max_value=9000, required=False, allow_null=True)
+    sku_prefix = serializers.RegexField(r"^[A-Za-z]{0,4}$", required=False, allow_blank=True,
+                                        error_messages={"invalid": "Prefixo com até 4 letras."})
+
+    def validate_sku_prefix(self, value):
+        return (value or "").upper()
 
 
 class StoreCategoryInput(serializers.Serializer):
@@ -241,6 +248,7 @@ def _taxonomy_payload(user) -> dict:
         "kit_categories": [{"id": c.pk, "name": c.name, "slug": c.slug, "description": c.description,
                             "is_kit_category": c.is_kit_category, "shared_between_boxes": c.shared_between_boxes,
                             "show_in_store": c.show_in_store, "sort": c.sort,
+                            "member_discount_bp": c.member_discount_bp, "sku_prefix": c.sku_prefix,
                             "boxes": [p.name for p in c.box_plans.all()], "box_ids": [p.pk for p in c.box_plans.all()],
                             "products": c.products.count()} for c in cats],
         "plans": [{"id": p.pk, "name": p.name} for p in Plan.objects.order_by("sort")],

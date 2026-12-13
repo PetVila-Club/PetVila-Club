@@ -78,6 +78,13 @@ def me(request):
                          "label_print": has_role(request.user, Roles.GESTOR, Roles.OPERACAO),
                          "emails_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO, Roles.OPERACAO),
                          "emails_edit": has_role(request.user, Roles.GESTOR),
+                         # Compras via NF-e e Central de Custos
+                         "purchasing_view": has_role(request.user, Roles.GESTOR, Roles.FINANCEIRO, Roles.OPERACAO,
+                                                     Roles.CURADOR),
+                         "purchasing_import": has_role(request.user, Roles.GESTOR, Roles.FINANCEIRO),
+                         "purchasing_receive": has_role(request.user, Roles.GESTOR, Roles.OPERACAO),
+                         "costs_central": has_role(request.user, Roles.GESTOR, Roles.FINANCEIRO),
+                         "payables": has_role(request.user, Roles.GESTOR, Roles.FINANCEIRO),
                      }})
 
 

@@ -291,7 +291,8 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
       member_price_cents: s.member_price_cents, cost_cents: s.cost_cents, weight_g: s.weight_g, length_cm: s.length_cm, width_cm: s.width_cm,
       height_cm: s.height_cm, is_active: s.is_active ?? true, sellable_in_store: s.sellable_in_store ?? true, ncm: s.ncm || '',
       icms_origin: s.icms_origin ?? null, promo_price_cents: s.promo_price_cents ?? null, promo_starts_at: s.promo_starts_at || null,
-      promo_ends_at: s.promo_ends_at || null, min_price_cents: s.min_price_cents ?? null };
+      promo_ends_at: s.promo_ends_at || null, min_price_cents: s.min_price_cents ?? null,
+      gtin: s.gtin || '', cest: s.cest || '', ncm_status: s.ncm_status || '', purpose: s.purpose || 'store_box' };
     const saved = s.id ? await adminApi.patch<AdminSKU>(`/skus/${s.id}/`, body) : await adminApi.post<AdminSKU>('/skus/', body);
     setS(saved);
     onSaved(saved);
@@ -345,6 +346,19 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
             <option value="">Padrão das regras da NF-e</option>
             {ORIGINS.map(([v, label]) => <option key={v} value={v}>{v} · {label}</option>)}
           </select></Field>
+        <Field label="Situação do NCM" hint="Vem como 'informado pelo fornecedor' da nota de compra. Marque validado depois de conferir com o contador.">
+          <select value={s.ncm_status || ''} onChange={(e) => set({ ncm_status: e.target.value })} disabled={!canEdit}>
+            <option value="">Sem NCM</option><option value="supplier">Informado pelo fornecedor</option>
+            <option value="validated">Validado</option><option value="divergent">Divergente</option></select></Field>
+        <Field label="CEST" hint="Quando houver substituição tributária.">
+          <input value={s.cest || ''} inputMode="numeric" maxLength={7} onChange={(e) => set({ cest: e.target.value })} disabled={!canEdit} /></Field>
+        <Field label="EAN / GTIN" hint="Código de barras. Usado para reconhecer o produto nas notas de compra.">
+          <input value={s.gtin || ''} inputMode="numeric" maxLength={14} onChange={(e) => set({ gtin: e.target.value })} disabled={!canEdit} /></Field>
+        <Field label="Destinação" hint="Só box ou insumo não aparece na loja. Brinde e uso interno nunca são vendidos.">
+          <select value={s.purpose || 'store_box'} onChange={(e) => set({ purpose: e.target.value })} disabled={!canEdit}>
+            <option value="store_box">Loja e boxes</option><option value="store">Só loja</option><option value="box">Só boxes</option>
+            <option value="operational">Insumo operacional</option><option value="promo">Brinde</option><option value="internal">Uso interno</option></select></Field>
+        {!!s.last_cost_cents && <p className="adm-muted" style={{ margin: 0 }}>Custo médio {fmt.money(s.cost_cents)} · última compra {fmt.money(s.last_cost_cents)}</p>}
         <label className="adm-check"><input type="checkbox" checked={s.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} disabled={!canEdit} /> SKU ativo</label>
         <label className="adm-check"><input type="checkbox" checked={s.sellable_in_store ?? true} onChange={(e) => set({ sellable_in_store: e.target.checked })} disabled={!canEdit} /> Vende na loja avulsa</label>
       </div>
