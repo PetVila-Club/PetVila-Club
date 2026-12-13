@@ -33,6 +33,9 @@ export default function InvoiceReview({ id, onClose }: { id: number; onClose: ()
           <Btn size="sm" variant="danger" busy={busy} disabled={cancelText.trim().length < 3} onClick={() => act('cancel', { reason: cancelText }, 'Importação cancelada')}>Confirmar</Btn></span>)}
       <span className="adm-spacer" />
       {inv.can.edit && !inv.is_locked && <Btn size="sm" busy={busy} onClick={() => act('reprocess', {}, 'Nota reprocessada')}>Reprocessar</Btn>}
+      {inv.can.approve && ['approved', 'partial', 'received'].includes(inv.status) && (
+        <Btn size="sm" busy={busy} title="Cria em Financeiro › Preço dos produtos a proposta de preço de loja dos itens que ainda não têm uma"
+          onClick={() => act('proposals', {}, 'Propostas de preço criadas em Financeiro › Preço dos produtos')}>Gerar propostas de preço</Btn>)}
       {inv.can.approve && ['imported', 'in_review'].includes(inv.status) && (
         <Btn variant="primary" busy={busy} disabled={blocking}
           title={blocking ? 'Resolva os itens com pendência bloqueante' : undefined}

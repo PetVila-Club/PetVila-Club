@@ -42,6 +42,14 @@ O pedido veio em 13/12/2026, no PDR "Automação de cadastro, estoque e precific
    Nada mexe no estoque nem no custo ainda.
 4. **Receber.** A chegada física é registrada separadamente, e pode ser parcial, com lote e validade. Só aqui entra no estoque e o custo médio muda (D4). O recebimento pode ser estornado com motivo.
 
+## Produto do box também é da loja (13/12/2026)
+
+Todo produto comercial que entra por nota recebe preço de loja, inclusive o que vai para os boxes. Na conferência não existe mais a destinação "só box": ela vira "loja e boxes". A entrada no box é decidida depois, na composição.
+
+Para uma nota aprovada antes dessa regra, use **Gerar propostas de preço** na tela da nota. O botão cria as propostas que faltam em Financeiro › Preço dos produtos, sem duplicar as que já estão abertas. Nessa tela, o filtro "Ativos e rascunhos" mostra também os produtos criados pela nota que ainda são rascunho.
+
+A migração `purchasing/0003` passou os SKUs "só box" para "loja e boxes". Eles só aparecem na loja quando estão ativos, com preço e com estoque.
+
 ## Regras de custo
 
 - O custo efetivo do item soma produtos, frete, seguro, outras despesas, IPI, ICMS ST, FCP ST e II, menos o desconto.
