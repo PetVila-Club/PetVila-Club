@@ -65,8 +65,9 @@ def test_bite_intensity_and_health_conditions_are_respected(auth, api, tutor):
     thor.health_conditions.set([Tag.objects.get(code="problema-articular")])
     cycle = _paid_cycle(auth, api, tutor)
     kit = curation.generate_kit(cycle)
-    chewers = [line.sku.product.slug for line in kit.active_lines if line.slot.label == "Mordedor"]
-    assert chewers and "mordedor-latex" not in chewers  # látex é leve/moderada
+    chewers = [line.sku.product for line in kit.active_lines if line.slot.label == "Mordedor natural"]
+    assert chewers and {p.category.slug for p in chewers} == {"mordedor-natural"}
+    assert "mordedor-latex" not in {p.slug for p in chewers}  # látex é resistente e leve/moderada
     assert any("Condição de saúde declarada" in r for r in kit.review_reasons)
     assert kit.status == "needs_review"
 

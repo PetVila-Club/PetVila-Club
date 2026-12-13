@@ -15,7 +15,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from apps.catalog.models import Category, StoreCategory, Tag
+from apps.catalog.models import SKU, Category, StoreCategory, Tag
 from apps.core.exceptions import DomainError
 from apps.core.models import AuditLog, OperationalAlert, OperationalSetting
 from apps.core.services import DEFAULT_SETTINGS, Roles, audit, has_role, require_role
@@ -428,7 +428,8 @@ def _composition_payload(comp) -> dict:
             "status_label": comp.get_status_display(), "editable": comp.status == "draft",
             "lines": [{"id": line.pk, "label": line.label, "quantity": line.quantity,
                        "counts_toward_total": line.counts_toward_total, "sort": line.sort,
-                       "categories": [c.pk for c in line.categories()]} for line in comp.lines.order_by("sort", "pk")],
+                       "categories": [c.pk for c in line.categories()],
+                       "products": sorted(line.skus.values_list("pk", flat=True))} for line in comp.lines.order_by("sort", "pk")],
             "total": comp.total_items, "errors": errors, "warnings": warnings,
             "kit_categories": [{"id": c.pk, "name": c.name} for c in Category.objects.filter(is_kit_category=True).order_by("sort", "name")]}
 
@@ -438,6 +439,7 @@ class SlotInput(serializers.Serializer):
     quantity = serializers.IntegerField(min_value=1, max_value=50)
     counts_toward_total = serializers.BooleanField(default=True)
     categories = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
+    products = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
 
 
 @api_view(["GET", "PUT"])
@@ -463,9 +465,31 @@ def composition_slots(request, pk: int):
                                                       category_id=cats[0] if len(cats) == 1 else None)
                 if len(cats) > 1:
                     line.eligible_categories.set(cats)
+                if s["products"]:
+                    # Mantém a seleção do estoque que ainda cabe nas categorias da vaga.
+                    line.skus.set(SKU.objects.filter(pk__in=s["products"], product__category_id__in=cats))
         audit(request.user, "composition_slots_updated", comp, changes={"slots": len(slots.validated_data)})
         comp.refresh_from_db()
     return Response(_composition_payload(comp))
+
+
+@api_view(["GET", "PUT"])
+def composition_stock(request, pk: int):
+    """Montar o box com o estoque: produtos de cada vaga com saldo, custo e quantos boxes dá para montar."""
+    from apps.plans import box_stock
+    from apps.plans.models import CompositionVersion
+
+    require_role(request.user, Roles.GESTOR, Roles.CURADOR, Roles.FINANCEIRO, Roles.OPERACAO)
+    comp = get_object_or_404(CompositionVersion.objects.select_related("plan"), pk=pk)
+    if request.method == "PUT":
+        require_role(request.user, Roles.GESTOR, Roles.CURADOR)
+        choices = request.data.get("choices")
+        if not isinstance(choices, dict):
+            raise DomainError("Envie a escolha de produtos por vaga.")
+        box_stock.set_chosen_products(comp, choices, request.user)
+    data = box_stock.composition_stock(comp)
+    data["can_edit"] = has_role(request.user, Roles.GESTOR, Roles.CURADOR) and comp.status != "archived"
+    return Response(data)
 
 
 # ---------------------------------------------------------------- e-mails de contato por departamento

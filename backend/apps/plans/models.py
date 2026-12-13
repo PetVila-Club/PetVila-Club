@@ -231,6 +231,11 @@ class CompositionLine(models.Model):
                                                  limit_choices_to={"is_kit_category": True},
                                                  verbose_name="categorias elegíveis da vaga")
     quantity = models.IntegerField("quantidade de referência (unidades)")
+    skus = models.ManyToManyField(
+        SKU, blank=True, related_name="box_slots", verbose_name="produtos do estoque escolhidos para a vaga",
+        help_text="Seleção do mês feita no /admin a partir do estoque. A curadoria usa estes primeiro (se servirem "
+                  "para o cão e houver estoque); vazio = qualquer produto em estoque das categorias da vaga.",
+    )
     counts_toward_total = models.BooleanField("conta no total", default=True)
     sort = models.PositiveSmallIntegerField("ordem", default=0)
 

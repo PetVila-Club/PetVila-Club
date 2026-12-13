@@ -8,8 +8,8 @@ import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Kpi, Loading, MoneyInpu
 // "Usar este preço" cria uma oferta em rascunho, que segue o fluxo normal (revisão, aprovação e publicação pelo gestor).
 
 const BASIS_LABEL: Record<string, string> = {
-  real: 'média dos kits já montados', composition: 'composição atual (custo médio)', min: 'composição atual (mais barata)',
-  max: 'composição atual (mais cara)', simulated: 'composição simulada', budget: 'teto de custo do box',
+  real: 'média dos kits já montados', composition: 'produtos do box em estoque (custo médio)', min: 'produtos do box em estoque (mais barato)',
+  max: 'produtos do box em estoque (mais caro)', simulated: 'composição simulada', budget: 'teto de custo do box',
 };
 const PAYMENT: { value: string; label: string }[] = [
   { value: 'CREDIT_CARD', label: 'Cartão de crédito' }, { value: 'PIX', label: 'Pix' }, { value: 'BOLETO', label: 'Boleto' },
@@ -128,9 +128,9 @@ function PlanDetail({ planId, target, onChanged }: { planId: number; target: num
               onChange={(e) => { if (e.target.value === 'simulated') setSimOpen(true); else setParams((p) => ({ ...p, cost_basis: e.target.value, simulated_items: null })); }}>
               {data.costs.real && <option value="real">Média dos {data.costs.real.kits} kits montados</option>}
               {data.costs.composition && <>
-                <option value="composition">Composição atual · custo médio</option>
-                <option value="min">Composição atual · mais barata</option>
-                <option value="max">Composição atual · mais cara</option>
+                <option value="composition">Produtos do box em estoque · custo médio</option>
+                <option value="min">Produtos do box em estoque · mais barato</option>
+                <option value="max">Produtos do box em estoque · mais caro</option>
               </>}
               {!data.costs.composition && !data.costs.real && <option value="budget">Teto de custo do box</option>}
               <option value="simulated">Simular outra composição…</option>
@@ -278,13 +278,17 @@ function CompositionCard({ data, onSimulate }: { data: PlanPricingDetail; onSimu
         <thead><tr><th>Base</th><th className="r">Mais barata</th><th className="r">Média</th><th className="r">Mais cara</th></tr></thead>
         <tbody>
           {real && <tr><td>Kits já montados ({real.kits})</td><td className="r">{fmt.money(real.min_cents)}</td><td className="r">{fmt.money(real.avg_cents)}</td><td className="r">{fmt.money(real.max_cents)}</td></tr>}
-          {composition && <tr className="is-total"><td>Composição atual (v{composition.version})</td><td className="r">{fmt.money(composition.min_cents)}</td><td className="r">{fmt.money(composition.avg_cents)}</td><td className="r">{fmt.money(composition.max_cents)}</td></tr>}
+          {composition && <tr className="is-total"><td>Produtos do box em estoque (composição v{composition.version})</td><td className="r">{fmt.money(composition.min_cents)}</td><td className="r">{fmt.money(composition.avg_cents)}</td><td className="r">{fmt.money(composition.max_cents)}</td></tr>}
           {composition?.lines.map((l) => (
             <tr key={l.label}>
-              <td style={{ paddingLeft: '1.6rem' }}>{l.quantity}× {l.label}<div className="adm-cell-sub">{l.skus ? `${l.skus} produto${l.skus > 1 ? 's' : ''} elegíve${l.skus > 1 ? 'is' : 'l'}` : <Badge tone="warn">sem produto com custo</Badge>}</div></td>
+              <td style={{ paddingLeft: '1.6rem' }}>{l.quantity}× {l.label}<div className="adm-cell-sub">{!l.skus ? <Badge tone="warn">sem produto com custo</Badge>
+                : l.cost_basis === 'chosen' ? `${l.skus} escolhido${l.skus > 1 ? 's' : ''} do estoque`
+                : l.cost_basis === 'catalog' ? <Badge tone="warn">sem estoque: média do cadastro</Badge>
+                : `${l.skus} produto${l.skus > 1 ? 's' : ''} em estoque`}</div></td>
               <td className="r">{fmt.money(l.min_cents)}</td><td className="r">{fmt.money(l.avg_cents)}</td><td className="r">{fmt.money(l.max_cents)}</td>
             </tr>
           ))}
+          {composition?.boxes_possible !== undefined && <tr><td colSpan={4} className="adm-cell-sub">Estoque de hoje monta {fmt.num(composition.boxes_possible)} box{composition.boxes_possible === 1 ? '' : 'es'}. Escolha os produtos em Boxes e preços › Montar com o estoque.</td></tr>}
           {!real && !composition && <tr><td colSpan={4} className="adm-cell-sub">Sem composição publicada nem kits montados: usando o teto de custo do box.</td></tr>}
         </tbody>
       </table>
@@ -311,7 +315,7 @@ function SimulateDrawer({ open, data, onClose, onApply }: {
           <Field key={l.label} label={`${l.quantity}× ${l.label}`} wide>
             <select value={pick[i] ?? ''} onChange={(e) => setPick((p) => ({ ...p, [i]: e.target.value ? Number(e.target.value) : '' }))}>
               <option value="">(não incluir)</option>
-              {l.options.map((o) => <option key={o.sku_id} value={o.sku_id}>{o.name} · {fmt.money(o.cost_cents)}</option>)}
+              {l.options.map((o) => <option key={o.sku_id} value={o.sku_id}>{o.chosen ? '★ ' : ''}{o.name} · {fmt.money(o.cost_cents)}{o.available !== undefined ? ` · ${o.available} em estoque` : ''}</option>)}
             </select>
           </Field>
         ))}

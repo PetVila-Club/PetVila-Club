@@ -46,8 +46,9 @@ def test_public_plan_api_shows_three_boxes_with_price_table_and_no_internal_cost
     raw = api.get("/api/v1/plans/").content.decode()
     for internal in ("max_cost", "cost_cents", "base_item_count", "total_items", "quantity", "internal_notes"):
         assert internal not in raw
-    assert data["happy"]["composition"]["categories"] == [
-        "Brinquedo interativo", "Brinquedo recreativo", "Brinquedo de estímulo sensorial ou cognitivo"]
+    assert data["happy"]["composition"]["categories"] == ["Brinquedos", "Mordedor resistente"]
+    assert data["essential"]["composition"]["categories"] == ["Higiene", "Complemento alimentar", "Mordedor"]
+    assert data["care"]["composition"]["categories"] == ["Cuidados com os pelos", "Mordedor natural", "Snacks naturais"]
 
 
 def test_boxes_are_drafts_until_a_manager_publishes(db):
@@ -58,7 +59,7 @@ def test_boxes_are_drafts_until_a_manager_publishes(db):
     assert care.current_offer() is None
     draft = care.offers.get(status="draft")
     assert draft.price_for(12) == 19990 and draft.price_for(1) == 22990
-    assert care.compositions.get(status="draft").lines.count() == 4  # 4 vagas
+    assert care.compositions.get(status="draft").lines.count() == 3  # 3 vagas
 
 
 def test_setup_boxes_runs_once_and_maps_legacy_categories(db):
@@ -66,15 +67,43 @@ def test_setup_boxes_runs_once_and_maps_legacy_categories(db):
 
     from apps.catalog.models import Product
 
-    old = Category.objects.create(slug="snack-padrao", name="Snacks", is_kit_category=True)
-    product = Product.objects.create(name="Biscoito antigo", slug="biscoito-antigo", category=old)
+    from apps.catalog.models import StoreCategory
+
+    old = Category.objects.create(slug="brinquedo-recreativo", name="Brinquedos recreativos", is_kit_category=True)
+    product = Product.objects.create(name="Bolinha antiga", slug="bolinha-antiga", category=old)
+    snacks = Category.objects.create(slug="snack-convencional", name="Snacks convencionais", is_kit_category=True)
+    biscoito = Product.objects.create(name="Biscoito", slug="biscoito", category=snacks)
     call_command("setup_boxes", verbosity=0)
     call_command("setup_boxes", verbosity=0)
     product.refresh_from_db()
     old.refresh_from_db()
-    assert product.category.slug == "snack-convencional"
+    snacks.refresh_from_db()
+    assert product.category.slug == "brinquedos"
     assert not old.is_kit_category
+    # Snacks convencionais saem dos boxes, mas o produto continua na loja.
+    assert biscoito.category_id == snacks.pk and not snacks.is_kit_category and snacks.show_in_store
     assert OfferVersion.objects.filter(plan__code="care").count() == 1  # segunda execução não duplica
+
+    # Base que já tinha a versão 1 publicada: mordedores antigos se dividem e a composição nova entra publicada.
+    from apps.core.models import OperationalSetting
+
+    OperationalSetting.objects.filter(key="boxes_setup_version").update(value=1)
+    care = Plan.objects.get(code="care")
+    comp = care.compositions.get(status="draft")
+    comp.status = "published"
+    comp.valid_from = comp.created_at
+    comp.save()
+    legacy = Category.objects.create(slug="mordedor", name="Mordedores", is_kit_category=True)
+    natural_menu, _ = StoreCategory.objects.get_or_create(slug="mordedor-natural", defaults={"name": "Natural"})
+    bone = Product.objects.create(name="Osso natural", slug="osso", category=legacy, store_category=natural_menu)
+    rubber = Product.objects.create(name="Osso de nylon", slug="nylon", category=legacy)
+    call_command("setup_boxes", verbosity=0)
+    bone.refresh_from_db()
+    rubber.refresh_from_db()
+    assert bone.category.slug == "mordedor-natural" and rubber.category.slug == "mordedor-resistente"
+    current = care.current_composition()
+    assert current.version == comp.version + 1 and current.previous == comp
+    assert OfferVersion.objects.filter(plan__code="care").count() == 1  # preços não mudam
 
 
 def test_support_role_cannot_publish_price(staff):
@@ -103,7 +132,7 @@ def _draft(plan_code, quantities):
 
 
 def test_invalid_compositions_are_not_approved(staff):
-    negative = _draft("essential", {"Snack convencional": -1})
+    negative = _draft("essential", {"Higiene": -1})
     errors, _ = services.validate_composition(negative)
     assert any("negativa" in e for e in errors)
     with pytest.raises(DomainError):
@@ -121,7 +150,7 @@ def test_invalid_compositions_are_not_approved(staff):
 
 def test_categories_do_not_overlap_between_boxes_and_originals_stay_out(staff):
     draft = _draft("essential", {})
-    toys = Category.objects.get(slug="brinquedo-recreativo")
+    toys = Category.objects.get(slug="brinquedos")
     draft.plan.eligible_categories.add(toys)
     draft.lines.create(label="Brinquedo", category=toys, quantity=1)
     errors, _ = services.validate_composition(draft)
@@ -131,6 +160,10 @@ def test_categories_do_not_overlap_between_boxes_and_originals_stay_out(staff):
     errors, _ = services.validate_composition(draft)
     assert not any("pertence ao" in e for e in errors)
 
+    # Mordedores são de propósito compartilhados: Essential e Care usam os naturais, Happy e Essential os resistentes.
+    errors, _ = services.validate_composition(Plan.objects.get(code="essential").current_composition())
+    assert errors == []
+
     originals = Category.objects.get(slug="originals")
     draft.plan.eligible_categories.add(originals)
     draft.lines.create(label="Surpresa", category=originals, quantity=1)
@@ -139,7 +172,7 @@ def test_categories_do_not_overlap_between_boxes_and_originals_stay_out(staff):
 
 
 def test_reference_quantities_change_without_public_promise_and_keep_history(staff):
-    draft = _draft("essential", {"Snack convencional": 3})
+    draft = _draft("essential", {"Higiene": 3})
     errors, _ = services.validate_composition(draft)
     assert errors == []
     services.approve_composition(draft, staff["curador"])
@@ -148,7 +181,7 @@ def test_reference_quantities_change_without_public_promise_and_keep_history(sta
     draft.refresh_from_db()
     assert draft.previous == previous
     assert draft.plan.current_composition() == draft
-    assert previous.lines.get(label="Snack convencional").quantity == 2
+    assert previous.lines.get(label="Higiene").quantity == 1
 
 
 def test_sixth_kit_model_is_blocked(seeded):

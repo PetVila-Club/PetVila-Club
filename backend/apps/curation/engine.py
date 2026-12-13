@@ -9,7 +9,7 @@ Ordem das regras:
      porte, intensidade da mordida e fase de vida inadequados.
   2. Informação desconhecida não equivale a compatível: o SKU vai para revisão e não é escolhido.
   3. Sem estoque disponível: rejeitado.
-  4. Pontuação: preferências (+3 cada), temperamento indicado (+2) ou não indicado (-2), repetição para o cão
+  4. Pontuação: produto escolhido para o box no /admin a partir do estoque (+10), preferências (+3 cada), temperamento indicado (+2) ou não indicado (-2), repetição para o cão
      na janela (-6), repetição na casa na janela (-2). Desempate por menor custo e depois por código.
   5. Teto interno de custo do box: se a melhor seleção passa do teto, as vagas mais caras são refeitas
      priorizando custo; se ainda passar, o kit vai para revisão.
@@ -23,8 +23,8 @@ from datetime import date
 
 from apps.catalog.models import SKU, life_stage_for
 
-ENGINE_VERSION = "regras-2.0"
-WEIGHTS = {"preference": 3, "temperament": 2, "repeat_dog": -6, "repeat_household": -2}
+ENGINE_VERSION = "regras-2.1"
+WEIGHTS = {"chosen": 10, "preference": 3, "temperament": 2, "repeat_dog": -6, "repeat_household": -2}
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ def group_key(plan_code: str, profile: dict) -> str:
 
 
 def _evaluate(candidates: list[SKU], profile: dict, history_dog: set[int], history_household: set[int],
-              stock: dict[int, int]) -> tuple[list[dict], list[dict]]:
+              stock: dict[int, int], chosen: set[int] | frozenset = frozenset()) -> tuple[list[dict], list[dict]]:
     preferences = set(profile.get("preferences") or [])
     temperament = profile.get("temperament")
     evaluated, rejected = [], []
@@ -95,6 +95,9 @@ def _evaluate(candidates: list[SKU], profile: dict, history_dog: set[int], histo
         matched = sorted({t.code for t in sku.contains.all()} & preferences)
         score = WEIGHTS["preference"] * len(matched)
         notes = [f"preferência: {', '.join(matched)}"] if matched else []
+        if sku.pk in chosen:
+            score += WEIGHTS["chosen"]
+            notes.insert(0, "escolhido para o box (estoque)")
         if temperament and sku.suitable_temperaments:
             if temperament in sku.suitable_temperaments:
                 score += WEIGHTS["temperament"]
@@ -183,7 +186,8 @@ def suggest(*, profile: dict, composition, kit_models: list, history_dog: set[in
             in_pool = [s for s in candidates if s.pk in pool]
             if in_pool:
                 candidates = in_pool
-            evaluated, rejected = _evaluate(candidates, profile, history_dog, history_household, stock)
+            chosen = set(line.skus.values_list("pk", flat=True)) if line.pk else set()
+            evaluated, rejected = _evaluate(candidates, profile, history_dog, history_household, stock, chosen)
             slots.append(_slot_result(line, evaluated, rejected, history_dog))
         review = [r for c in slots for r in c["review"]]
         total_cost = sum(c["cost_cents"] for c in slots)

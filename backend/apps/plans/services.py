@@ -220,6 +220,7 @@ def clone_composition(composition: CompositionVersion, actor) -> CompositionVers
         new_line = draft.lines.create(label=line.label, category=line.category, quantity=line.quantity,
                                       counts_toward_total=line.counts_toward_total, sort=line.sort)
         new_line.eligible_categories.set(line.eligible_categories.all())
+        new_line.skus.set(line.skus.all())
     audit(actor, "composition_cloned", draft, changes={"from": composition.pk})
     return draft
 

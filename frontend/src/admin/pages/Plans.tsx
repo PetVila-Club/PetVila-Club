@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { adminApi, type AdminPlan, type OfferRow, useAdminApi } from '../api';
 import { boxColor } from '../charts';
+import BoxStockDrawer from './BoxStockDrawer';
 import SlotsDrawer from './SlotsDrawer';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Loading, MarginBar, MoneyInput, PageHeader, statusTone, useAction, useAdmin } from '../ui';
 
@@ -13,6 +14,7 @@ export default function Plans() {
   const [editPlan, setEditPlan] = useState<AdminPlan | null>(null);
   const [priceFor, setPriceFor] = useState<AdminPlan | null>(null);
   const [slotsFor, setSlotsFor] = useState<number | null>(null);
+  const [stockFor, setStockFor] = useState<number | null>(null);
   const { busy, run } = useAction();
   const gestor = me.can.plans_edit;
 
@@ -50,7 +52,16 @@ export default function Plans() {
                   <div className="adm-list__item"><span>Assinantes ativos</span><strong className="adm-num">{p.active_subscriptions}</strong></div>
                   <div className="adm-list__item"><span>Teto de custo por box</span><strong className="adm-num">{fmt.money(p.max_cost_cents)}</strong></div>
                   {econ && <div className="adm-list__item"><span>Custo médio real</span><strong className="adm-num">{econ.avg_real_cost_cents !== null ? fmt.money(econ.avg_real_cost_cents) : 'sem kits fechados'}</strong></div>}
+                  {p.stock && <div className="adm-list__item"><span>Custo pelo estoque</span><strong className="adm-num">{fmt.money(p.stock.estimated_cost_cents)}</strong></div>}
+                  {p.stock && <div className="adm-list__item"><span>Boxes possíveis com o estoque</span>
+                    <strong className="adm-num">{p.stock.boxes_possible ? fmt.num(p.stock.boxes_possible) : <Badge tone="danger">0</Badge>}</strong></div>}
                 </div>
+                {p.stock && (
+                  <div className="adm-row" style={{ marginBottom: '0.75rem' }}>
+                    <Btn size="sm" variant="primary" onClick={() => setStockFor(p.stock!.composition_id)}>Montar com o estoque</Btn>
+                    {p.stock.bottleneck && <span className="adm-cell-sub">Vaga que limita: {p.stock.bottleneck}</span>}
+                  </div>
+                )}
                 <div className="adm-plan-card__price">
                   {MODALITIES.map((m) => {
                     const price = current?.prices.find((x) => x.commitment_months === m)?.price_cents;
@@ -99,6 +110,7 @@ export default function Plans() {
                       {comp.status === 'approved' && gestor && <Btn size="sm" variant="primary" onClick={() => compAction(comp.id, 'publish')}>Publicar</Btn>}
                       {comp.status === 'published' && <Btn size="sm" onClick={() => compAction(comp.id, 'clone')}>Criar rascunho para editar</Btn>}
                       <Btn size="sm" variant="ghost" onClick={() => setSlotsFor(comp.id)}>{comp.status === 'draft' ? 'Editar vagas' : 'Ver vagas'}</Btn>
+                      {comp.status === 'draft' && <Btn size="sm" variant="ghost" onClick={() => setStockFor(comp.id)}>Produtos do estoque</Btn>}
                     </div>
                   </div>
                 )}
@@ -118,6 +130,7 @@ export default function Plans() {
       <PlanDrawer plan={editPlan} onClose={() => setEditPlan(null)} onSaved={() => { setEditPlan(null); reload(); }} />
       <PriceDrawer plan={priceFor} onClose={() => setPriceFor(null)} onSaved={() => { setPriceFor(null); reload(); }} />
       {slotsFor !== null && <SlotsDrawer id={slotsFor} onClose={() => setSlotsFor(null)} onChange={reload} />}
+      {stockFor !== null && <BoxStockDrawer id={stockFor} onClose={() => setStockFor(null)} onChange={reload} />}
     </div>
   );
 }

@@ -1,39 +1,54 @@
-"""Estrutura dos três boxes do Club (briefing do Felipe, 01/12/2026).
+"""Estrutura dos três boxes do Club (briefing do Felipe, 01/12/2026; categorias revistas em 13/12/2026).
 
 Valores de partida: tudo aqui fica editável no painel depois (categorias, vagas, quantidades, preços, tetos).
 As quantidades são referência de curadoria e nunca são exibidas ao cliente; os tetos de custo são internos.
 """
 
-# slug, nome, ordem
+# slug, nome, ordem, descrição, pode compor mais de um box
+# Revisão de 13/12/2026 (Felipe): seis títulos de composição + "Cuidados com os pelos" para a identidade do Care.
 KIT_CATEGORIES = [
-    # Vila Happy
-    ("brinquedo-recreativo", "Brinquedos recreativos", 10),
-    ("brinquedo-interativo", "Brinquedos interativos", 11),
-    ("brinquedo-recheavel", "Brinquedos recheáveis", 12),
-    ("brinquedo-cognitivo", "Brinquedos de estímulo cognitivo", 13),
-    ("enriquecimento-ambiental", "Enriquecimento ambiental", 14),
-    # Vila Essential
-    ("higiene-corporal", "Higiene corporal", 20),
-    ("higiene-bucal", "Higiene bucal", 21),
-    ("higiene-patas", "Higiene das patas", 22),
-    ("higiene-cotidiana", "Higiene cotidiana", 23),
-    ("alimento-umido", "Alimentos úmidos", 24),
-    ("snack-convencional", "Snacks convencionais", 25),
-    # Vila Care
-    ("mordedor", "Mordedores", 30),
-    ("snack-natural", "Snacks naturais", 31),
-    ("snack-funcional", "Snacks funcionais", 32),
-    ("complemento-alimentar", "Complementos alimentares", 33),
-    ("mastigavel-natural", "Mastigáveis naturais", 34),
+    ("brinquedos", "Brinquedos", 10, "Bolinhas, cordas, pelúcias, interativos e recheáveis.", False),
+    ("mordedor-resistente", "Mordedores resistentes", 20,
+     "Mordedores que não são naturais: borracha, nylon, látex.", True),
+    ("mordedor-natural", "Mordedores naturais", 21,
+     "Ossos, chifres, traqueia e outros mastigáveis naturais desidratados.", True),
+    ("higiene", "Higiene e limpeza", 30, "Shampoo, sabonete, lenço umedecido, refil de saquinho e afins.", False),
+    ("complemento-alimentar", "Complementos alimentares", 31,
+     "Alimentos úmidos, molhos e complementos para a refeição.", False),
+    ("snack-natural", "Snacks naturais", 40, "Petiscos naturais e desidratados.", False),
+    ("cuidados-pelos", "Cuidados com os pelos", 41,
+     "Escovas, condicionador, hidratante e tratamento da pelagem.", False),
 ]
 
-# Categorias de kit anteriores -> nova categoria. Revisar no painel: é um ponto de partida.
+# Categorias de kit anteriores -> nova categoria. "mordedor" é decidido produto a produto (natural ou resistente)
+# pela categoria do menu da loja; ver MORDEDOR_LEGACY. Revisar no painel: é um ponto de partida.
 LEGACY_CATEGORY_MAP = {
-    "brinquedo": "brinquedo-recreativo",
-    "biobone": "mordedor",
-    "snack-padrao": "snack-convencional",
-    "refeicao-natural": "alimento-umido",
-    "higiene": "higiene-cotidiana",
+    # antes de 01/12/2026
+    "brinquedo": "brinquedos",
+    "biobone": "mordedor-natural",
+    "refeicao-natural": "complemento-alimentar",
+    # três boxes de 01/12/2026
+    "brinquedo-recreativo": "brinquedos",
+    "brinquedo-interativo": "brinquedos",
+    "brinquedo-recheavel": "brinquedos",
+    "brinquedo-cognitivo": "brinquedos",
+    "enriquecimento-ambiental": "brinquedos",
+    "higiene-corporal": "higiene",
+    "higiene-bucal": "higiene",
+    "higiene-patas": "higiene",
+    "higiene-cotidiana": "higiene",
+    "alimento-umido": "complemento-alimentar",
+    "snack-funcional": "snack-natural",
+    "mastigavel-natural": "mordedor-natural",
+}
+# Mordedores da categoria antiga "mordedor": natural se o produto está em Mordedores › Natural no menu da loja.
+MORDEDOR_LEGACY = "mordedor"
+NATURAL_STORE_SLUGS = {"mordedor-natural"}
+
+# Saem da composição dos boxes, mas os produtos continuam na loja.
+OUT_OF_BOXES = {
+    "snack-convencional": "Snacks convencionais (fora dos boxes)",
+    "snack-padrao": "Snacks convencionais (fora dos boxes)",
 }
 
 TERMS = (
@@ -49,44 +64,40 @@ BENEFITS = "Frete grátis nas entregas do box e preço de membro na loja PetVila
 # preços mensais em centavos por modalidade (1 = Mensal, 3 = Trimestral, 6 = Semestral, 12 = Anual)
 BOXES = {
     "happy": {
-        "name": "Vila Happy", "tagline": "Para brincar.", "purpose": "Diversão e enriquecimento ambiental", "sort": 1,
+        "name": "Vila Happy", "tagline": "Para brincar.", "purpose": "Brincadeira e diversão", "sort": 1,
         "highlight": False, "max_cost_cents": 5500,
-        "description": "Uma seleção para o entretenimento e o estímulo físico, sensorial e cognitivo do seu cão. "
-                       "Brincadeira nova todo mês, escolhida para o jeito dele.",
-        "categories": ["brinquedo-recreativo", "brinquedo-interativo", "brinquedo-recheavel", "brinquedo-cognitivo",
-                       "enriquecimento-ambiental"],
+        "description": "Um box para brincar: brinquedos e um mordedor resistente para gastar energia e se divertir. "
+                       "Brincadeira nova todo mês, escolhida para o jeito do seu cão.",
+        "categories": ["brinquedos", "mordedor-resistente"],
         "slots": [
-            ("Brinquedo interativo", ["brinquedo-interativo", "brinquedo-recheavel"], 1),
-            ("Brinquedo recreativo", ["brinquedo-recreativo"], 1),
-            ("Brinquedo de estímulo sensorial ou cognitivo", ["brinquedo-cognitivo", "enriquecimento-ambiental"], 1),
+            ("Brinquedos", ["brinquedos"], 2),
+            ("Mordedor resistente", ["mordedor-resistente"], 1),
         ],
         "prices": {1: 16990, 3: 15990, 6: 14990, 12: 13990},
     },
     "essential": {
-        "name": "Vila Essential", "tagline": "Para a rotina.", "purpose": "Higiene, alimentação e rotina", "sort": 2,
+        "name": "Vila Essential", "tagline": "Para a rotina.", "purpose": "O essencial do mês", "sort": 2,
         "highlight": False, "max_cost_cents": 6500,
-        "description": "Os essenciais de cuidado do dia a dia, escolhidos para deixar a rotina com o seu cão mais "
-                       "prática e completa.",
-        "categories": ["higiene-corporal", "higiene-bucal", "higiene-patas", "higiene-cotidiana", "alimento-umido",
-                       "snack-convencional"],
+        "description": "O essencial para o mês do seu cão: um item de higiene, um complemento alimentar e um "
+                       "mordedor, escolhidos para o perfil dele.",
+        "categories": ["higiene", "complemento-alimentar", "mordedor-natural", "mordedor-resistente"],
         "slots": [
-            ("Higiene", ["higiene-corporal", "higiene-bucal", "higiene-patas", "higiene-cotidiana"], 2),
-            ("Snack convencional", ["snack-convencional"], 2),
-            ("Alimento úmido", ["alimento-umido"], 1),
+            ("Higiene", ["higiene"], 1),
+            ("Complemento alimentar", ["complemento-alimentar"], 1),
+            ("Mordedor", ["mordedor-natural", "mordedor-resistente"], 1),
         ],
         "prices": {1: 19990, 3: 18990, 6: 17990, 12: 16990},
     },
     "care": {
-        "name": "Vila Care", "tagline": "Para cuidar.", "purpose": "Cuidado, nutrição e bem-estar", "sort": 3,
+        "name": "Vila Care", "tagline": "Para cuidar.", "purpose": "Pelos, mordedores e snacks naturais", "sort": 3,
         "highlight": True, "max_cost_cents": 7000,
-        "description": "Uma curadoria especial para o bem-estar do seu cão: mastigação, snacks naturais e "
-                       "complementação alimentar, escolhidos a partir do perfil dele.",
-        "categories": ["mordedor", "snack-natural", "snack-funcional", "complemento-alimentar", "mastigavel-natural"],
+        "description": "Cuidado com o seu cão: um item para os pelos, mordedor natural e snacks naturais, "
+                       "escolhidos a partir do perfil dele.",
+        "categories": ["cuidados-pelos", "mordedor-natural", "snack-natural"],
         "slots": [
-            ("Mordedor", ["mordedor", "mastigavel-natural"], 1),
-            ("Snack natural", ["snack-natural"], 2),
-            ("Complemento alimentar", ["complemento-alimentar"], 1),
-            ("Snack natural funcional", ["snack-funcional"], 1),
+            ("Cuidados com os pelos", ["cuidados-pelos"], 1),
+            ("Mordedor natural", ["mordedor-natural"], 1),
+            ("Snacks naturais", ["snack-natural"], 2),
         ],
         "prices": {1: 22990, 3: 21990, 6: 20990, 12: 19990},
     },

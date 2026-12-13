@@ -26,7 +26,7 @@ from apps.plans.models import CompositionVersion, KitModel, OfferVersion, Plan
 
 # Categorias de kit vêm de apps/plans/boxes.py (setup_boxes). Aqui só as que não entram em box.
 ORIGINALS_CATEGORY = ("originals", "Surpresa PetVila Originals", 90)  # suspensa: preservada, fora dos boxes
-STORE_ONLY = [("racao", "Ração", 80), ("passeio", "Passeio", 81), ("loja", "Só loja (fora dos kits)", 82)]
+STORE_ONLY = [("snack-convencional", "Snacks convencionais (fora dos boxes)", 50), ("racao", "Ração", 80), ("passeio", "Passeio", 81), ("loja", "Só loja (fora dos kits)", 82)]
 
 TAGS = [
     ("frango", "Frango", "ingredient"), ("carne-bovina", "Carne bovina", "ingredient"), ("peixe", "Peixe", "ingredient"),
@@ -45,46 +45,50 @@ BITE_OF = {
 }
 
 ALL = ["pequeno", "medio", "grande"]
-FOOD_DRY = ("snack-convencional", "snack-natural", "snack-funcional", "complemento-alimentar", "mastigavel-natural", "racao")
+FOOD_DRY = ("snack-convencional", "snack-natural", "complemento-alimentar", "mordedor-natural", "racao")
+WET = ("refeicao-frango", "refeicao-carne", "refeicao-peixe", "molho-frango")
 PRODUCTS = [
     # (categoria, nome, slug, preço, assinante, custo, tags, portes, completo, recorrente)
-    # Vila Happy
-    ("brinquedo-recreativo", "Bolinha Vila de borracha natural", "bolinha-vila", 3990, 3590, 1400, ["borracha-natural"], ALL, True, False),
-    ("brinquedo-recreativo", "Corda de algodão trançada", "corda-algodao", 3490, 3190, 1100, ["algodao"], ["medio", "grande"], True, False),
-    ("brinquedo-recreativo", "Pelúcia Patinha", "pelucia-patinha", 4490, 3990, 1600, ["pelucia"], ["pequeno", "medio"], True, False),
-    ("brinquedo-interativo", "Tapete de farejar", "tapete-farejar", 6990, 6290, 2600, ["algodao"], ALL, True, False),
-    ("brinquedo-recheavel", "Bola recheável de petiscos", "bola-recheavel", 4290, 3890, 1500, ["borracha-natural"], ALL, True, False),
-    ("brinquedo-recheavel", "Mordedor recheável Vila", "mordedor-recheavel-vila", 5490, 4990, 2000, ["borracha-natural"], ALL, True, False),
-    ("brinquedo-cognitivo", "Quebra-cabeça de petiscos", "quebra-cabeca", 5990, 5390, 1900, [], ALL, True, False),
-    ("enriquecimento-ambiental", "Bola de farejar de feltro", "bola-farejar", 3990, 3590, 1200, ["algodao"], ALL, True, False),
-    # Vila Essential
+    # Vila Happy: brinquedos e mordedores resistentes
+    ("brinquedos", "Bolinha Vila de borracha natural", "bolinha-vila", 3990, 3590, 1400, ["borracha-natural"], ALL, True, False),
+    ("brinquedos", "Corda de algodão trançada", "corda-algodao", 3490, 3190, 1100, ["algodao"], ["medio", "grande"], True, False),
+    ("brinquedos", "Pelúcia Patinha", "pelucia-patinha", 4490, 3990, 1600, ["pelucia"], ["pequeno", "medio"], True, False),
+    ("brinquedos", "Tapete de farejar", "tapete-farejar", 6990, 6290, 2600, ["algodao"], ALL, True, False),
+    ("brinquedos", "Bola recheável de petiscos", "bola-recheavel", 4290, 3890, 1500, ["borracha-natural"], ALL, True, False),
+    ("brinquedos", "Mordedor recheável Vila", "mordedor-recheavel-vila", 5490, 4990, 2000, ["borracha-natural"], ALL, True, False),
+    ("brinquedos", "Quebra-cabeça de petiscos", "quebra-cabeca", 5990, 5390, 1900, [], ALL, True, False),
+    ("brinquedos", "Bola de farejar de feltro", "bola-farejar", 3990, 3590, 1200, ["algodao"], ALL, True, False),
+    # Fora dos boxes (só loja)
     ("snack-convencional", "Biscoito de frango", "biscoito-frango", 1990, 1790, 600, ["frango", "cereais"], ALL, True, False),
     ("snack-convencional", "Biscoito de carne", "biscoito-carne", 1990, 1790, 600, ["carne-bovina", "cereais"], ALL, True, False),
     ("snack-convencional", "Palitinho de cordeiro", "palitinho-cordeiro", 2290, 2090, 750, ["cordeiro"], ALL, True, False),
     ("snack-convencional", "Cookie de batata-doce", "cookie-batata-doce", 1890, 1690, 550, ["batata-doce"], ALL, True, False),
     ("snack-convencional", "Snack colorido (sem cadastro completo)", "snack-colorido", 1590, None, 400, ["corante"], [], False, False),
-    ("alimento-umido", "Refeição Natural Frango e Legumes 300 g", "refeicao-frango", 2490, 2290, 900, ["frango"], ALL, True, False),
-    ("alimento-umido", "Refeição Natural Carne e Abóbora 300 g", "refeicao-carne", 2590, 2390, 950, ["carne-bovina"], ALL, True, False),
-    ("alimento-umido", "Refeição Natural Peixe e Batata-doce 300 g", "refeicao-peixe", 2790, 2490, 1050, ["peixe", "batata-doce"], ALL, True, False),
-    ("higiene-corporal", "Lenço umedecido sem perfume", "lenco-umedecido", 1990, 1790, 600, ["sem-perfume"], ALL, True, False),
-    ("higiene-corporal", "Shampoo neutro 250 ml", "shampoo-neutro", 3490, 3090, 1200, ["sem-perfume"], ALL, True, False),
-    ("higiene-bucal", "Escova dental com dedeira", "escova-dental", 2290, 1990, 700, ["nylon"], ALL, True, False),
-    ("higiene-patas", "Hidratante de patas e focinho", "hidratante-patas", 3290, 2990, 1100, ["sem-perfume"], ALL, True, False),
-    ("higiene-cotidiana", "Saquinhos biodegradáveis (4 rolos)", "saquinhos", 1690, 1490, 450, [], ALL, True, False),
-    # Vila Care
-    ("mordedor", "BioBone mordedor natural P", "biobone-p", 3290, 2990, 1300, ["mastigacao-intensa"], ["pequeno"], True, False),
-    ("mordedor", "BioBone mordedor natural G", "biobone-g", 4290, 3890, 1700, ["mastigacao-intensa"], ["medio", "grande"], True, False),
-    ("mordedor", "Mordedor de látex Cenoura", "mordedor-latex", 2990, 2690, 900, ["latex"], ALL, True, False),
-    ("mordedor", "Mordedor de nylon Osso", "mordedor-nylon-osso", 3990, 3590, 1400, ["nylon", "mastigacao-intensa"], ["medio", "grande"], True, False),
-    ("mastigavel-natural", "Traqueia bovina desidratada", "traqueia-bovina", 2890, 2590, 1000, ["carne-bovina"], ["medio", "grande"], True, False),
+    ("complemento-alimentar", "Refeição Natural Frango e Legumes 300 g", "refeicao-frango", 2490, 2290, 900, ["frango"], ALL, True, False),
+    ("complemento-alimentar", "Refeição Natural Carne e Abóbora 300 g", "refeicao-carne", 2590, 2390, 950, ["carne-bovina"], ALL, True, False),
+    ("complemento-alimentar", "Refeição Natural Peixe e Batata-doce 300 g", "refeicao-peixe", 2790, 2490, 1050, ["peixe", "batata-doce"], ALL, True, False),
+    ("higiene", "Lenço umedecido sem perfume", "lenco-umedecido", 1990, 1790, 600, ["sem-perfume"], ALL, True, False),
+    ("higiene", "Shampoo neutro 250 ml", "shampoo-neutro", 3490, 3090, 1200, ["sem-perfume"], ALL, True, False),
+    ("higiene", "Escova dental com dedeira", "escova-dental", 2290, 1990, 700, ["nylon"], ALL, True, False),
+    ("higiene", "Hidratante de patas e focinho", "hidratante-patas", 3290, 2990, 1100, ["sem-perfume"], ALL, True, False),
+    ("higiene", "Saquinhos biodegradáveis (4 rolos)", "saquinhos", 1690, 1490, 450, [], ALL, True, False),
+    # Vila Essential e Vila Care: mordedores
+    ("mordedor-natural", "BioBone mordedor natural P", "biobone-p", 3290, 2990, 1300, ["mastigacao-intensa"], ["pequeno"], True, False),
+    ("mordedor-natural", "BioBone mordedor natural G", "biobone-g", 4290, 3890, 1700, ["mastigacao-intensa"], ["medio", "grande"], True, False),
+    ("mordedor-resistente", "Mordedor de látex Cenoura", "mordedor-latex", 2990, 2690, 900, ["latex"], ALL, True, False),
+    ("mordedor-resistente", "Mordedor de nylon Osso", "mordedor-nylon-osso", 3990, 3590, 1400, ["nylon", "mastigacao-intensa"], ["medio", "grande"], True, False),
+    ("mordedor-natural", "Traqueia bovina desidratada", "traqueia-bovina", 2890, 2590, 1000, ["carne-bovina"], ["medio", "grande"], True, False),
     ("snack-natural", "Chips de peixe desidratado", "chips-peixe", 2790, 2490, 1000, ["peixe"], ALL, True, False),
     ("snack-natural", "Fatias de batata-doce", "fatias-batata-doce", 2490, 2190, 800, ["batata-doce"], ALL, True, False),
     ("snack-natural", "Orelha bovina desidratada", "orelha-bovina", 2990, 2690, 1100, ["carne-bovina"], ["medio", "grande"], True, False),
     ("snack-natural", "Petisco de fígado (sem cadastro completo)", "petisco-figado", 2290, None, 700, [], [], False, False),
-    ("snack-funcional", "Snack funcional articulações de frango", "snack-articulacoes", 3290, 2990, 1100, ["frango"], ALL, True, False),
-    ("snack-funcional", "Snack funcional pele e pelo de peixe", "snack-pele-pelo", 3290, 2990, 1100, ["peixe"], ALL, True, False),
+    ("snack-natural", "Snack funcional articulações de frango", "snack-articulacoes", 3290, 2990, 1100, ["frango"], ALL, True, False),
+    ("snack-natural", "Snack funcional pele e pelo de peixe", "snack-pele-pelo", 3290, 2990, 1100, ["peixe"], ALL, True, False),
     ("complemento-alimentar", "Complemento ômega 3 em pó", "omega-3", 4990, 4490, 1500, ["peixe"], ALL, True, False),
     ("complemento-alimentar", "Complemento probiótico", "probiotico", 4490, 3990, 1400, [], ALL, True, False),
+    ("complemento-alimentar", "Molho natural de frango 200 ml", "molho-frango", 1990, 1790, 650, ["frango"], ALL, True, False),
+    ("cuidados-pelos", "Condicionador de pelos 250 ml", "condicionador-pelos", 3690, 3290, 1250, ["sem-perfume"], ALL, True, False),
+    ("cuidados-pelos", "Spray desembaraçante de pelos", "spray-desembaracante", 3290, 2990, 1100, ["sem-perfume"], ALL, True, False),
     # Originals: suspensos, preservados para o futuro
     ("originals", "Bandana PetVila Originals", "bandana-originals", 4990, 4490, 1500, ["algodao"], ALL, True, False),
     ("originals", "Pote de petiscos PetVila Originals", "pote-originals", 5990, 5390, 2100, [], ALL, True, False),
@@ -93,7 +97,7 @@ PRODUCTS = [
     ("racao", "Ração Natural Adulto Cordeiro 2 kg", "racao-adulto-cordeiro", 12990, 11990, 7000, ["cordeiro"], ALL, True, True),
     ("racao", "Ração úmida Natural Frango 400 g", "racao-umida-frango", 1490, 1290, 600, ["frango"], ALL, True, False),
     ("passeio", "Guia de algodão 1,5 m", "guia-algodao", 6990, 6290, 2500, ["algodao"], ALL, True, False),
-    ("loja", "Escova de pelos macia", "escova-pelos", 3990, 3590, 1300, [], ALL, True, False),
+    ("cuidados-pelos", "Escova de pelos macia", "escova-pelos", 3990, 3590, 1300, [], ALL, True, False),
     ("loja", "Comedouro de cerâmica", "comedouro-ceramica", 7990, 7190, 3000, [], ALL, True, False),
 ]
 
@@ -113,6 +117,7 @@ STORE_OF = {
     "comedouro-ceramica": "comedouros", "quebra-cabeca": "brinquedo-interativo", "bola-farejar": "brinquedo-interativo",
     "traqueia-bovina": "mordedor-natural", "petisco-figado": "snacks-naturais", "snack-articulacoes": "snacks-naturais",
     "snack-pele-pelo": "snacks-naturais", "omega-3": "snacks-naturais", "probiotico": "snacks-naturais",
+    "molho-frango": "refeicao-natural", "condicionador-pelos": "banho", "spray-desembaracante": "escovacao",
 }
 
 DEMO_PASSWORD = "petvila123"
@@ -166,7 +171,7 @@ class Command(BaseCommand):
                     "description": f"{name}. Selecionado pela curadoria PetVila para a rotina com o seu cão. "
                                    "Confira composição e indicações de porte antes de oferecer.",
                     "conservation": "Conservar em local seco e arejado, ao abrigo da luz." if cat in FOOD_DRY
-                    else ("Manter refrigerado após aberto e consumir em até 3 dias." if cat == "alimento-umido" else ""),
+                    else ("Manter refrigerado após aberto e consumir em até 3 dias." if slug in WET else ""),
                 },
             )
             sku, created = SKU.objects.update_or_create(
@@ -175,7 +180,7 @@ class Command(BaseCommand):
                     "product": product, "price_cents": price, "member_price_cents": member, "cost_cents": cost,
                     "weight_g": 400, "net_weight_g": 300, "length_cm": 20, "width_cm": 12, "height_cm": 8,
                     "suitable_sizes": sizes, "attributes_complete": complete, "suitable_bite": BITE_OF.get(slug, []),
-                    "tracks_lots": cat in FOOD_DRY or cat == "alimento-umido",
+                    "tracks_lots": cat in FOOD_DRY,
                     "sellable_in_store": cat != "originals",
                     "variant_name": "2 kg" if slug.startswith("racao-adulto") else "",
                 },

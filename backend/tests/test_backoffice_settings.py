@@ -76,12 +76,12 @@ def test_delete_kit_category_only_when_unused(auth, staff):
     p = Product.objects.create(name="Osso X", slug="osso-x", category=legacy)
     r = op.delete(f"/api/v1/admin/taxonomy/kit-category/{legacy.pk}/")
     assert r.status_code in (400, 409) and "Osso X" in r.json()["detail"]
-    p.category = Category.objects.get(slug="mordedor")
+    p.category = Category.objects.get(slug="mordedor-natural")
     p.save()
     assert op.delete(f"/api/v1/admin/taxonomy/kit-category/{legacy.pk}/").status_code == 200
     assert not Category.objects.filter(pk=legacy.pk).exists()
     # categoria das vagas dos boxes não sai
-    boxed = Category.objects.get(slug="brinquedo-recreativo")
+    boxed = Category.objects.get(slug="brinquedos")
     Product.objects.filter(category=boxed).update(category=Category.objects.get(slug="loja"))
     r = op.delete(f"/api/v1/admin/taxonomy/kit-category/{boxed.pk}/")
     assert r.status_code in (400, 409) and "box" in r.json()["detail"].lower()

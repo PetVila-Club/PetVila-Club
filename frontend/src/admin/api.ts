@@ -197,7 +197,7 @@ export interface ResultPoint {
 export interface PlanEconomics {
   plan_id: number; code: string; name: string; tagline: string; max_cost_cents: number | null;
   avg_real_cost_cents: number | null; reference_cost_cents: number; per_box_costs_cents: number; fee_rate: number;
-  tax_rate: number; offer_version: number | null;
+  tax_rate: number; offer_version: number | null; reference_cost_basis?: 'real' | 'stock' | 'budget';
   prices: { commitment_months: number; label: string; price_cents: number; contribution_cents: number; margin: number | null }[];
 }
 
@@ -264,6 +264,26 @@ export interface AdminPlan {
   current_offer_id: number | null; active_subscriptions: number; economics?: PlanEconomics; offers: OfferRow[];
   compositions: { id: number; version: number; status: string; status_label: string; valid_from: string | null; notes: string;
     lines: { label: string; quantity: number }[] }[];
+  stock: BoxStockSummary | null;
+}
+export interface BoxStockSummary {
+  composition_id: number; version: number; boxes_possible: number; bottleneck: string | null;
+  estimated_cost_cents: number | null; from_stock: boolean; lines_without_product: string[];
+}
+export interface BoxStockProduct {
+  sku_id: number; code: string; name: string; category: string; available: number; reserved: number;
+  cost_cents: number; price_cents: number | null; chosen: boolean; profile_ready: boolean;
+}
+export interface BoxStockLine {
+  line_id: number; label: string; quantity: number; categories: string[]; products: BoxStockProduct[]; chosen: number[];
+  in_stock: number; units_available: number; boxes_possible: number | null;
+  cost_basis: 'chosen' | 'stock' | 'catalog' | 'none'; unit_cost_cents: number | null; cost_cents: number | null;
+  chosen_out_of_stock: string[];
+}
+export interface BoxStock {
+  composition_id: number; version: number; status: string; plan_id: number; plan: string; max_cost_cents: number | null;
+  lines: BoxStockLine[]; boxes_possible: number; bottleneck: string | null; estimated_cost_cents: number | null;
+  lines_without_product: string[]; from_stock: boolean; can_edit: boolean;
 }
 
 export interface OrderCard {
@@ -489,7 +509,8 @@ export type PriceBreakdownData = {
 };
 export type CompositionLine = {
   label: string; quantity: number; skus: number; min_cents: number | null; avg_cents: number | null; max_cents: number | null;
-  options: { sku_id: number; code: string; name: string; cost_cents: number }[];
+  in_stock?: number; chosen?: number; cost_basis?: 'chosen' | 'stock' | 'catalog' | 'none';
+  options: { sku_id: number; code: string; name: string; cost_cents: number; available?: number; chosen?: boolean }[];
 };
 export type PlanModality = {
   commitment_months: number; label: string; billing: string; charges: number; boxes: number; invoices: number;
@@ -507,7 +528,7 @@ export type PlanPricingDetail = {
   };
   costs: {
     real: { kits: number; min_cents: number; avg_cents: number; max_cents: number } | null;
-    composition: { version: number | null; lines: CompositionLine[]; min_cents: number; avg_cents: number; max_cents: number; lines_without_cost: string[] } | null;
+    composition: { version: number | null; lines: CompositionLine[]; min_cents: number; avg_cents: number; max_cents: number; lines_without_cost: string[]; boxes_possible?: number; from_stock?: boolean } | null;
     budget_cents: number | null;
   };
   product_cost_cents: number; breakdown: PriceBreakdownData | null; suggested_price_cents: number | null;
