@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
-import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
+import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
 type Filter = 'all' | 'active' | 'low' | 'blocked' | 'inactive';
 
@@ -25,6 +25,16 @@ export default function Products() {
       return true;
     });
   }, [data, q, filter]);
+
+  const canEdit = !!me.can.catalog_edit;
+  const sel = useSelection(canEdit ? rows.map((p) => p.id) : []);
+  const bulk = useBulk();
+  const setActive = async (active: boolean) => {
+    await bulk.run(sel.selected, (id) => adminApi.patch(`/products/${id}/`, { is_active: active }),
+      active ? 'Produtos ativados' : 'Produtos desativados');
+    sel.clear();
+    reload();
+  };
 
   const stats = useMemo(() => {
     const skus = (data || []).filter((p) => p.is_active).flatMap((p) => p.skus.filter((s) => s.is_active));
@@ -64,14 +74,20 @@ export default function Products() {
         </>}
       </div>
 
+      <BulkBar sel={sel}>
+        <Btn size="sm" variant="primary" busy={bulk.busy} onClick={() => setActive(true)}>Ativar</Btn>
+        <Btn size="sm" busy={bulk.busy} onClick={() => setActive(false)}>Desativar</Btn>
+      </BulkBar>
+
       <Card className="adm-section" flush>
         {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : rows.length === 0 ? <EmptyState title="Nenhum produto neste filtro" /> : (
           <div className="adm-table-wrap">
             <table className="adm-table">
-              <thead><tr><th /><th>Produto</th><th>SKU</th><th className="r">Preço</th><th className="r">Membro</th><th className="r">Custo</th><th>Margem</th><th className="r">Disponível</th><th>Venda</th></tr></thead>
+              <thead><tr>{canEdit && <th className="adm-check"><SelectAllBox sel={sel} /></th>}<th /><th>Produto</th><th>SKU</th><th className="r">Preço</th><th className="r">Membro</th><th className="r">Custo</th><th>Margem</th><th className="r">Disponível</th><th>Venda</th></tr></thead>
               <tbody>
                 {rows.flatMap((p) => (p.skus.length ? p.skus : [null]).map((s, i) => (
                   <tr key={`${p.id}-${s?.id ?? 'x'}`} className="is-click" onClick={() => setEditing(p)}>
+                    {canEdit && <td className="adm-check">{i === 0 && <SelectBox sel={sel} id={p.id} label={p.name} />}</td>}
                     <td>{i === 0 && (p.picture ? <img src={p.picture} alt="" className="adm-thumb" /> : <span className="adm-thumb" style={{ display: 'block' }} />)}</td>
                     <td>{i === 0 && <><div className="adm-cell-title">{p.name}</div><div className="adm-cell-sub">{p.store_category_name || p.category_name}{!p.is_active && ' · arquivado'}</div></>}</td>
                     {s ? <>

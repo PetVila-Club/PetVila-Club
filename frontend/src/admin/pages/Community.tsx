@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { adminApi, type AdminCommunityList, type AdminCommunityMedia, uploadCommunityMedia, useAdminApi } from '../api';
-import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Loading, PageHeader, useAction, useAdmin } from '../ui';
+import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Loading, PageHeader, SelectAllBox, SelectBox, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
 const LIST = '/admin/community-media/';
 
@@ -249,6 +249,14 @@ export function CommunityReview() {
 
   const act = (m: AdminCommunityMedia, path: string, body: object, msg: string) =>
     run(async () => { await adminApi.post(`/community-media/${m.id}/${path}/`, body); setRejecting(null); await list.reload(); }, msg);
+  const sel = useSelection(canEdit ? shown.filter((m) => tab === 'approved' || m.processing === 'ready').map((m) => m.id) : []);
+  const bulk = useBulk();
+  const bulkAct = async (path: string, body: (m: AdminCommunityMedia) => object, done: string, only?: (m: AdminCommunityMedia) => boolean) => {
+    const ids = sel.selected.filter((id) => { const m = shown.find((x) => x.id === id); return m && (!only || only(m)); });
+    await bulk.run(ids, (id) => adminApi.post(`/community-media/${id}/${path}/`, body(shown.find((x) => x.id === id)!)), done);
+    sel.clear();
+    await list.reload();
+  };
 
   return (
     <div>
@@ -266,12 +274,22 @@ export function CommunityReview() {
           {tab === 'pending' ? 'Quando um assinante enviar uma foto pela Minha Vila, ela aparece aqui.' : 'Nenhum envio nesta situação.'}
         </EmptyState></Card>
       ) : (
+        <>
+        <BulkBar sel={sel}>
+          {tab === 'pending' && <>
+            <Btn size="sm" variant="primary" busy={bulk.busy} onClick={() => bulkAct('approve', (m) => ({ show_in_store: m.consent_store }), 'Aprovadas (na loja as que autorizaram)')}>Aprovar (loja quando autorizou)</Btn>
+            <Btn size="sm" busy={bulk.busy} onClick={() => bulkAct('approve', () => ({ show_in_store: false }), 'Aprovadas para o mural')}>Aprovar só para o mural</Btn>
+          </>}
+          {tab === 'approved' && <Btn size="sm" busy={bulk.busy} onClick={() => bulkAct('archive', () => ({}), 'Saíram do mural')}>Tirar do mural</Btn>}
+          {(tab === 'archived' || tab === 'rejected') && <Btn size="sm" busy={bulk.busy} onClick={() => bulkAct('approve', () => ({ show_in_store: false }), 'Voltaram para o mural')}>Pôr no mural</Btn>}
+        </BulkBar>
+        {canEdit && <label className="adm-row adm-muted" style={{ marginBottom: '.5rem' }}><SelectAllBox sel={sel} /> Selecionar todas desta aba</label>}
         <Card className="adm-section"><div className="adm-moments">
           {shown.map((m) => (
             <div key={m.id} className="adm-moment">
               <Thumb m={m} />
               <div className="adm-moment__info">
-                <strong>{who(m)}</strong>
+                <strong>{canEdit && (tab === 'approved' || m.processing === 'ready') && <><SelectBox sel={sel} id={m.id} label={who(m)} />{' '}</>}{who(m)}</strong>
                 {m.caption && <p className="adm-cell-sub">“{m.caption}”</p>}
                 <p className="adm-cell-sub">{m.customer_name || 'Assinante'}{m.customer_email ? ` · ${m.customer_email}` : ''}</p>
                 <p className="adm-cell-sub">Enviada em {fmt.date(m.created_at)}{m.reviewed_at && tab !== 'pending' ? ` · revisada em ${fmt.date(m.reviewed_at)}${m.reviewed_by_name ? ` por ${m.reviewed_by_name}` : ''}` : ''}</p>
@@ -311,6 +329,7 @@ export function CommunityReview() {
             </div>
           ))}
         </div></Card>
+        </>
       )}
     </div>
   );

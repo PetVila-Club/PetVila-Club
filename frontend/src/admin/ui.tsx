@@ -93,6 +93,90 @@ export function useAction() {
   return { busy, run };
 }
 
+/* ------------------------------------------------------------------ seleção em lote */
+
+/**
+ * Seleção de várias linhas de uma lista, para agir em lote (Felipe, 13/12/2026: toda lista com ação item a item
+ * ganha "selecionar todos"). `visible` são os ids que podem ser marcados na tela agora; o que sai da tela deixa de
+ * contar.
+ */
+export function useSelection(visible: number[]) {
+  const [picked, setPicked] = useState<number[]>([]);
+  const selected = picked.filter((id) => visible.includes(id));
+  const all = visible.length > 0 && selected.length === visible.length;
+  return {
+    selected,
+    all,
+    has: (id: number) => selected.includes(id),
+    toggle: (id: number) => setPicked((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id])),
+    toggleAll: () => setPicked(all ? [] : visible),
+    /** Marca ou desmarca um grupo (ex.: uma coluna do board). */
+    setMany: (ids: number[], on: boolean) => setPicked((s) => (on ? Array.from(new Set([...s, ...ids])) : s.filter((x) => !ids.includes(x)))),
+    clear: () => setPicked([]),
+  };
+}
+
+export type Selection = ReturnType<typeof useSelection>;
+
+/** Caixa de "selecionar todos" para o cabeçalho da tabela. */
+export function SelectAllBox({ sel, disabled }: { sel: Selection; disabled?: boolean }) {
+  return <input type="checkbox" aria-label="Selecionar todos" checked={sel.all} disabled={disabled}
+    onClick={(e) => e.stopPropagation()} onChange={sel.toggleAll} />;
+}
+
+/** Caixa de uma linha. Não abre a linha ao clicar. */
+export function SelectBox({ sel, id, label }: { sel: Selection; id: number; label?: string }) {
+  return <input type="checkbox" aria-label={label ? `Selecionar ${label}` : 'Selecionar'} checked={sel.has(id)}
+    onClick={(e) => e.stopPropagation()} onChange={() => sel.toggle(id)} />;
+}
+
+/**
+ * Faz a mesma ação item a item, pelos endpoints de sempre (mesmas regras e permissões), e resume o resultado num
+ * aviso só. Um item que falha não interrompe os outros.
+ */
+export function useBulk() {
+  const { toast } = useAdmin();
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(async (ids: number[], fn: (id: number) => Promise<unknown>, done: string) => {
+    setBusy(true);
+    let ok = 0;
+    const failed: string[] = [];
+    try {
+      for (const id of ids) {
+        try {
+          await fn(id);
+          ok += 1;
+        } catch (err) {
+          failed.push(errorMessage(err));
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+    if (failed.length) {
+      const reasons = Array.from(new Set(failed)).slice(0, 3).join(' · ');
+      toast(`${done}: ${ok} de ${ids.length}. ${failed.length} não foram: ${reasons}`, 'error');
+    } else {
+      toast(`${done}: ${ok}`);
+    }
+    return { ok, failed: failed.length };
+  }, [toast]);
+  return { busy, run };
+}
+
+/** Barra que aparece com itens marcados: quantos são, as ações e "limpar". */
+export function BulkBar({ sel, children }: { sel: Selection; children: ReactNode }) {
+  if (!sel.selected.length) return null;
+  return (
+    <div className="adm-bulkbar" role="toolbar" aria-label="Ações em lote">
+      <strong>{sel.selected.length} selecionado{sel.selected.length > 1 ? 's' : ''}</strong>
+      {children}
+      <span className="adm-spacer" />
+      <Btn size="sm" variant="ghost" onClick={sel.clear}>Limpar seleção</Btn>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ peças */
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {

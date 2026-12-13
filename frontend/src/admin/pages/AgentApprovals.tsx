@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { adminApi, type AgentChangeRequest, useAdminApi } from '../api';
-import { Badge, Btn, Card, EmptyState, ErrorBox, Loading, PageHeader, useAction, useAdmin } from '../ui';
+import { Badge, BulkBar, Btn, Card, EmptyState, ErrorBox, Loading, PageHeader, SelectAllBox, SelectBox, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
 const VERB: Record<string, string> = { POST: 'Criar / executar', PUT: 'Substituir', PATCH: 'Alterar', DELETE: 'Apagar' };
 const TONE: Record<AgentChangeRequest['status'], 'ok' | 'warn' | 'danger' | ''> = {
@@ -17,6 +17,16 @@ export default function AgentApprovals() {
     `/admin/change-requests/${filter ? `?status=${filter}` : ''}`);
   const [notes, setNotes] = useState<Record<number, string>>({});
   const { busy, run } = useAction();
+  const sel = useSelection((data?.requests ?? []).filter((cr) => cr.status === 'pending').map((cr) => cr.id));
+  const bulk = useBulk();
+  const decideMany = async (verb: 'approve' | 'reject') => {
+    await bulk.run(sel.selected, async (id) => {
+      const r = await adminApi.post<AgentChangeRequest>(`/change-requests/${id}/${verb}/`, { note: notes[id] || '' });
+      if (r.status === 'failed') throw new Error(`pedido #${id} aprovado, mas a alteração falhou (código ${r.result_status})`);
+    }, verb === 'approve' ? 'Aprovados e aplicados' : 'Recusados');
+    sel.clear();
+    reload();
+  };
 
   if (!me.can.team_manage) return <EmptyState title="Só o administrador principal aprova pedidos dos agentes" />;
 
@@ -34,11 +44,17 @@ export default function AgentApprovals() {
           <Btn variant={filter === 'pending' ? 'primary' : 'ghost'} onClick={() => setFilter('pending')}>Pendentes{data && filter === 'pending' ? ` (${data.pending})` : ''}</Btn>
           <Btn variant={filter === '' ? 'primary' : 'ghost'} onClick={() => setFilter('')}>Histórico</Btn>
         </div>} />
+      <BulkBar sel={sel}>
+        <Btn size="sm" variant="ghost" busy={bulk.busy} onClick={() => decideMany('reject')}>Recusar</Btn>
+        <Btn size="sm" variant="primary" busy={bulk.busy} onClick={() => decideMany('approve')}>Aprovar e aplicar</Btn>
+      </BulkBar>
+      {data && data.requests.some((cr) => cr.status === 'pending') && (
+        <label className="adm-row adm-muted" style={{ marginBottom: '.5rem' }}><SelectAllBox sel={sel} /> Selecionar todos os pendentes</label>)}
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : data.requests.length === 0 ? (
         <EmptyState title={filter ? 'Nenhum pedido aguardando aprovação' : 'Nenhum pedido ainda'} />
       ) : data.requests.map((cr) => (
         <Card key={cr.id} className="adm-section"
-          title={<>{cr.agent} · {VERB[cr.method] ?? cr.method} <code>{cr.path}</code></>}
+          title={<>{cr.status === 'pending' && <><SelectBox sel={sel} id={cr.id} label={`pedido ${cr.id}`} />{' '}</>}{cr.agent} · {VERB[cr.method] ?? cr.method} <code>{cr.path}</code></>}
           subtitle={<>Pedido #{cr.id} em {when(cr.created_at)}{cr.reason ? <> · Motivo: {cr.reason}</> : null}</>}
           actions={<Badge tone={TONE[cr.status]}>{cr.status_label}</Badge>}>
           <pre className="adm-code">{pretty(cr.payload)}</pre>

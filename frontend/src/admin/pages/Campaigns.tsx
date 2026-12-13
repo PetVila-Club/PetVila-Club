@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { adminApi, type Campaign, type Coupon, useAdminApi } from '../api';
-import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, statusTone, Tabs, useAction, useAdmin } from '../ui';
+import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, SelectAllBox, SelectBox, statusTone, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
 import RecurringFood from './RecurringFood';
 
@@ -11,6 +11,13 @@ export default function Campaigns() {
   const [tab, setTab] = useState<Tab>('campaigns');
   const campaigns = useAdminApi<Campaign[]>('/admin/campaigns/');
   const coupons = useAdminApi<Coupon[]>('/admin/coupons/');
+  const couponSel = useSelection((coupons.data ?? []).map((c) => c.id));
+  const bulk = useBulk();
+  const setCouponsActive = async (active: boolean) => {
+    await bulk.run(couponSel.selected, (id) => adminApi.patch(`/coupons/${id}/`, { is_active: active }), active ? 'Cupons ativados' : 'Cupons desativados');
+    couponSel.clear();
+    coupons.reload();
+  };
   const [camp, setCamp] = useState<Partial<Campaign> | null>(null);
   const [coupon, setCoupon] = useState<Partial<Coupon> | null>(null);
   const canEdit = me.can.marketing_edit;
@@ -79,11 +86,16 @@ export default function Campaigns() {
             <EmptyState title="Nenhum cupom">Crie um cupom percentual, de valor fixo ou de frete grátis.</EmptyState>
           ) : (
             <div className="adm-table-wrap">
+              {canEdit && <BulkBar sel={couponSel}>
+                <Btn size="sm" variant="primary" busy={bulk.busy} onClick={() => setCouponsActive(true)}>Ativar</Btn>
+                <Btn size="sm" busy={bulk.busy} onClick={() => setCouponsActive(false)}>Desativar</Btn>
+              </BulkBar>}
               <table className="adm-table">
-                <thead><tr><th>Código</th><th>Desconto</th><th>Campanha</th><th>Validade</th><th className="r">Usos</th><th className="r">Vendas</th><th className="r">Desconto dado</th><th>Situação</th></tr></thead>
+                <thead><tr>{canEdit && <th className="adm-check"><SelectAllBox sel={couponSel} /></th>}<th>Código</th><th>Desconto</th><th>Campanha</th><th>Validade</th><th className="r">Usos</th><th className="r">Vendas</th><th className="r">Desconto dado</th><th>Situação</th></tr></thead>
                 <tbody>
                   {coupons.data.map((c) => (
                     <tr key={c.id} className={canEdit ? 'is-click' : ''} onClick={() => canEdit && setCoupon(c)}>
+                      {canEdit && <td className="adm-check"><SelectBox sel={couponSel} id={c.id} label={c.code} /></td>}
                       <td className="adm-cell-title">{c.code}{c.description && <div className="adm-cell-sub">{c.description}</div>}</td>
                       <td>{c.summary}{c.min_order_cents > 0 && <div className="adm-cell-sub">mín. {fmt.money(c.min_order_cents)}</div>}</td>
                       <td>{c.campaign_name || <span className="adm-muted">—</span>}</td>

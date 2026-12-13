@@ -4,7 +4,7 @@ import KitDrawer from './KitDrawer';
 import { DeleteTestDrawer } from './CleanupDrawer';
 import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { adminApi, type KitCard, type OrderCard, type ShipmentCard, useAdminApi } from '../api';
-import { Badge, Btn, ErrorBox, fmt, Loading, PageHeader, useAction, useAdmin } from '../ui';
+import { Badge, BulkBar, Btn, ErrorBox, fmt, Loading, PageHeader, SelectBox, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
 type Kind = 'orders' | 'curation' | 'shipping';
 interface Column { key: string; title: string; statuses: string[]; color: string }
@@ -63,6 +63,21 @@ export default function Boards({ kind }: { kind: Kind }) {
 
   const act = (path: string, body: unknown, ok: string) => run(async () => { await adminApi.post(path, body); await reload(); }, ok);
   const base = kind === 'orders' ? 'orders' : kind === 'curation' ? 'kits' : 'shipments';
+
+  // Seleção em lote: tirar do board, devolver e, na curadoria, aprovar e fechar vários kits de uma vez.
+  const sel = useSelection(canAct ? filtered.map((c) => c.id) : []);
+  const bulk = useBulk();
+  const picked = filtered.filter((c) => sel.has(c.id));
+  const kitOver = (k: KitCard) => k.max_cost_cents !== null && k.cost_cents > k.max_cost_cents;
+  const bulkPost = async (cards: Card[], path: (c: Card) => string, done: string) => {
+    await bulk.run(cards.map((c) => c.id), (id) => adminApi.post(path(cards.find((c) => c.id === id)!), {}), done);
+    sel.clear();
+    reload();
+  };
+  const toApprove = kind === 'curation' ? (picked as KitCard[]).filter((k) => k.status === 'suggested' && !kitOver(k)) : [];
+  const toClose = kind === 'curation' ? (picked as KitCard[]).filter((k) => k.status === 'approved') : [];
+  const toArchive = picked.filter((c) => (archived ? c.archived : c.can_archive && !c.archived));
+  const pick = (c: Card) => canAct && <span onClick={(e) => e.stopPropagation()}><SelectBox sel={sel} id={c.id} /></span>;
   /** Tirar do board (só o que terminou) ou devolver. Não apaga nada. */
   const archiveBtn = (c: Card) => {
     if (!canAct) return null;
@@ -78,7 +93,7 @@ export default function Boards({ kind }: { kind: Kind }) {
       const o = c as OrderCard;
       return (
         <article key={o.id} className="adm-tile" onClick={() => setSelected(o.id)} style={{ cursor: 'pointer' }}>
-          <div className="adm-tile__top"><strong>{o.number}</strong><span className="adm-num">{fmt.money(o.total_cents)}</span></div>
+          <div className="adm-tile__top"><strong>{pick(o)} {o.number}</strong><span className="adm-num">{fmt.money(o.total_cents)}</span></div>
           <div>{o.customer}</div>
           <div className="adm-tile__meta">
             <span>{fmt.date(o.created_at)}</span><span>{o.items} {o.items === 1 ? 'item' : 'itens'}</span>
@@ -98,7 +113,7 @@ export default function Boards({ kind }: { kind: Kind }) {
       const over = k.max_cost_cents !== null && k.cost_cents > k.max_cost_cents;
       return (
         <article key={k.id} className="adm-tile">
-          <div className="adm-tile__top"><strong>{k.dog}</strong><Badge>{k.plan}</Badge></div>
+          <div className="adm-tile__top"><strong>{pick(k)} {k.dog}</strong><Badge>{k.plan}</Badge></div>
           <div className="adm-tile__meta"><span>{k.code}</span><span>{k.customer}</span></div>
           <ul>{k.lines.slice(0, 6).map((l) => <li key={l.sku_code}>{l.quantity}× {l.name}</li>)}{k.lines.length > 6 && <li>+{k.lines.length - 6}</li>}</ul>
           <div className="adm-tile__meta">
@@ -134,7 +149,7 @@ export default function Boards({ kind }: { kind: Kind }) {
     const s = c as ShipmentCard;
     return (
       <article key={s.id} className="adm-tile" onClick={() => setSelected(s.id)} style={{ cursor: 'pointer' }}>
-        <div className="adm-tile__top"><strong>{s.number}</strong><Badge tone={s.kind === 'kit' ? 'info' : ''}>{s.kind_label}</Badge></div>
+        <div className="adm-tile__top"><strong>{pick(s)} {s.number}</strong><Badge tone={s.kind === 'kit' ? 'info' : ''}>{s.kind_label}</Badge></div>
         <div>{s.customer}</div>
         <div className="adm-tile__meta"><span>{s.reference}</span><span>{s.items} {s.items === 1 ? 'item' : 'itens'}</span>{s.city && <span>{s.city}</span>}</div>
         {s.tracking_code && <div className="adm-tile__meta"><span>{s.carrier} · {s.tracking_code}</span></div>}
@@ -160,13 +175,25 @@ export default function Boards({ kind }: { kind: Kind }) {
         actions={<><input className="adm-search" type="search" placeholder="Buscar cliente, número, cão…" value={q} onChange={(e) => setQ(e.target.value)} />
           <Btn onClick={reload} busy={loading}>Atualizar</Btn>
           <Btn variant="ghost" onClick={() => setArchived((v) => !v)}>{archived ? 'Voltar ao board' : 'Ver arquivados'}</Btn></>} />
+      <BulkBar sel={sel}>
+        {kind === 'curation' && <Btn size="sm" variant="primary" busy={bulk.busy} disabled={!toApprove.length}
+          title="Só sugestões dentro do teto. Kit que exige revisão ou passou do teto pede justificativa: aprove um a um."
+          onClick={() => bulkPost(toApprove, (c) => `/kits/${c.id}/approve/`, 'Kits aprovados')}>Aprovar ({toApprove.length})</Btn>}
+        {kind === 'curation' && <Btn size="sm" busy={bulk.busy} disabled={!toClose.length}
+          onClick={() => bulkPost(toClose, (c) => `/kits/${c.id}/close/`, 'Kits fechados e estoque reservado')}>Fechar e reservar ({toClose.length})</Btn>}
+        <Btn size="sm" variant="ghost" busy={bulk.busy} disabled={!toArchive.length}
+          onClick={() => bulkPost(toArchive, (c) => `/${base}/${c.id}/${archived ? 'unarchive' : 'archive'}/`, archived ? 'De volta ao board' : 'Tirados do board')}>
+          {archived ? 'Voltar ao board' : 'Tirar do board'} ({toArchive.length})</Btn>
+      </BulkBar>
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : (
         <div className="adm-board" style={{ opacity: loading ? 0.6 : 1 }}>
           {COLUMNS[kind].map((col) => {
             const cards = filtered.filter((c) => col.statuses.includes(c.status));
             return (
               <section key={col.key} className="adm-col" aria-label={col.title}>
-                <div className="adm-col__head"><h3><span className="adm-col__dot" style={{ background: col.color }} />{col.title}</h3><span className="adm-col__count">{cards.length}</span></div>
+                <div className="adm-col__head"><h3>{canAct && cards.length > 0 && <input type="checkbox" aria-label={`Selecionar todos em ${col.title}`}
+                  checked={cards.every((c) => sel.has(c.id))} onChange={(e) => sel.setMany(cards.map((c) => c.id), e.target.checked)} />}{' '}
+                  <span className="adm-col__dot" style={{ background: col.color }} />{col.title}</h3><span className="adm-col__count">{cards.length}</span></div>
                 {cards.length === 0 ? <div className="adm-col__empty">Nada aqui</div> : cards.map(renderCard)}
               </section>
             );
