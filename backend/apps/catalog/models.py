@@ -270,17 +270,24 @@ class SKU(TimeStampedModel):
         return f"{self.product.name} · {self.variant_name}"
 
     def missing_sale_data(self) -> list[str]:
+        """O que impede a venda. Peso, medidas e descrição não bloqueiam (Felipe, 13/12/2026): o frete usa o pacote
+        padrão do Melhor Envio enquanto não houver medidas, e a página do produto fica sem texto."""
         missing = []
         if self.price_cents is None or self.price_cents <= 0:
             missing.append("preço")
+        if self.requires_refrigeration:
+            missing.append("cadeia de refrigeração não homologada")
+        return missing
+
+    def recommended_data(self) -> list[str]:
+        """Dados que faltam mas não bloqueiam a venda."""
+        missing = []
         if not self.weight_g:
             missing.append("peso")
         if not (self.length_cm and self.width_cm and self.height_cm):
             missing.append("dimensões")
         if not self.product.description:
             missing.append("descrição")
-        if self.requires_refrigeration:
-            missing.append("cadeia de refrigeração não homologada")
         return missing
 
     def promo_active(self, now=None) -> bool:

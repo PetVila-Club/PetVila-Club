@@ -166,6 +166,7 @@ class AdminSKUSerializer(serializers.ModelSerializer):
     margin = serializers.SerializerMethodField()
     member_margin = serializers.SerializerMethodField()
     missing_sale_data = serializers.SerializerMethodField()
+    recommended_data = serializers.SerializerMethodField()
     sellable = serializers.SerializerMethodField()
     promo_active = serializers.SerializerMethodField()
 
@@ -176,7 +177,7 @@ class AdminSKUSerializer(serializers.ModelSerializer):
                   "weight_g", "net_weight_g", "length_cm", "width_cm", "height_cm", "suitable_sizes",
                   "attributes_complete", "requires_refrigeration", "tracks_lots", "ncm", "icms_origin", "is_active",
                   "gtin", "cest", "ncm_status", "purpose", "last_cost_cents",
-                  "sellable_in_store", "available", "physical", "reserved", "margin", "member_margin", "missing_sale_data", "sellable"]
+                  "sellable_in_store", "available", "physical", "reserved", "margin", "member_margin", "missing_sale_data", "recommended_data", "sellable"]
         extra_kwargs = {"product": {"required": False}, "last_cost_cents": {"read_only": True}}
 
     def _level(self, obj):
@@ -211,6 +212,9 @@ class AdminSKUSerializer(serializers.ModelSerializer):
 
     def get_missing_sale_data(self, obj):
         return obj.missing_sale_data()
+
+    def get_recommended_data(self, obj):
+        return obj.recommended_data()
 
     def get_sellable(self, obj):
         return obj.is_sellable()

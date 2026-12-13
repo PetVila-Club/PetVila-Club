@@ -393,6 +393,48 @@ def _publish(p: PriceProposal, user) -> None:
     sku.save(update_fields=[*values.keys(), "updated_at"])
     audit(user, "sku_price_changed", sku, reason=f"Proposta de preço #{p.pk}",
           changes={k: [p.current.get(k), p.proposed.get(k)] for k in p.proposed if p.current.get(k) != p.proposed.get(k)})
+    _activate_from_purchase(p, sku, user)
+
+
+def _activate_from_purchase(p: PriceProposal, sku, user) -> None:
+    """Produto criado por nota de compra entra como rascunho; ao publicar o primeiro preço dele, vai para a loja
+    (Felipe, 13/12/2026). Produto que já existia e foi desativado à mão não é reativado."""
+    from apps.catalog.models import STORE_PURPOSES
+
+    if not (p.analysis or {}).get("purchase_invoice") or sku.purpose not in STORE_PURPOSES:
+        return
+    product = sku.product
+    was_draft = not product.is_active and not product.skus.exclude(pk=sku.pk).filter(is_active=True).exists()
+    if not was_draft or p.current.get("price_cents"):
+        return
+    product.is_active = True
+    product.save(update_fields=["is_active", "updated_at"])
+    if not sku.is_active or not sku.sellable_in_store:
+        sku.is_active, sku.sellable_in_store = True, True
+        sku.save(update_fields=["is_active", "sellable_in_store", "updated_at"])
+    audit(user, "product_activated_on_first_price", product, reason=f"Proposta de preço #{p.pk} (nota de compra)")
+
+
+def act_many(ids: list[int], verbs: list[str], user, note: str = "") -> dict:
+    """Ação em lote (ex.: aprovar e publicar todas as selecionadas). Cada proposta é independente: uma recusa não
+    desfaz as outras, e o erro de cada uma volta na resposta."""
+    from django.db import transaction
+
+    done, errors = [], {}
+    for pk in ids[:500]:
+        try:
+            with transaction.atomic():
+                p = PriceProposal.objects.get(pk=pk)
+                for verb in verbs:
+                    if verb == "approve" and p.status == PriceProposal.Status.APPROVED:
+                        continue
+                    p = act(p, verb, user, note)
+            done.append(pk)
+        except PriceProposal.DoesNotExist:
+            errors[pk] = "Proposta não encontrada."
+        except DomainError as exc:
+            errors[pk] = exc.message
+    return {"done": done, "errors": errors}
 
 
 def proposal_dict(p: PriceProposal) -> dict:

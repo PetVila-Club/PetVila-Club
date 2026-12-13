@@ -277,7 +277,7 @@ export interface AdminSKU {
   length_cm: string | null; width_cm: string | null; height_cm: string | null; suitable_sizes: string[];
   attributes_complete: boolean; requires_refrigeration: boolean; tracks_lots: boolean; ncm: string; icms_origin: number | null; is_active: boolean;
   sellable_in_store: boolean; available: number; physical: number; reserved: number; margin: number | null;
-  member_margin: number | null; missing_sale_data: string[]; sellable: boolean;
+  member_margin: number | null; missing_sale_data: string[]; recommended_data?: string[]; sellable: boolean;
   promo_price_cents?: number | null; promo_starts_at?: string | null; promo_ends_at?: string | null; min_price_cents?: number | null;
   promo_active?: boolean;
   gtin?: string; cest?: string; ncm_status?: string; purpose?: string; last_cost_cents?: number;

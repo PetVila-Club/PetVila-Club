@@ -200,6 +200,27 @@ def price_proposals(request):
 
 
 @api_view(["POST"])
+def price_proposals_bulk(request):
+    """Aprovar, publicar ou aprovar e publicar várias propostas de uma vez (só o gestor aprova e publica)."""
+    from apps.core.services import Roles
+
+    from . import product_pricing
+
+    require_role(request.user, Roles.GESTOR)
+    verbs = {"approve": ["approve"], "publish": ["publish"], "approve_publish": ["approve", "publish"]}.get(
+        str(request.data.get("action") or ""))
+    if not verbs:
+        raise DomainError("Ação em lote desconhecida.")
+    try:
+        ids = [int(x) for x in request.data.get("ids") or []]
+    except (TypeError, ValueError) as exc:
+        raise DomainError("Lista de propostas inválida.") from exc
+    if not ids:
+        raise DomainError("Selecione ao menos uma proposta.")
+    return Response(product_pricing.act_many(ids, verbs, request.user, request.data.get("note", "")))
+
+
+@api_view(["POST"])
 def price_proposal_action(request, pk: int, verb: str):
     from . import product_pricing
     from .models import PriceProposal
