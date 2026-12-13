@@ -82,12 +82,19 @@ def _round(value: Decimal) -> int:
 
 
 def import_xml(data: bytes, user, *, filename: str = "") -> PurchaseInvoice:
-    """Importa o XML. Recusa XML inválido, nota de outro destinatário e nota repetida."""
+    """Importa a nota a partir do XML ou do DANFE em PDF. Recusa arquivo inválido, outro destinatário e nota repetida.
+
+    O XML é a fonte preferida. Nota que entrou pelo PDF e ainda não foi aprovada é substituída quando o XML chega; se
+    já foi aprovada, o XML só fica guardado junto (os dados aprovados não mudam).
+    """
+    from . import nfe_pdf
+
     require_role(user, *IMPORT_ROLES)
+    is_pdf = data[:1024].lstrip().startswith(b"%PDF")
     try:
-        parsed = nfe_xml.parse(data)
+        parsed = nfe_pdf.parse_pdf(data) if is_pdf else nfe_xml.parse(data)
     except nfe_xml.NFeXMLError as exc:
-        raise DomainError(str(exc), code="invalid_xml") from exc
+        raise DomainError(str(exc), code="invalid_pdf" if is_pdf else "invalid_xml") from exc
     ours = company_document()
     if not ours:
         raise DomainError("Cadastre o CNPJ da PetVila em Configurações › Operação e integrações › Nota fiscal antes de "
@@ -99,23 +106,37 @@ def import_xml(data: bytes, user, *, filename: str = "") -> PurchaseInvoice:
         parsed.warnings.append("Nota de entrada emitida pelo próprio fornecedor (tpNF 0): confira a natureza da operação.")
 
     existing = PurchaseInvoice.objects.filter(access_key=parsed.access_key).first()
-    if existing and existing.status != PurchaseInvoice.Status.ERROR:
+    replace = existing is not None and (existing.status == PurchaseInvoice.Status.ERROR or (
+        not is_pdf and existing.source == "pdf" and existing.status in (PurchaseInvoice.Status.IMPORTED,
+                                                                        PurchaseInvoice.Status.IN_REVIEW)))
+    if existing and not replace:
+        if not is_pdf and existing.source == "pdf" and not existing.xml_content:
+            existing.xml_content = data.decode("utf-8", errors="replace")
+            existing.warnings = [*(existing.warnings or []), "XML recebido depois da aprovação: ficou guardado junto. "
+                                 "Os dados aprovados continuam os lidos do PDF."]
+            existing.save(update_fields=["xml_content", "warnings", "updated_at"])
+            audit(user, "purchase_invoice_xml_attached", existing, reason=filename[:200])
+            return existing
         raise ConflictError(f"Esta nota já foi importada (NF-e {existing.number}, situação "
                             f"{existing.get_status_display().lower()}).", code="duplicate_invoice",
                             data={"invoice_id": existing.pk})
-    xml_text = data.decode("utf-8", errors="replace")
     with transaction.atomic():
         invoice = existing or PurchaseInvoice(access_key=parsed.access_key)
         if existing:
             invoice = PurchaseInvoice.objects.select_for_update().get(pk=existing.pk)
             invoice.items.all().delete()
             invoice.attempts += 1
-        _fill_header(invoice, parsed, xml_text, data, user)
+            if existing.source == "pdf" and not is_pdf:
+                parsed.warnings.append("XML importado no lugar da leitura do PDF: confira de novo os itens.")
+        _fill_header(invoice, parsed, "" if is_pdf else data.decode("utf-8", errors="replace"), data, user)
+        invoice.source = "pdf" if is_pdf else "xml"
+        invoice.pdf_content = data if is_pdf else b""
         invoice.save()
         for p in parsed.items:
             _create_item(invoice, p)
         audit(user, "purchase_invoice_imported", invoice, reason=filename[:200],
-              changes={"chave": invoice.access_key, "itens": len(parsed.items), "total": invoice.total_cents})
+              changes={"chave": invoice.access_key, "itens": len(parsed.items), "total": invoice.total_cents,
+                       "origem": invoice.source})
     return analyze_safely(invoice, user)
 
 
@@ -183,8 +204,10 @@ def reprocess(invoice: PurchaseInvoice, user) -> PurchaseInvoice:
     if invoice.is_locked:
         raise DomainError("Nota aprovada não é reprocessada: use estorno para corrigir.")
     if invoice.status == PurchaseInvoice.Status.ERROR:
+        if invoice.source == "pdf" and invoice.pdf_content:
+            return import_xml(bytes(invoice.pdf_content), user, filename="reprocessamento")
         if not invoice.xml_content:
-            raise DomainError("A nota não tem o XML guardado: importe o arquivo de novo.")
+            raise DomainError("A nota não tem o arquivo guardado: importe o XML ou o PDF de novo.")
         return import_xml(invoice.xml_content.encode("utf-8"), user, filename="reprocessamento")
     with transaction.atomic():
         analyze(invoice, keep_choices=True)
@@ -356,7 +379,7 @@ def _issues(invoice, item) -> list[dict]:
             out.append({"level": "danger", "key": "no_category", "text": "Escolha a categoria do produto novo."})
         if not item.commercial_name.strip():
             out.append({"level": "danger", "key": "no_name", "text": "Informe o nome comercial."})
-        if not item.gtin:
+        if not item.gtin and invoice.source != "pdf":
             out.append({"level": "info", "key": "no_gtin",
                         "text": "Sem código de barras (SEM GTIN): a próxima nota será reconhecida pelo código do fornecedor."})
         out.append({"level": "info", "key": "enrichment",

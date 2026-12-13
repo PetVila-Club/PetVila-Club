@@ -18,7 +18,7 @@ from apps.core.models import AuditLog
 from apps.core.services import Roles, audit, has_role, require_role
 
 from . import payables as payables_svc
-from . import receiving, services
+from . import nfe_pdf, receiving, services
 from .nfe_xml import dec
 from .models import (Allocation, Destination, GoodsReceipt, Payable, PurchaseInvoice, PurchaseInvoiceItem, Supplier,
                      SupplierProductLink)
@@ -52,7 +52,7 @@ def _invoice_row(inv: PurchaseInvoice) -> dict:
             "supplier_cnpj": inv.supplier_data.get("cnpj", ""), "total_cents": inv.total_cents,
             "status": inv.status, "status_label": inv.get_status_display(),
             "items": getattr(inv, "n_items", None), "imported_by": _name(inv.imported_by) if inv.imported_by_id else "",
-            "error": inv.error[:300], "warnings": len(inv.warnings or [])}
+            "error": inv.error[:300], "warnings": len(inv.warnings or []), "source": inv.source}
 
 
 def _item_dict(i: PurchaseInvoiceItem) -> dict:
@@ -134,7 +134,7 @@ def _invoice_detail(inv: PurchaseInvoice, user) -> dict:
         "payment": inv.payment, "additional_info": inv.additional_info, "allocation_method": inv.allocation_method,
         "costing": inv.costing, "warnings": inv.warnings, "error": inv.error, "attempts": inv.attempts,
         "approved_by": _name(inv.approved_by) if inv.approved_by_id else "", "approved_at": inv.approved_at,
-        "canceled_reason": inv.canceled_reason, "xml_size": inv.xml_size, "is_locked": inv.is_locked,
+        "canceled_reason": inv.canceled_reason, "xml_size": inv.xml_size, "has_pdf": bool(inv.pdf_content), "has_xml": bool(inv.xml_content), "is_locked": inv.is_locked,
         "summary": _summary(inv, items), "lines": [_item_dict(i) for i in items], "receipts": receipts,
         "movements": movements,
         "payables": [payables_svc.payable_dict(p) for p in inv.payables.select_related("supplier", "invoice")],
@@ -155,13 +155,13 @@ def invoices(request):
     if request.method == "POST":
         files = request.FILES.getlist("xml") or request.FILES.getlist("file")
         if not files:
-            raise DomainError("Envie o arquivo XML da nota.")
+            raise DomainError("Envie o XML ou o PDF (DANFE) da nota.")
         if len(files) > MAX_FILES:
             raise DomainError(f"Envie até {MAX_FILES} arquivos por vez.")
         results = []
         for f in files:
             try:
-                inv = services.import_xml(f.read(services.nfe_xml.MAX_XML_BYTES + 1), request.user, filename=f.name)
+                inv = services.import_xml(f.read(nfe_pdf.MAX_PDF_BYTES + 1), request.user, filename=f.name)
                 results.append({"file": f.name, "ok": inv.status != PurchaseInvoice.Status.ERROR, "invoice_id": inv.pk,
                                 "status": inv.status, "number": inv.number, "error": inv.error[:300]})
             except DomainError as exc:
@@ -172,7 +172,8 @@ def invoices(request):
             return Response({"detail": results[0]["error"], "code": results[0]["code"], "results": results},
                             status=409 if results[0]["code"] == "duplicate_invoice" else 400)
         return Response({"results": results}, status=status)
-    qs = PurchaseInvoice.objects.select_related("supplier", "imported_by").annotate(n_items=Count("items"))
+    qs = (PurchaseInvoice.objects.select_related("supplier", "imported_by").defer("xml_content", "pdf_content")
+          .annotate(n_items=Count("items")))
     p = request.query_params
     if p.get("status"):
         qs = qs.filter(status=p["status"])
@@ -256,8 +257,15 @@ def invoice_item(request, pk: int):
 def invoice_xml(request, pk: int):
     require_role(request.user, *services.READ_ROLES)
     inv = get_object_or_404(PurchaseInvoice, pk=pk)
+    as_pdf = request.query_params.get("format") == "pdf" or (inv.source == "pdf" and not inv.xml_content)
+    if as_pdf and inv.pdf_content:
+        audit(request.user, "purchase_invoice_xml_downloaded", inv, reason="pdf")
+        resp = HttpResponse(bytes(inv.pdf_content), content_type="application/pdf")
+        resp["Content-Disposition"] = f'attachment; filename="DANFE{inv.access_key}.pdf"'
+        resp["X-Content-Type-Options"] = "nosniff"
+        return resp
     if not inv.xml_content:
-        raise DomainError("XML não guardado.")
+        raise DomainError("Arquivo da nota não guardado.")
     audit(request.user, "purchase_invoice_xml_downloaded", inv)
     resp = HttpResponse(inv.xml_content, content_type="application/xml; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="NFe{inv.access_key}.xml"'
@@ -352,7 +360,8 @@ def supplier_detail(request, pk: int):
               "sku_id": ln.sku_id, "sku_code": ln.sku.code, "sku_name": ln.sku.display_name,
               "conversion_factor": dec(ln.conversion_factor), "last_cost_cents": ln.last_cost_cents}
              for ln in SupplierProductLink.objects.filter(supplier=s).select_related("sku__product")]
-    invs = [_invoice_row(i) for i in s.invoices.annotate(n_items=Count("items")).order_by("-issued_at")[:100]]
+    invs = [_invoice_row(i) for i in s.invoices.defer("xml_content", "pdf_content").annotate(n_items=Count("items"))
+            .order_by("-issued_at")[:100]]
     pays = [payables_svc.payable_dict(p) for p in s.payables.select_related("invoice").order_by("due_date")[:200]]
     return Response({**_supplier_dict(s, full=True), "links": links, "invoices": invs, "payables": pays,
                      "can_edit": has_role(request.user, *services.IMPORT_ROLES)})

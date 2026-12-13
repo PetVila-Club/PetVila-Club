@@ -5,6 +5,7 @@ export interface InvoiceRow {
   id: number; access_key: string; number: string; series: string; issued_at: string | null; entry_date: string | null;
   created_at: string; supplier_id: number | null; supplier: string; supplier_cnpj: string; total_cents: number;
   status: string; status_label: string; items: number | null; imported_by: string; error: string; warnings: number;
+  source?: 'xml' | 'pdf';
 }
 
 export interface InvoiceList {
@@ -72,7 +73,7 @@ export interface InvoiceDetail extends Omit<InvoiceRow, 'warnings'> {
     boxes?: BoxImpact[]; pricing_rule?: { id: string; label?: string }; analyzed_at?: string;
   };
   warnings: string[]; attempts: number; approved_by: string; approved_at: string | null; canceled_reason: string;
-  xml_size: number; is_locked: boolean;
+  xml_size: number; is_locked: boolean; has_pdf?: boolean; has_xml?: boolean;
   summary: {
     items: number; new: number; existing: number; ignored: number; with_issues: number; blocking: number;
     to_boxes: number; to_store: number; operational: number; fiscal_pending: number; pricing_pending: number;

@@ -10,3 +10,4 @@ whitenoise>=6.9,<7
 Pillow>=11,<13
 cryptography>=44,<47
 defusedxml>=0.7,<0.8
+pypdf>=6,<8

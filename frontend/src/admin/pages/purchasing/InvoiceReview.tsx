@@ -25,7 +25,8 @@ export default function InvoiceReview({ id, onClose }: { id: number; onClose: ()
   const blocking = (s?.blocking ?? 0) > 0;
   const footer = inv && (
     <>
-      <Btn size="sm" variant="ghost" onClick={() => downloadAdminFile(`/purchasing/invoices/${id}/xml/`, 'nfe.xml')}>Baixar XML</Btn>
+      {inv.has_xml && <Btn size="sm" variant="ghost" onClick={() => downloadAdminFile(`/purchasing/invoices/${id}/xml/?format=xml`, 'nfe.xml')}>Baixar XML</Btn>}
+      {inv.has_pdf && <Btn size="sm" variant="ghost" onClick={() => downloadAdminFile(`/purchasing/invoices/${id}/xml/?format=pdf`, 'danfe.pdf')}>Baixar PDF</Btn>}
       {inv.can.edit && !inv.is_locked && inv.status !== 'canceled' && (cancelText === null
         ? <Btn size="sm" variant="ghost" onClick={() => setCancelText('')}>Cancelar importação</Btn>
         : <span className="adm-row"><input placeholder="Motivo" value={cancelText} onChange={(e) => setCancelText(e.target.value)} />
@@ -46,6 +47,7 @@ export default function InvoiceReview({ id, onClose }: { id: number; onClose: ()
           <div className="adm-row" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
             <Badge tone={invoiceTone(inv.status)}>{inv.status_label}</Badge>
             {inv.environment === '2' && <Badge tone="danger">Homologação</Badge>}
+            {inv.source === 'pdf' && <Badge tone="warn">Lida do PDF</Badge>}
             <span className="adm-muted">Emissão {fmt.date(inv.issued_at)} · {fmt.money(inv.total_cents)} · chave <span className="adm-code">{inv.access_key}</span></span>
           </div>
           {inv.status === 'error' && <div className="adm-callout adm-callout--danger">{inv.error} {inv.can.edit && 'Corrija o que for preciso e clique em Reprocessar.'}</div>}
@@ -139,7 +141,7 @@ function ItemsTab({ inv, onChange }: { inv: InvoiceDetail; onChange: (d: Invoice
                   onChange={(e) => setSel(e.target.checked ? [...sel, l.id] : sel.filter((x) => x !== l.id))} /></td>}
                 <td>{l.line}</td>
                 <td><span className="adm-cell-title">{l.description}</span>
-                  <span className="adm-cell-sub">{l.supplier_code && `cód. ${l.supplier_code} · `}{l.gtin ? `EAN ${l.gtin}` : 'SEM GTIN'} · NCM {l.ncm || '—'}</span></td>
+                  <span className="adm-cell-sub">{l.supplier_code && `cód. ${l.supplier_code} · `}{l.gtin ? `EAN ${l.gtin}` : inv.source === 'pdf' ? 'EAN não vem no PDF' : 'SEM GTIN'} · NCM {l.ncm || '—'}</span></td>
                 <td>{l.action === 'ignore' ? <span className="adm-muted">Ignorado</span> : l.sku
                   ? <><span className="adm-cell-title">{l.sku.code}</span><span className="adm-cell-sub">{l.sku.name}{l.match_label ? ` · ${l.match_label}` : ''}</span></>
                   : <><Badge tone="info">Novo</Badge> <span className="adm-cell-sub">{l.commercial_name || 'sem nome'} · {l.category || 'sem categoria'}</span></>}</td>
@@ -453,7 +455,7 @@ function HistoryTab({ inv }: { inv: InvoiceDetail }) {
           <thead><tr><th>Quando</th><th>Tipo</th><th>SKU</th><th className="r">Qtd</th><th className="r">Custo unit.</th></tr></thead>
           <tbody>{inv.movements.map((m) => <tr key={m.id}><td>{new Date(m.created_at).toLocaleString('pt-BR')}</td><td>{m.kind}</td><td>{m.sku}</td><td className="r">{m.quantity}</td><td className="r">{fmt.money(m.unit_cost_cents)}</td></tr>)}</tbody>
         </table></div></>}
-      <span className="adm-muted">Importada por {inv.imported_by || '—'}{inv.approved_by ? ` · aprovada por ${inv.approved_by} em ${fmt.date(inv.approved_at)}` : ''} · {inv.attempts} processamento(s) · XML {Math.round(inv.xml_size / 1024)} KB guardado em área privada.</span>
+      <span className="adm-muted">Importada por {inv.imported_by || '—'}{inv.approved_by ? ` · aprovada por ${inv.approved_by} em ${fmt.date(inv.approved_at)}` : ''} · {inv.attempts} processamento(s) · {inv.source === 'pdf' ? 'PDF' : 'XML'} de {Math.round(inv.xml_size / 1024)} KB guardado em área privada.</span>
       <span className="adm-muted">{ACTION_LABEL.link}: EAN, código do fornecedor ou vínculo anterior. Semelhança de nome é só sugestão.</span>
     </div>
   );
