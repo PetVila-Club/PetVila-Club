@@ -93,3 +93,25 @@ O contador confirmou que o box sai com NF-e. A nota lista os produtos enviados, 
 - Validar com o contador o NCM dos produtos, que vem como "informado pelo fornecedor", e o CFOP de brinde no box.
 - Antes de ligar a baixa automática, cadastrar a receita de embalagem.
 - A consulta de notas emitidas contra o CNPJ (Focus MDe) ficou para uma etapa seguinte.
+
+## Importar pelo PDF (DANFE)
+
+Desde 13/12/2026, quando o fornecedor não manda o XML, a nota também entra pelo PDF do DANFE, nos layouts MOC 7.0 e NT 2026.010. O leitor (`apps/purchasing/nfe_pdf.py`, com a biblioteca pypdf) lê do texto do PDF:
+- a chave de acesso, de onde saem o número, a série e o CNPJ do fornecedor;
+- o nome do fornecedor e o destinatário;
+- as datas e o protocolo;
+- os totais e as duplicatas;
+- os itens: código, descrição, NCM, CFOP, unidade, quantidade, valor unitário, total e IPI.
+
+Um item só é aceito quando quantidade × unitário = total.
+
+O PDF não traz EAN, lotes nem todos os impostos de cada item, então:
+- a nota entra com o selo "Lida do PDF" e um aviso pedindo conferência;
+- a identificação dos produtos usa o código do fornecedor e os vínculos anteriores;
+- o IPI e o ICMS ST que não vierem por item são repartidos pelo valor de cada item, com aviso.
+
+O PDF fica guardado no banco, no campo `pdf_content`. PDF escaneado, protegido por senha, acima de 10 MB ou com mais de 30 páginas é recusado.
+
+Se o XML chegar depois:
+- se a nota ainda está em conferência, o XML substitui a leitura do PDF;
+- se a nota já foi aprovada, o XML fica guardado junto e os dados aprovados não mudam.

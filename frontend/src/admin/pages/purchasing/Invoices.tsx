@@ -28,8 +28,8 @@ export default function Invoices() {
   };
 
   const send = async (files: File[]) => {
-    const xml = files.filter((f) => /\.xml$/i.test(f.name) || f.type.includes('xml'));
-    if (!xml.length) { toast('Escolha arquivos .xml de NF-e.', 'error'); return; }
+    const xml = files.filter((f) => /\.(xml|pdf)$/i.test(f.name) || f.type.includes('xml') || f.type === 'application/pdf');
+    if (!xml.length) { toast('Escolha o XML ou o PDF (DANFE) da NF-e.', 'error'); return; }
     setBusy(true);
     try {
       const res = await uploadPurchaseXml(xml);
@@ -50,20 +50,20 @@ export default function Invoices() {
   return (
     <div className="adm-purchasing">
       <PageHeader title="Notas fiscais de compra"
-        subtitle="Importe o XML da NF-e do fornecedor. A nota passa por conferência antes de mexer em produto, custo, estoque ou preço." />
+        subtitle="Importe o XML ou o PDF (DANFE) da NF-e do fornecedor. A nota passa por conferência antes de mexer em produto, custo, estoque ou preço." />
 
       {canImport && (
         <Card className="adm-section">
           <div className={`adm-dropzone ${drag ? 'is-over' : ''}`}
             onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
             onDrop={(e) => { e.preventDefault(); setDrag(false); send(Array.from(e.dataTransfer.files)); }}>
-            <strong>Arraste aqui o XML da NF-e</strong>
+            <strong>Arraste aqui o XML ou o PDF da NF-e</strong>
             <span className="adm-muted">ou</span>
-            <Btn variant="primary" busy={busy} onClick={() => input.current?.click()}>Escolher arquivos XML</Btn>
-            <input ref={input} type="file" accept=".xml,text/xml,application/xml" multiple hidden
+            <Btn variant="primary" busy={busy} onClick={() => input.current?.click()}>Escolher arquivos</Btn>
+            <input ref={input} type="file" accept=".xml,.pdf,text/xml,application/xml,application/pdf" multiple hidden
               onChange={(e) => send(Array.from(e.target.files || []))} />
             <small className="adm-muted">
-              Até 20 arquivos por vez, 3 MB cada. Só notas modelo 55 emitidas para o CNPJ da PetVila
+              Até 20 arquivos por vez (XML até 3 MB, PDF até 10 MB). Prefira o XML: o PDF não traz EAN, lotes nem todos os impostos de cada item, e a leitura dele precisa de conferência. Só notas modelo 55 emitidas para o CNPJ da PetVila
               {data?.company_document ? ` (${data.company_document.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')})` : ''}.
               A mesma chave não entra duas vezes.
             </small>
@@ -106,7 +106,7 @@ export default function Invoices() {
 
       <Card className="adm-section" flush>
         {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : !data.invoices.length ? (
-          <EmptyState title="Nenhuma nota por aqui">Importe o primeiro XML acima. Ele fica guardado em área privada, nunca na loja.</EmptyState>
+          <EmptyState title="Nenhuma nota por aqui">Importe o primeiro XML ou PDF acima. Ele fica guardado em área privada, nunca na loja.</EmptyState>
         ) : (
           <div className="adm-table-wrap" style={{ opacity: loading ? 0.6 : 1 }}>
             <table className="adm-table">
@@ -122,6 +122,7 @@ export default function Invoices() {
                   <td className="r adm-num">{fmt.money(i.total_cents)}</td>
                   <td><Badge tone={invoiceTone(i.status)}>{i.status_label}</Badge>
                     {i.status === 'error' && i.error && <span className="adm-cell-sub adm-neg">{i.error.slice(0, 90)}</span>}
+                    {i.source === 'pdf' && <span className="adm-cell-sub"><Badge>PDF</Badge></span>}
                     {i.warnings > 0 && i.status !== 'error' && <span className="adm-cell-sub">{i.warnings} aviso(s)</span>}</td>
                   <td><span className="adm-cell-sub">{i.imported_by}<br />{fmt.date(i.created_at)}</span></td>
                 </tr>))}</tbody>

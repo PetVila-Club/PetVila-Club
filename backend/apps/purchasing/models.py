@@ -119,6 +119,9 @@ class PurchaseInvoice(TimeStampedModel):
     xml_content = models.TextField("XML original", blank=True)
     xml_sha256 = models.CharField("hash do XML", max_length=64, blank=True)
     xml_size = models.PositiveIntegerField("tamanho do XML", default=0)
+    # Nota lida do DANFE em PDF (13/12/2026): o PDF fica no banco; xml_content fica vazio até o XML chegar.
+    source = models.CharField("origem", max_length=4, choices=[("xml", "XML"), ("pdf", "PDF (DANFE)")], default="xml")
+    pdf_content = models.BinaryField("PDF original", blank=True, default=b"", editable=False)
     warnings = models.JSONField("avisos", default=list, blank=True)
     error = models.TextField("erro", blank=True)
     attempts = models.PositiveIntegerField("tentativas", default=1)
