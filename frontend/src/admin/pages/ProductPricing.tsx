@@ -120,9 +120,20 @@ function ProposalsCard({ list, onChanged }: { list: PriceProposalData[]; onChang
   const { me } = useAdmin();
   const { busy, run } = useAction();
   const [showAll, setShowAll] = useState(false);
+  const [sel, setSel] = useState<number[]>([]);
   const gestor = !!me?.roles.includes('gestor');
   const open = list.filter((p) => ['draft', 'in_review', 'approved'].includes(p.status));
   const shown = showAll ? list.slice(0, 30) : open;
+  const selectable = gestor ? shown.filter((p) => ['draft', 'in_review', 'approved'].includes(p.status)).map((p) => p.id) : [];
+  const picked = sel.filter((id) => selectable.includes(id));
+  const allPicked = selectable.length > 0 && picked.length === selectable.length;
+  const toggle = (id: number) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const bulk = () => run(async () => {
+    const r = await adminApi.post<{ done: number[]; errors: Record<string, string> }>('/pricing/proposals/bulk/', { ids: picked, action: 'approve_publish' });
+    setSel([]); onChanged();
+    const failed = Object.entries(r.errors);
+    if (failed.length) throw new Error(`${r.done.length} publicada(s). Não publicadas: ${failed.map(([id, msg]) => `#${id} ${msg}`).join(' · ')}`);
+  }, 'Propostas aprovadas e publicadas');
   const act = (p: PriceProposalData, verb: string, label: string) => {
     let note = '';
     if (verb === 'reject') {
@@ -134,14 +145,18 @@ function ProposalsCard({ list, onChanged }: { list: PriceProposalData[]; onChang
   return (
     <Card className="adm-section" flush title="Propostas de preço"
       subtitle="O financeiro propõe; o gestor aprova e publica. Só ao publicar o preço muda na loja, e o antes e depois ficam no histórico."
-      actions={<Btn size="sm" variant="ghost" onClick={() => setShowAll(!showAll)}>{showAll ? 'Só as abertas' : 'Ver todas'}</Btn>}>
+      actions={<span className="adm-row" style={{ gap: '0.4rem' }}>
+        {gestor && picked.length > 0 && <Btn size="sm" variant="primary" busy={busy} onClick={bulk}>Aprovar e publicar selecionadas ({picked.length})</Btn>}
+        <Btn size="sm" variant="ghost" onClick={() => setShowAll(!showAll)}>{showAll ? 'Só as abertas' : 'Ver todas'}</Btn></span>}>
       {!shown.length ? <p className="adm-cell-sub" style={{ padding: '1rem' }}>{showAll ? 'Nenhuma proposta ainda.' : 'Nenhuma proposta aguardando.'}</p> : (
         <div className="adm-table-wrap">
           <table className="adm-table">
-            <thead><tr><th>Produto</th><th>Mudança</th><th>Justificativa</th><th>Situação</th><th /></tr></thead>
+            <thead><tr>{gestor && <th style={{ width: 32 }}><input type="checkbox" aria-label="Selecionar todas" checked={allPicked} disabled={!selectable.length}
+              onChange={() => setSel(allPicked ? [] : selectable)} /></th>}<th>Produto</th><th>Mudança</th><th>Justificativa</th><th>Situação</th><th /></tr></thead>
             <tbody>
               {shown.map((p) => (
                 <tr key={p.id}>
+                  {gestor && <td>{selectable.includes(p.id) && <input type="checkbox" aria-label={`Selecionar ${p.sku_name}`} checked={picked.includes(p.id)} onChange={() => toggle(p.id)} />}</td>}
                   <td><div className="adm-cell-title">{p.sku_name}</div><div className="adm-cell-sub">{p.sku_code} · por {p.created_by ?? '—'}</div></td>
                   <td>{Object.keys(p.proposed).filter((k) => p.proposed[k] !== p.current[k]).map((k) => (
                     <div key={k} className="adm-cell-sub">{PRICE_LABEL[k] ?? k}: {fmtValue(k, p.current[k])} → <strong>{fmtValue(k, p.proposed[k])}</strong></div>

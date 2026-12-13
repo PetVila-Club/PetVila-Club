@@ -603,3 +603,30 @@ def test_box_unit_suggests_factor_from_taxable_unit_for_new_item(ready, staff):
     item = _item(inv, 1)
     assert item.sku_id is None and item.conversion_factor == 10 and services.whole_units(item) == 100
     assert any(i["key"] == "factor" and i["level"] == "warn" for i in item.issues)
+
+
+def test_new_products_go_live_when_bulk_approved_and_published(ready, staff, auth):
+    """Felipe, 13/12/2026: aprovar e publicar várias de uma vez; produto novo da nota vai para a loja no 1º preço,
+    mesmo sem peso, medidas e descrição (o frete usa o pacote padrão)."""
+    from apps.backoffice.models import PriceProposal
+
+    inv = _import(staff["financeiro"], build([{"name": "Mordedor de nylon grande", "unit": "12.00"},
+                                              {"name": "Mordedor de nylon pequeno", "unit": "8.00"}]))
+    services.approve(inv, staff["financeiro"])
+    skus = [_item(inv, n).sku for n in (1, 2)]
+    for s in skus:
+        assert s.product.is_active is False and not s.weight_g and not s.product.description
+    ids = list(PriceProposal.objects.filter(sku__in=skus).values_list("pk", flat=True))
+    assert len(ids) == 2
+    client = auth(staff["financeiro"])  # financeiro propõe, não aprova
+    r = client.post("/api/v1/admin/pricing/proposals/bulk/", {"ids": ids, "action": "approve_publish"}, format="json")
+    assert r.status_code == 403
+    client = auth(staff["gestor"])
+    r = client.post("/api/v1/admin/pricing/proposals/bulk/", {"ids": ids, "action": "approve_publish"}, format="json")
+    assert r.status_code == 200 and sorted(r.json()["done"]) == sorted(ids) and r.json()["errors"] == {}
+    for s in skus:
+        s.refresh_from_db()
+        s.product.refresh_from_db()
+        assert s.price_cents and s.product.is_active and s.is_active and s.sellable_in_store
+        assert s.missing_sale_data() == [] and "peso" in s.recommended_data()
+    assert PriceProposal.objects.filter(pk__in=ids, status="published").count() == 2

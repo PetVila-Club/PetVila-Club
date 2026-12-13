@@ -50,6 +50,12 @@ Para uma nota aprovada antes dessa regra, use **Gerar propostas de preço** na t
 
 A migração `purchasing/0003` passou os SKUs "só box" para "loja e boxes". Eles só aparecem na loja quando estão ativos, com preço e com estoque.
 
+## Aprovar em lote e ir para a loja (13/12/2026)
+
+- Em Financeiro › Preço dos produtos, o gestor marca as propostas (ou "selecionar todas") e usa **Aprovar e publicar selecionadas**. Uma proposta que falha não desfaz as outras, e o motivo aparece na mensagem.
+- Um produto criado pela nota (rascunho) fica **ativo na loja ao publicar o primeiro preço**. Um produto que já existia e foi desativado à mão não é reativado.
+- Peso, medidas e descrição **não bloqueiam mais a venda**: viram aviso no produto. Sem medidas, o frete usa o pacote padrão do Melhor Envio (300 g, 16×11×6 cm). Para aparecer na loja, o produto ainda precisa de preço e estoque.
+
 ## Regras de custo
 
 - O custo efetivo do item soma produtos, frete, seguro, outras despesas, IPI, ICMS ST, FCP ST e II, menos o desconto.

@@ -363,6 +363,7 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
         <label className="adm-check"><input type="checkbox" checked={s.sellable_in_store ?? true} onChange={(e) => set({ sellable_in_store: e.target.checked })} disabled={!canEdit} /> Vende na loja avulsa</label>
       </div>
       {s.id > 0 && s.missing_sale_data?.length > 0 && <div className="adm-callout adm-callout--warn">Bloqueado para venda: falta {s.missing_sale_data.join(', ')}.</div>}
+      {s.id > 0 && !s.missing_sale_data?.length && (s.recommended_data?.length ?? 0) > 0 && <div className="adm-callout">Pode vender, mas vale completar: {s.recommended_data!.join(', ')}. Sem medidas, o frete usa o pacote padrão.</div>}
       {s.id > 0 && canStock && s.is_active && (
         <div className="adm-stock-set">
           <label htmlFor={`stock-${s.id}`}>Quantidade disponível</label>
