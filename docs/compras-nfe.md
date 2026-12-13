@@ -56,6 +56,23 @@ A migração `purchasing/0003` passou os SKUs "só box" para "loja e boxes". Ele
 - Um produto criado pela nota (rascunho) fica **ativo na loja ao publicar o primeiro preço**. Um produto que já existia e foi desativado à mão não é reativado.
 - Peso, medidas e descrição **não bloqueiam mais a venda**: viram aviso no produto. Sem medidas, o frete usa o pacote padrão do Melhor Envio (300 g, 16×11×6 cm). Para aparecer na loja, o produto ainda precisa de preço e estoque.
 
+## Selecionar vários no admin (13/12/2026)
+
+Toda lista com ação item a item tem caixa de seleção e "selecionar todos". Ao marcar, aparece uma barra com as ações em lote. A ação roda item a item pelos mesmos endpoints, com as mesmas regras e permissões, e um item que falha não para os outros:
+- Produtos: ativar e desativar.
+- Preço dos produtos: aprovar e publicar.
+- Avaliações: publicar, despublicar, sinalizar e tirar o sinal.
+- Alertas: assumir e resolver, com uma solução para todos.
+- Atendimento: atribuir responsável e concluir.
+- Fotos dos assinantes: aprovar, tirar do mural e voltar ao mural.
+- Aprovações dos agentes: aprovar e recusar.
+- Boards: tirar do board e voltar ao board; na curadoria, aprovar os kits sem pendência e fechar os aprovados. Cada coluna tem o próprio "selecionar todos".
+- Contas a pagar: marcar pagas pelo valor, na data escolhida.
+- Cupons: ativar e desativar.
+- Vendas e cobranças: já tinha (exportar e conferir no Asaas).
+
+Peças comuns em `frontend/src/admin/ui.tsx`: `useSelection`, `SelectAllBox`, `SelectBox`, `BulkBar` e `useBulk`.
+
 ## Regras de custo
 
 - O custo efetivo do item soma produtos, frete, seguro, outras despesas, IPI, ICMS ST, FCP ST e II, menos o desconto.

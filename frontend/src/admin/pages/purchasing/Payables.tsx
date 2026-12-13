@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Option } from '../../api';
 import { adminApi, useAdminApi } from '../../api';
-import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, Tabs, useAction } from '../../ui';
+import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, SelectAllBox, SelectBox, Tabs, useAction, useBulk, useSelection } from '../../ui';
 import type { Payable } from './types';
 
 interface PayablesData {
@@ -18,6 +18,15 @@ export default function Payables() {
   const [acting, setActing] = useState<{ p: Payable; verb: 'pay' | 'cancel' | 'reopen' } | null>(null);
   const [creating, setCreating] = useState(false);
   const { data, error, loading, reload } = useAdminApi<PayablesData>(`/admin/purchasing/payables/?status=${filter}&supplier=${supplier}`);
+  const sel = useSelection((data?.payables ?? []).filter((p) => p.status === 'open').map((p) => p.id));
+  const bulk = useBulk();
+  const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
+  const payAll = async () => {
+    const amount = (id: number) => data?.payables.find((p) => p.id === id)?.amount_cents ?? null;
+    await bulk.run(sel.selected, (id) => adminApi.post(`/purchasing/payables/${id}/pay/`, { paid_on: paidOn, paid_cents: amount(id), note: 'Baixa em lote' }), 'Contas marcadas como pagas');
+    sel.clear();
+    reload();
+  };
   return (
     <div className="adm-purchasing">
       <PageHeader title="Contas a pagar" subtitle="Duplicatas das notas de compra aprovadas e lançamentos manuais. Marcar como paga não lança despesa de novo: a mercadoria entra no Resultado pelo custo do produto vendido."
@@ -33,12 +42,19 @@ export default function Payables() {
         <select value={supplier} onChange={(e) => setSupplier(e.target.value)} aria-label="Fornecedor"><option value="">Todos os fornecedores</option>
           {data?.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
       </div>
+      <BulkBar sel={sel}>
+        <span className="adm-muted">Pagas em</span>
+        <input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} aria-label="Pagas em" />
+        <Btn size="sm" variant="primary" busy={bulk.busy} onClick={payAll}
+          title="Cada conta fica paga pelo valor dela. Para valor diferente, use Marcar paga na linha.">Marcar pagas pelo valor</Btn>
+      </BulkBar>
       <Card className="adm-section" flush>
         {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : !data.payables.length ? <EmptyState title="Nada por aqui" /> : (
           <div className="adm-table-wrap" style={{ opacity: loading ? 0.6 : 1 }}><table className="adm-table">
-            <thead><tr><th>Vencimento</th><th>Fornecedor</th><th>Documento</th><th>Tipo</th><th className="r">Valor</th><th>Situação</th><th /></tr></thead>
+            <thead><tr>{filter === 'open' && <th className="adm-check"><SelectAllBox sel={sel} /></th>}<th>Vencimento</th><th>Fornecedor</th><th>Documento</th><th>Tipo</th><th className="r">Valor</th><th>Situação</th><th /></tr></thead>
             <tbody>{data.payables.map((p) => (
               <tr key={p.id}>
+                {filter === 'open' && <td className="adm-check">{p.status === 'open' && <SelectBox sel={sel} id={p.id} label={p.document || p.description} />}</td>}
                 <td className="adm-nowrap">{fmt.date(p.due_date)}{p.days_to_due !== null && p.days_to_due >= 0 && p.days_to_due <= 7 && <span className="adm-cell-sub">em {p.days_to_due} dia(s)</span>}</td>
                 <td>{p.supplier || '—'}</td>
                 <td><span className="adm-cell-title">{p.document || '—'}</span><span className="adm-cell-sub">{p.invoice_number ? `NF-e ${p.invoice_number}` : p.description}</span></td>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { dateTime } from '../../lib/format';
 import { adminApi, useAdminApi } from '../api';
 import type { Option } from '../api';
-import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, PageHeader, useAction } from '../ui';
+import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, PageHeader, SelectAllBox, SelectBox, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
 interface TicketRow {
   id: number; protocol: string; kind: string; kind_label: string; status: string; status_label: string; subject: string;
@@ -105,6 +105,17 @@ export default function Support() {
   if (kind) params.set('kind', kind);
   if (q.trim()) params.set('q', q.trim());
   const { data, error, loading, reload } = useAdminApi<TicketList>(`/admin/tickets/?${params}`);
+  const { me } = useAdmin();
+  const sel = useSelection((data?.tickets ?? []).filter((t) => t.status !== 'closed' && t.status !== 'resolved').map((t) => t.id));
+  const bulk = useBulk();
+  const [assignee, setAssignee] = useState('');
+  const [resolution, setResolution] = useState('');
+  const bulkPatch = async (payload: Record<string, unknown>, done: string) => {
+    await bulk.run(sel.selected, (id) => adminApi.patch(`/tickets/${id}/`, payload), done);
+    sel.clear();
+    setResolution('');
+    reload();
+  };
 
   return (
     <div>
@@ -124,13 +135,24 @@ export default function Support() {
           <option value="">Todos os assuntos</option>{data?.kinds.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
         </select>
       </div>
+      <BulkBar sel={sel}>
+        <select value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Responsável">
+          <option value="">Responsável…</option><option value={String(me.id)}>Eu</option>
+          {data?.team.filter((u) => u.id !== me.id).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select>
+        <Btn size="sm" busy={bulk.busy} disabled={!assignee} onClick={() => bulkPatch({ assigned_to: Number(assignee) }, 'Responsável definido')}>Atribuir</Btn>
+        <input placeholder="Solução (vale para todas)" value={resolution} onChange={(e) => setResolution(e.target.value)} style={{ minWidth: 220 }} />
+        <Btn size="sm" variant="primary" busy={bulk.busy} disabled={!resolution.trim()}
+          onClick={() => bulkPatch({ status: 'resolved', resolution }, 'Solicitações concluídas')}>Concluir</Btn>
+      </BulkBar>
       <Card className="adm-section" flush>
         {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : data.tickets.length === 0 ? <EmptyState title="Nenhuma solicitação neste filtro" /> : (
           <div className="adm-table-wrap" style={{ opacity: loading ? 0.6 : 1 }}>
             <table className="adm-table">
-              <thead><tr><th>Protocolo</th><th>Assunto</th><th>Cliente</th><th>Responsável</th><th>Prazo</th><th>Situação</th></tr></thead>
+              <thead><tr><th className="adm-check"><SelectAllBox sel={sel} /></th><th>Protocolo</th><th>Assunto</th><th>Cliente</th><th>Responsável</th><th>Prazo</th><th>Situação</th></tr></thead>
               <tbody>{data.tickets.map((t) => (
                 <tr key={t.id} className="is-click" onClick={() => setOpen(t.id)}>
+                  <td className="adm-check">{t.status !== 'closed' && t.status !== 'resolved' && <SelectBox sel={sel} id={t.id} label={t.protocol} />}</td>
                   <td className="adm-cell-title">{t.protocol}<div className="adm-cell-sub">{fmt.date(t.created_at)}</div></td>
                   <td>{t.subject}<div className="adm-cell-sub">{t.kind_label}{t.reference && ` · ${t.reference}`}</div></td>
                   <td>{t.customer.name}<div className="adm-cell-sub">{t.customer.email}</div></td>

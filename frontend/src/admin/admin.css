@@ -519,3 +519,8 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-purchasing .adm-drawer .adm-cell-title, .adm-purchasing .adm-drawer .adm-cell-sub { display: block; }
 .adm-purchasing .adm-table .adm-badge { white-space: normal; line-height: 1.3; }
 .adm-purchasing .adm-table td:has(> .adm-cell-title) { min-width: 13rem; }
+
+/* Ações em lote (seleção de várias linhas) */
+.adm-bulkbar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; padding: 0.6rem 0.9rem; margin: 0.75rem 0;
+  border: 1px solid var(--a-line-2); border-radius: 10px; background: var(--a-surface-2); position: sticky; top: 0.5rem; z-index: 5; }
+.adm-table td.adm-check, .adm-table th.adm-check { width: 34px; padding-right: 0; }
