@@ -23,13 +23,15 @@ interface SupplierRep { total_cents: number; rows: { supplier_id: number | null;
 interface BoxesRep { plans: { plan_id: number; plan: string; budget_cents: number | null; planned_cents: number | null; planned_min_cents: number | null; planned_max_cents: number | null; realized_avg_cents: number | null; realized_min_cents: number | null; realized_max_cents: number | null; kits: number; difference_cents: number | null; lots: { month: string; kits: number; avg_cents: number }[]; price_cents: number | null; breakdown: { contribution_margin: number | null } | null; target_bp: number; alerts: { level: string; text: string }[] }[] }
 interface Alert { kind: string; level: 'warn' | 'info' | 'danger'; text: string; sku_id?: number; invoice_id?: number }
 
+const CONCEPT_LABEL: Record<string, string> = { aquisicao: 'Aquisição', desembolso: 'Desembolso', estoque: 'Capital em estoque', cmv: 'CMV', consumo: 'Consumo', perdas: 'Perdas' };
+
 /** Compras › Custos e aquisições: a Central de Custos. */
 export default function CostCentral() {
   const [view, setView] = useState<View>('geral');
   const [period, setPeriod] = useState('365');
   const q = periodQuery(period);
   return (
-    <div>
+    <div className="adm-purchasing">
       <PageHeader title="Custos e aquisições"
         subtitle="Quanto foi comprado, quanto foi pago, quanto está parado em estoque e quanto virou custo do que foi vendido. Cada número tem uma origem só."
         actions={<select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Período">{PERIOD_OPTIONS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}</select>} />
@@ -76,7 +78,7 @@ function General({ q }: { q: string }) {
               <span className="adm-num">{fmt.money(s.acquired_cents)}</span></div>))}</div>)}
       </Card>
       <Card title="O que cada número significa">
-        <dl className="adm-defs">{Object.entries(data.concepts).map(([key, text]) => <div key={key}><dt>{key}</dt><dd>{text}</dd></div>)}</dl>
+        <dl className="adm-defs">{Object.entries(data.concepts).map(([key, text]) => <div key={key}><dt>{CONCEPT_LABEL[key] || key}</dt><dd>{text}</dd></div>)}</dl>
       </Card>
     </div>
   );

@@ -19,6 +19,7 @@ from apps.core.services import Roles, audit, has_role, require_role
 
 from . import payables as payables_svc
 from . import receiving, services
+from .nfe_xml import dec
 from .models import (Allocation, Destination, GoodsReceipt, Payable, PurchaseInvoice, PurchaseInvoiceItem, Supplier,
                      SupplierProductLink)
 
@@ -59,9 +60,9 @@ def _item_dict(i: PurchaseInvoiceItem) -> dict:
     return {
         "id": i.pk, "line": i.line, "supplier_code": i.supplier_code, "description": i.description, "gtin": i.gtin,
         "gtin_raw": (i.taxes or {}).get("gtin_raw", ""), "gtin_tax": i.gtin_tax, "ncm": i.ncm, "cest": i.cest,
-        "cfop": i.cfop, "origin": i.origin, "commercial_unit": i.commercial_unit, "quantity": str(i.quantity.normalize()),
-        "unit_value": str(i.unit_value.normalize()), "tax_unit": i.tax_unit,
-        "tax_quantity": str(i.tax_quantity.normalize()) if i.tax_quantity is not None else None,
+        "cfop": i.cfop, "origin": i.origin, "commercial_unit": i.commercial_unit, "quantity": dec(i.quantity),
+        "unit_value": dec(i.unit_value), "tax_unit": i.tax_unit,
+        "tax_quantity": dec(i.tax_quantity) if i.tax_quantity is not None else None,
         **_money_fields(i, ("total_cents", "discount_cents", "freight_cents", "insurance_cents", "other_cents",
                             "ipi_cents", "icms_st_cents", "fcp_st_cents", "icms_cents", "pis_cents", "cofins_cents",
                             "allocated_cents", "credit_cents", "effective_total_cents", "effective_unit_cents",
@@ -71,8 +72,8 @@ def _item_dict(i: PurchaseInvoiceItem) -> dict:
         "sku": {"id": sku.pk, "code": sku.code, "name": sku.display_name, "purpose": sku.purpose,
                 "is_active": sku.is_active and sku.product.is_active, "ncm": sku.ncm, "ncm_status": sku.ncm_status,
                 "tracks_lots": sku.tracks_lots} if sku else None,
-        "suggestions": i.suggestions, "conversion_factor": str(i.conversion_factor.normalize()),
-        "billed_units": str((i.quantity * i.conversion_factor).normalize()), "whole_units": services.whole_units(i),
+        "suggestions": i.suggestions, "conversion_factor": dec(i.conversion_factor),
+        "billed_units": dec((i.quantity * i.conversion_factor)), "whole_units": services.whole_units(i),
         "received_units": i.received_units, "remaining_units": receiving.remaining_units(i),
         "destination": i.destination, "destination_label": i.get_destination_display(),
         "category_id": i.category_id, "category": i.category.name if i.category_id else "",
@@ -349,7 +350,7 @@ def supplier_detail(request, pk: int):
         _save_supplier(s, request.data, request.user)
     links = [{"id": ln.pk, "supplier_code": ln.supplier_code, "gtin": ln.gtin, "description": ln.description,
               "sku_id": ln.sku_id, "sku_code": ln.sku.code, "sku_name": ln.sku.display_name,
-              "conversion_factor": str(ln.conversion_factor.normalize()), "last_cost_cents": ln.last_cost_cents}
+              "conversion_factor": dec(ln.conversion_factor), "last_cost_cents": ln.last_cost_cents}
              for ln in SupplierProductLink.objects.filter(supplier=s).select_related("sku__product")]
     invs = [_invoice_row(i) for i in s.invoices.annotate(n_items=Count("items")).order_by("-issued_at")[:100]]
     pays = [payables_svc.payable_dict(p) for p in s.payables.select_related("invoice").order_by("due_date")[:200]]

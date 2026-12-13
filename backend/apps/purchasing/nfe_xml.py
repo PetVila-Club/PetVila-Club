@@ -334,3 +334,11 @@ def parse(data: bytes) -> ParsedInvoice:
         authorized_at=_parse_dt(_text(prot, "dhRecbto")) if prot is not None else None, status_code=status_code,
         additional_info=_text(inf, "infAdic/infCpl")[:4000], warnings=warnings,
     )
+
+
+def dec(value) -> str:
+    """Decimal sem notação científica e sem zeros à direita (10, 2.5), para telas e mensagens."""
+    if value is None:
+        return ""
+    text = format(Decimal(value).normalize(), "f")
+    return text

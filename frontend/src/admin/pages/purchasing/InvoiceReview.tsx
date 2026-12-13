@@ -40,9 +40,9 @@ export default function InvoiceReview({ id, onClose }: { id: number; onClose: ()
   );
 
   return (
-    <Drawer open wide title={title} onClose={onClose} footer={footer || undefined}>
+    <Drawer open wide xl title={title} onClose={onClose} footer={footer || undefined}>
       {error ? <ErrorBox error={error} retry={reload} /> : !inv ? <Loading /> : (
-        <div className="adm-grid">
+        <div className="adm-grid adm-purchasing">
           <div className="adm-row" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
             <Badge tone={invoiceTone(inv.status)}>{inv.status_label}</Badge>
             {inv.environment === '2' && <Badge tone="danger">Homologação</Badge>}

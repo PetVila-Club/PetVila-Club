@@ -30,6 +30,7 @@ from apps.core.exceptions import ConflictError, DomainError
 from apps.core.services import Roles, audit, get_setting, has_role, raise_alert, require_role
 
 from . import nfe_xml
+from .nfe_xml import dec
 from .models import (BOX_DESTINATIONS, NON_COMMERCIAL_DESTINATIONS, SELLABLE_DESTINATIONS, Allocation, Destination,
                      Payable, PurchaseInvoice, PurchaseInvoiceItem, Supplier, SupplierProductLink)
 
@@ -196,9 +197,12 @@ CATEGORY_KEYWORDS = [
     # (palavras na descrição, slug da categoria). A primeira que bater vale. Só sugestão: a pessoa confirma.
     (("caixa de papelao", "caixa papelao", "papel seda", "papel de seda", "fita adesiva", "fita durex", "etiqueta",
       "envelope", "plastico bolha", "saco plastico", "embalagem", "lacre", "caixa correio"), "insumos-operacionais"),
+    # Materiais sintéticos e brinquedos antes dos naturais: "mordedor nylon osso" é resistente, não natural.
+    (("nylon", "kong", "latex", "resistente"), "mordedor-resistente"),
+    (("bola", "corda", "pelucia", "brinquedo", "frisbee", "recheavel", "interativo"), "brinquedos"),
     (("chifre", "casco", "traqueia", "orelha", "osso", "costela", "pizzle", "vergalho", "nervo", "bully", "biobone",
-      "tendao", "pe de galinha", "mordedor natural"), "mordedor-natural"),
-    (("mordedor", "nylon", "borracha", "kong", "latex"), "mordedor-resistente"),
+      "tendao", "pe de galinha", "couro", "mordedor natural"), "mordedor-natural"),
+    (("mordedor", "borracha"), "mordedor-resistente"),
     (("shampoo", "sabonete", "lenco umedecido", "condicionador", "saquinho", "higien", "tapete higienico",
       "colonia", "perfume"), "higiene"),
     (("escova", "rasqueadeira", "hidratante", "pente", "cortador de unha", "protetor de patas"), "cuidado-bem-estar"),
@@ -206,7 +210,6 @@ CATEGORY_KEYWORDS = [
     (("racao",), "racoes"),
     (("snack natural", "petisco natural", "desidratad", "liofilizad", "chips de"), "snack-natural"),
     (("bifinho", "snack", "petisco", "biscoito", "palito"), "snack-convencional"),
-    (("bola", "corda", "pelucia", "brinquedo", "frisbee", "recheavel", "interativo"), "brinquedos"),
     (("coleira", "guia", "peitoral", "comedouro", "bebedouro", "cama", "caminha", "roupa"), "acessorios"),
 ]
 
@@ -334,6 +337,12 @@ def match_item(invoice, item) -> None:
             item.action = Item.Action.CREATE
         item.sku, item.match_method = None, ""
         item.suggestions = similar_skus(item.description)
+        # Caixa na nota e unidade na tributação (ex.: 10 CX e 100 UN): sugere o fator, sempre para conferir.
+        if (item.conversion_factor == 1 and item.tax_quantity and item.quantity and item.tax_unit
+                and _norm(item.tax_unit) != _norm(item.commercial_unit)):
+            ratio = item.tax_quantity / item.quantity
+            if ratio > 1 and ratio == ratio.to_integral_value():
+                item.conversion_factor = ratio
 
 
 def _issues(invoice, item) -> list[dict]:
@@ -356,8 +365,11 @@ def _issues(invoice, item) -> list[dict]:
         out.append({"level": "danger", "key": "fraction",
                     "text": f"{_units(item)} unidades vendáveis: ajuste o fator de conversão para um número inteiro."})
     if item.conversion_factor != 1 and item.action != Item.Action.IGNORE:
-        out.append({"level": "info", "key": "factor",
-                    "text": f"1 {item.commercial_unit or 'un'} da nota = {item.conversion_factor.normalize()} unidades."})
+        suggested = not item.sku_id and item.tax_quantity and item.quantity and \
+            item.conversion_factor == item.tax_quantity / item.quantity
+        out.append({"level": "warn" if suggested else "info", "key": "factor",
+                    "text": f"1 {item.commercial_unit or 'un'} da nota = {dec(item.conversion_factor)} unidades"
+                            + (f" (sugerido pela unidade tributável {item.tax_unit}: confira)." if suggested else ".")})
     sku = item.sku
     if not item.ncm:
         out.append({"level": "warn", "key": "no_ncm", "text": "Nota sem NCM para este item."})
@@ -846,7 +858,7 @@ def _create_product(invoice, item, user) -> SKU:
         is_active=not commercial,
     )
     factor = item.conversion_factor
-    unit = "1 unidade" if factor == 1 else f"1 unidade (caixa com {factor.normalize()} na compra)"
+    unit = "1 unidade" if factor == 1 else f"1 unidade (caixa com {dec(factor)} na compra)"
     sku = SKU.objects.create(
         product=product, code=next_sku_code(item.category), unit_description=unit[:80],
         gtin=item.gtin if factor == 1 else (item.gtin_tax if item.gtin_tax != item.gtin else ""),

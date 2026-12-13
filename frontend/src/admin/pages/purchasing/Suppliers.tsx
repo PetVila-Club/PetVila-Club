@@ -22,7 +22,7 @@ export default function Suppliers() {
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const { data, error, loading, reload } = useAdminApi<{ suppliers: SupplierRow[]; can_edit: boolean }>(`/admin/purchasing/suppliers/?q=${encodeURIComponent(q)}`);
   return (
-    <div>
+    <div className="adm-purchasing">
       <PageHeader title="Fornecedores" subtitle="Criados pelo CNPJ da nota ou à mão. Guardam o vínculo entre o código do fornecedor e o produto PetVila."
         actions={data?.can_edit && <Btn variant="primary" onClick={() => setEditing('new')}>Novo fornecedor</Btn>} />
       <div className="adm-row adm-section"><input className="adm-search" type="search" placeholder="Nome ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} /></div>

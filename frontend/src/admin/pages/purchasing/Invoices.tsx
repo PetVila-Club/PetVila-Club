@@ -48,7 +48,7 @@ export default function Invoices() {
 
   const canImport = !!data?.can_import;
   return (
-    <div>
+    <div className="adm-purchasing">
       <PageHeader title="Notas fiscais de compra"
         subtitle="Importe o XML da NF-e do fornecedor. A nota passa por conferência antes de mexer em produto, custo, estoque ou preço." />
 

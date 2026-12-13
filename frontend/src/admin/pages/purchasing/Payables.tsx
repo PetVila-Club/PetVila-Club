@@ -19,7 +19,7 @@ export default function Payables() {
   const [creating, setCreating] = useState(false);
   const { data, error, loading, reload } = useAdminApi<PayablesData>(`/admin/purchasing/payables/?status=${filter}&supplier=${supplier}`);
   return (
-    <div>
+    <div className="adm-purchasing">
       <PageHeader title="Contas a pagar" subtitle="Duplicatas das notas de compra aprovadas e lançamentos manuais. Marcar como paga não lança despesa de novo: a mercadoria entra no Resultado pelo custo do produto vendido."
         actions={<Btn variant="primary" onClick={() => setCreating(true)}>Nova conta</Btn>} />
       {data && <div className="adm-grid adm-grid--kpi adm-section">

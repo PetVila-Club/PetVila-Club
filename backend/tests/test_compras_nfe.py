@@ -572,3 +572,11 @@ def test_purchase_never_hits_result_until_sold_or_consumed(ready, staff):
     services.approve(inv, staff["financeiro"])
     receiving.receive(inv, [{"item": _item(inv, 1).pk, "units": 5}], staff["operacao"], key="d1")
     assert month_result(timezone.localdate())["lines"] == before
+
+
+def test_box_unit_suggests_factor_from_taxable_unit_for_new_item(ready, staff):
+    inv = _import(staff["financeiro"], build([{"name": "Palito couro cx c/10", "qty": 10, "unit": "45.00",
+                                               "unit_name": "CX", "qtrib": 100, "tax_unit": "UN"}], number=880))
+    item = _item(inv, 1)
+    assert item.sku_id is None and item.conversion_factor == 10 and services.whole_units(item) == 100
+    assert any(i["key"] == "factor" and i["level"] == "warn" for i in item.issues)

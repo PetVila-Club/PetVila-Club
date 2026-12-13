@@ -1,0 +1,95 @@
+# Compras via NF-e e Central de Custos
+
+O pedido veio em 13/12/2026, no PDR "Automação de cadastro, estoque e precificação via NF-e", com o complemento "Central de Custos e Aquisições". Todas as decisões D1 a D12 foram aprovadas pelo Felipe.
+
+## Onde fica no /admin
+
+- **Operação › Compras**
+  - **Notas fiscais**: importação de XML (arrastar ou escolher, até 20 por vez), histórico com filtros e a conferência de cada nota.
+  - **Fornecedores**: cadastro, vínculo do código do fornecedor com o SKU, notas e contas de cada um.
+  - **Custos e aquisições**: a Central de Custos. Tem visão geral, agrupamento por dimensão, fornecedores, boxes (previsto x realizado), histórico do produto e alertas, com exportação em CSV que abre no Excel.
+  - **Estoque valorizado**: valor por situação, insumos e receita de embalagem, baixas e perdas.
+- **Financeiro › Contas a pagar**: duplicatas das notas e lançamentos manuais.
+- **Configurações › Categorias de produto**: prefixo do SKU e desconto de assinante sugerido.
+- **Produto › SKU**: EAN, CEST, situação do NCM, destinação e último custo.
+
+## Fluxo de uma nota
+
+1. **Importar.** O XML é lido com defusedxml, sem DTD nem entidades externas, até 3 MB. A importação é recusada se:
+   - a nota não for modelo 55;
+   - a nota for para outro CNPJ que não o da PetVila (Configurações › Nota fiscal);
+   - a chave for inválida;
+   - a chave já tiver sido importada.
+
+   Uma nota que falha no meio fica com a situação "Erro" e pode ser reprocessada. O XML fica guardado no banco, nunca em /media.
+2. **Conferir.** Cada item é identificado nesta ordem: EAN, código do fornecedor, EAN da unidade tributável (com fator) e vínculo anterior. Nome parecido aparece só como sugestão. Para cada item a tela mostra:
+   - as pendências;
+   - o fator de conversão (a caixa vira unidades);
+   - a destinação;
+   - a categoria e o nome sugeridos (a marca só é preenchida quando já existe no cadastro);
+   - o custo efetivo;
+   - o preço sugerido;
+   - o impacto nos boxes.
+
+   É possível editar vários itens de uma vez.
+3. **Aprovar.** Na aprovação:
+   - o fornecedor é criado;
+   - os produtos novos são criados em **rascunho** (inativos) com o código PREFIXO-00001;
+   - os vínculos são gravados;
+   - as propostas de preço vão para Financeiro › Preço dos produtos (nada é publicado);
+   - as contas a pagar são criadas.
+
+   Nada mexe no estoque nem no custo ainda.
+4. **Receber.** A chegada física é registrada separadamente, e pode ser parcial, com lote e validade. Só aqui entra no estoque e o custo médio muda (D4). O recebimento pode ser estornado com motivo.
+
+## Regras de custo
+
+- O custo efetivo do item soma produtos, frete, seguro, outras despesas, IPI, ICMS ST, FCP ST e II, menos o desconto.
+- O que a nota não distribuiu entre os itens, mais o frete e outros custos de fora da nota (CT-e), é rateado. O rateio padrão é por valor e pode ser por quantidade, peso ou manual (D3).
+- No Simples Nacional não há crédito (D2). Se o regime mudar, a configuração `purchase_tax_credits` (por exemplo `["ipi"]`) tira esses impostos do custo.
+- A tela mostra se o custo dos itens fecha com o total da nota mais os extras.
+- O custo médio ponderado móvel vira `SKU.cost_cents` (D1). O histórico fica em SkuCostChange.
+
+## Sem dupla contagem
+
+- No Resultado, a mercadoria entra pelo CMV congelado no pedido ou no box. Pagar a conta não lança despesa.
+- Brinde, uso interno, insumo e perda saem do estoque como consumo ao custo médio e entram no Resultado como despesa, nunca como CMV (D9).
+- A receita de embalagem (D7) está **desligada** por padrão (`packaging_consumption_enabled`). Quando ligada, cada envio baixa os insumos e o Resultado deixa de usar os custos de embalagem por box e por pedido cadastrados em Custos.
+- No Estoque valorizado, cada unidade cai numa faixa só, e a tela confere a soma com o físico.
+
+## NF-e do box
+
+O contador confirmou que o box sai com NF-e. A nota lista os produtos enviados, e o valor do ciclo é repartido pelo custo de cada um, como já era feito. O texto desse rateio vai nas informações complementares. Antes de emitir, a Expedição avisa (sem bloquear) quando há brinde no envio, porque o CFOP de bonificação deve ser confirmado com o contador, e quando há NCM divergente ou não validado.
+
+## Permissões
+
+| Ação | Quem |
+|---|---|
+| Importar, conferir e aprovar | gestor e financeiro |
+| Ver notas | também operação e curadoria |
+| Receber e estornar | gestor e operação |
+| Central de Custos e Contas a pagar | gestor e financeiro |
+| Baixas | gestor e operação |
+| Receita de embalagem | gestor |
+
+## Configurações novas (Configurações › Operação e integrações)
+
+- `purchase_tax_credits`, `purchase_auto_publish_prices` (desligado, D12) e `packaging_consumption_enabled`.
+- `purchase_alert_cost_increase` (10%), `purchase_alert_margin_drop` (5 p.p.), `purchase_alert_low_turnover_days` (90), `purchase_alert_stock_capital_cents` (0 = sem limite) e `purchase_alert_supplier_share` (50%).
+
+## Banco de dados
+
+- App novo `apps.purchasing`: Supplier, PurchaseInvoice, PurchaseInvoiceItem, SupplierProductLink, GoodsReceipt, GoodsReceiptLine, SkuCostChange, Payable e ConsumptionRule.
+- catalog 0009/0010:
+  - Category.member_discount_bp e sku_prefix;
+  - SKU.gtin, cest, ncm_status, purpose e last_cost_cents;
+  - as categorias Rações, Acessórios e Insumos operacionais, e Snacks convencionais se ainda não existir;
+  - os prefixos.
+- inventory 0002: StockMovement.unit_cost_cents, cost_category, operation, e os tipos consumo e estorno.
+
+## Pendências do Felipe
+
+- Preencher o desconto de assinante de cada categoria. Sem ele, o preço de membro fica pendente (D5).
+- Validar com o contador o NCM dos produtos, que vem como "informado pelo fornecedor", e o CFOP de brinde no box.
+- Antes de ligar a baixa automática, cadastrar a receita de embalagem.
+- A consulta de notas emitidas contra o CNPJ (Focus MDe) ficou para uma etapa seguinte.

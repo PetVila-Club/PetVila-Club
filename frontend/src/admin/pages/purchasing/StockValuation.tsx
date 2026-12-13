@@ -23,7 +23,7 @@ const PURPOSE: Record<string, string> = { store: 'Loja', box: 'Boxes', store_box
 export default function StockValuation() {
   const [view, setView] = useState<View>('valor');
   return (
-    <div>
+    <div className="adm-purchasing">
       <PageHeader title="Estoque valorizado" subtitle="Quanto dinheiro está em mercadoria, onde ele está e quanto saiu como insumo, brinde, uso interno ou perda." />
       <Tabs<View> value={view} onChange={setView} items={[{ value: 'valor', label: 'Valor por situação' }, { value: 'insumos', label: 'Insumos e embalagem' }, { value: 'baixas', label: 'Baixas e perdas' }]} />
       <div className="adm-section">
