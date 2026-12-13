@@ -300,32 +300,55 @@ def test_incomplete_pricing_rule_is_flagged_not_invented(seeded, staff):
 # ---------------------------------------------------------------- destinação, boxes e insumos
 
 
-def test_box_only_and_store_and_box_destinations(ready, staff, api):
+def test_box_item_is_also_priced_and_sold_in_store(ready, staff, api):
+    """Felipe, 13/12/2026: o produto que vai para o box também é vendido na loja, então nasce com preço de loja."""
     inv = _import(staff["financeiro"], build([{"name": "Osso natural grande", "unit": "9.00"},
                                               {"name": "Osso natural pequeno", "unit": "6.00"}]))
     services.update_item(_item(inv, 1), {"destination": "box"}, staff["financeiro"])
     services.update_item(_item(inv, 2), {"destination": "store_box"}, staff["financeiro"])
     services.analyze(inv, keep_choices=True)
-    assert _item(inv, 1).pricing["applies"] is False and _item(inv, 1).pricing["box"] is True
+    assert _item(inv, 1).destination == "store_box"  # "só box" vira loja e boxes
+    assert _item(inv, 1).pricing["applies"] is True and _item(inv, 1).pricing["box"] is True
     assert _item(inv, 2).pricing["applies"] is True
     services.approve(inv, staff["financeiro"])
-    only_box, both = _item(inv, 1).sku, _item(inv, 2).sku
-    assert only_box.purpose == "box" and only_box.sellable_in_store is False
-    assert both.purpose == "store_box" and both.sellable_in_store is True
-    for s in (only_box, both):
+    first, both = _item(inv, 1).sku, _item(inv, 2).sku
+    for s in (first, both):
+        assert s.purpose == "store_box" and s.sellable_in_store is True
+        assert s.price_proposals.count() == 1
         s.product.is_active = True
         s.product.save()
-    slugs = {p["slug"] for p in api.get("/api/v1/catalog/products/?search=Osso natural").json()["results"]} \
-        if isinstance(api.get("/api/v1/catalog/products/?search=Osso natural").json(), dict) else \
-        {p["slug"] for p in api.get("/api/v1/catalog/products/?search=Osso natural").json()}
-    assert both.product.slug in slugs and only_box.product.slug not in slugs
+    res = api.get("/api/v1/catalog/products/?search=Osso natural").json()
+    slugs = {p["slug"] for p in (res["results"] if isinstance(res, dict) else res)}
+    assert both.product.slug in slugs and first.product.slug in slugs
     from apps.plans import box_stock
 
     cands = set(box_stock._candidates(next(line for comp in [__import__("apps.plans.models", fromlist=["Plan"]).Plan
                                                              .objects.get(code="care").current_composition()]
                                            for line in comp.ordered_lines() if "natural" in line.display_name.lower()))
                 .values_list("pk", flat=True))
-    assert only_box.pk in cands and both.pk in cands
+    assert first.pk in cands and both.pk in cands
+
+
+def test_generate_proposals_for_invoice_approved_as_box_only(ready, staff, auth):
+    """Nota aprovada antes da regra nova, com item "só box": o botão cria a proposta e libera o produto para a loja."""
+    from apps.backoffice.models import PriceProposal
+
+    inv = _import(staff["financeiro"], build([{"name": "Osso natural grande", "unit": "9.00"}]))
+    services.approve(inv, staff["financeiro"])
+    item = _item(inv, 1)
+    PriceProposal.objects.filter(sku=item.sku).delete()
+    type(item).objects.filter(pk=item.pk).update(destination="box")
+    item.sku.purpose, item.sku.sellable_in_store = "box", False
+    item.sku.save()
+    client = auth(staff["financeiro"])
+    r = client.post(f"{URL}/invoices/{inv.pk}/proposals/", {}, format="json")
+    assert r.status_code == 200, r.content
+    item = _item(inv, 1)
+    item.sku.refresh_from_db()
+    assert item.destination == "store_box" and item.sku.purpose == "store_box" and item.sku.sellable_in_store
+    assert PriceProposal.objects.filter(sku=item.sku).count() == 1
+    services.generate_proposals(inv, staff["financeiro"])  # de novo: não duplica
+    assert PriceProposal.objects.filter(sku=item.sku).count() == 1
 
 
 def test_box_cost_impact_flags_budget(ready, staff):

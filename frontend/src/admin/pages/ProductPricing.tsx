@@ -22,7 +22,7 @@ function Margin({ v, target }: { v: number | null | undefined; target: number })
 }
 
 export default function ProductPricing() {
-  const [filters, setFilters] = useState({ q: '', category: '', brand: '', supplier: '', level: '', payment_method: 'CREDIT_CARD' });
+  const [filters, setFilters] = useState({ q: '', category: '', brand: '', supplier: '', level: '', inactive: '1', payment_method: 'CREDIT_CARD' });
   const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString();
   const { data, error, reload, loading } = useAdminApi<ProductPricingList>(`/admin/pricing/products/?${qs}`);
   const proposals = useAdminApi<PriceProposalData[]>('/admin/pricing/proposals/');
@@ -65,6 +65,9 @@ export default function ProductPricing() {
               <select value={filters.level} onChange={(e) => set('level', e.target.value)} aria-label="Situação">
                 <option value="">Todas as situações</option><option value="warn">Abaixo da meta ou crítico</option><option value="danger">Só críticos</option>
               </select>
+              <select value={filters.inactive} onChange={(e) => set('inactive', e.target.value)} aria-label="Situação do cadastro">
+                <option value="1">Ativos e rascunhos</option><option value="">Só ativos</option>
+              </select>
               <select value={filters.payment_method} onChange={(e) => set('payment_method', e.target.value)} aria-label="Meio de pagamento">
                 <option value="CREDIT_CARD">Cartão de crédito</option><option value="PIX">Pix</option><option value="BOLETO">Boleto</option>
               </select>
@@ -78,7 +81,7 @@ export default function ProductPricing() {
                 <tbody>
                   {data.rows.map((r) => (
                     <tr key={r.id}>
-                      <td><div className="adm-cell-title">{r.name}</div>
+                      <td><div className="adm-cell-title">{r.name} {!r.is_active && <Badge tone="warn">rascunho</Badge>}</div>
                         <div className="adm-cell-sub">{r.code} · {r.category}{r.brand ? ` · ${r.brand}` : ''}{r.supplier ? ` · ${r.supplier}` : ''}</div></td>
                       <td className="r">{r.cost_cents ? fmt.money(r.cost_cents) : <Badge tone="warn">sem custo</Badge>}</td>
                       <td className="r">{fmt.money(r.price_cents)}<div><Margin v={r.margins.price?.contribution} target={r.target_bp} /></div></td>

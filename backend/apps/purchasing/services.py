@@ -31,7 +31,7 @@ from apps.core.services import Roles, audit, get_setting, has_role, raise_alert,
 
 from . import nfe_xml
 from .nfe_xml import dec
-from .models import (BOX_DESTINATIONS, NON_COMMERCIAL_DESTINATIONS, SELLABLE_DESTINATIONS, Allocation, Destination,
+from .models import (BOX_DESTINATIONS, NON_COMMERCIAL_DESTINATIONS, Allocation, Destination,
                      Payable, PurchaseInvoice, PurchaseInvoiceItem, Supplier, SupplierProductLink)
 
 logger = logging.getLogger(__name__)
@@ -252,9 +252,17 @@ def suggest_category(description: str) -> Category | None:
     return None
 
 
+def store_first(destination: str) -> str:
+    """Produto que vai para o box também pode ser vendido na loja (Felipe, 13/12/2026): "só box" vira loja e boxes.
+
+    Todo produto comercial nasce com preço de loja; a entrada no box é decidida depois, na composição.
+    """
+    return Destination.STORE_BOX if destination == Destination.BOX else destination
+
+
 def default_destination(category: Category | None, sku: SKU | None) -> str:
     if sku is not None:
-        return sku.purpose
+        return store_first(sku.purpose)
     if category is None:
         return Destination.STORE_BOX
     if category.slug == "insumos-operacionais":
@@ -357,7 +365,7 @@ def match_item(invoice, item) -> None:
         item.conversion_factor = factor or Decimal(1)
         item.category_id = sku.product.category_id
         item.store_category_id = sku.product.store_category_id
-        item.destination = sku.purpose
+        item.destination = store_first(sku.purpose)
         item.commercial_name = sku.display_name
         item.brand = sku.product.brand
     else:
@@ -590,7 +598,8 @@ def price_item(item, ctx: dict) -> dict:
     if item.sku is not None:
         units = whole_units(item) or 0
         cost = _projected_average(item.sku, units, item.effective_unit_cents) if units else item.effective_unit_cents
-    out = {"applies": item.destination in SELLABLE_DESTINATIONS, "box": item.destination in BOX_DESTINATIONS,
+    # Todo item comercial recebe preço de loja, inclusive o que vai para o box.
+    out = {"applies": True, "box": item.destination in BOX_DESTINATIONS,
            "cost_basis_cents": cost}
     if out["applies"]:
         out.update(suggest_prices(cost_cents=cost, category=category, sku=item.sku, ctx=ctx))
@@ -741,7 +750,7 @@ def _apply_item_changes(item, data: dict, user):
             item.sku, item.match_method, item.action = sku, Item.Match.MANUAL, Item.Action.LINK
             item.category_id, item.store_category_id = sku.product.category_id, sku.product.store_category_id
             if "destination" not in data:
-                item.destination = sku.purpose
+                item.destination = store_first(sku.purpose)
         changes["sku"] = data["sku"]
     if "conversion_factor" in data:
         try:
@@ -755,7 +764,7 @@ def _apply_item_changes(item, data: dict, user):
     if "destination" in data:
         if data["destination"] not in Destination.values:
             raise DomainError("Destinação inválida.")
-        item.destination = data["destination"]
+        item.destination = store_first(data["destination"])
         changes["destination"] = item.destination
     if "category" in data:
         item.category = Category.objects.filter(pk=data["category"]).first() if data["category"] else None
@@ -978,6 +987,38 @@ def _proposal(invoice, item, user) -> dict | None:
         pp.act(p, "publish", user)
         return {"proposal_id": p.pk, "published": True}
     return {"proposal_id": p.pk}
+
+
+def generate_proposals(invoice: PurchaseInvoice, user) -> dict:
+    """Refaz as propostas de preço de uma nota já aprovada (ex.: itens que entraram como "só box" antes da regra nova).
+
+    Recalcula o preço sugerido com as regras vigentes e cria proposta só onde não há outra aberta. Nada é publicado
+    (D12), salvo se a publicação automática estiver ligada.
+    """
+    require_role(user, *IMPORT_ROLES)
+    invoice = PurchaseInvoice.objects.get(pk=invoice.pk)
+    if invoice.status not in (PurchaseInvoice.Status.APPROVED, PurchaseInvoice.Status.PARTIAL,
+                              PurchaseInvoice.Status.RECEIVED):
+        raise DomainError("Só nota aprovada gera propostas de preço por aqui: em conferência, elas saem na aprovação.")
+    results = {}
+    with transaction.atomic():
+        ctx = pricing_context()
+        for item in invoice.items.select_related("sku__product__category", "sku__stock", "category").exclude(
+                action=Item.Action.IGNORE).exclude(sku=None):
+            if item.destination == Destination.BOX:
+                item.destination = Destination.STORE_BOX
+                _sync_fiscal(item.sku, item, invoice, user)
+            item.pricing = price_item(item, ctx)
+            item.save(update_fields=["pricing", "destination"])
+            res = _proposal(invoice, item, user)
+            if res:
+                results[item.line] = res
+        invoice.costing = {**invoice.costing, "proposals": {**(invoice.costing.get("proposals") or {}),
+                                                            **{str(k): v for k, v in results.items()}}}
+        invoice.save(update_fields=["costing", "updated_at"])
+        audit(user, "purchase_invoice_proposals", invoice,
+              changes={"propostas": len([r for r in results.values() if "proposal_id" in r])})
+    return results
 
 
 def approve(invoice: PurchaseInvoice, user, *, create_supplier: bool = True) -> PurchaseInvoice:

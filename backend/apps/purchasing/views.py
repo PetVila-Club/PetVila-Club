@@ -210,7 +210,8 @@ def invoice_detail(request, pk: int):
 
 def _options() -> dict:
     return {
-        "destinations": [{"value": v, "label": label} for v, label in Destination.choices],
+        # "Só box" não é oferecido: produto do box também é vendido na loja (13/12/2026).
+        "destinations": [{"value": v, "label": label} for v, label in Destination.choices if v != Destination.BOX],
         "allocations": [{"value": v, "label": label} for v, label in Allocation.choices],
         "actions": [{"value": v, "label": label} for v, label in PurchaseInvoiceItem.Action.choices],
         "categories": [{"id": c.pk, "name": c.name, "is_kit": c.is_kit_category, "prefix": c.sku_prefix}
@@ -230,6 +231,8 @@ def invoice_action(request, pk: int, verb: str):
         inv = services.approve(inv, request.user)
     elif verb == "cancel":
         inv = services.cancel(inv, request.user, data.get("reason", ""))
+    elif verb == "proposals":
+        services.generate_proposals(inv, request.user)
     elif verb == "create-supplier":
         services.create_supplier_from_invoice(inv, request.user)
     elif verb == "bulk":
