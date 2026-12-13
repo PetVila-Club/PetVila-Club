@@ -122,3 +122,17 @@ def test_itens_da_segunda_folha_sem_titulo_com_ean_lote_e_cfop_com_ponto():
     assert items[0].gtin == "7891000315507" and items[1].gtin == "7891000053508"
     assert items[0].lots == []
     assert items[1].lots == [{"code": "131600", "quantity": "", "manufactured_on": "", "expires_on": "2099-07-22"}]
+
+
+def test_pdf_em_conferencia_pode_ser_relido(ready, staff):  # noqa: F811
+    """Nota lida do PDF e ainda não aprovada: reprocessar ou enviar o PDF de novo relê o arquivo, sem duplicar."""
+    inv = services.import_xml(_pdf("danfe_nt2026.pdf"), staff["financeiro"])
+    inv.items.filter(line=3).delete()
+    again = services.reprocess(inv, staff["financeiro"])
+    assert again.pk == inv.pk and again.items.count() == 3 and again.attempts == inv.attempts + 1
+    upload = services.import_xml(_pdf("danfe_nt2026.pdf"), staff["financeiro"])
+    assert upload.pk == inv.pk and upload.items.count() == 3
+    assert PurchaseInvoice.objects.count() == 1
+    services.approve(upload, staff["financeiro"])
+    with pytest.raises(DomainError):  # aprovada: o mesmo PDF de novo é duplicidade
+        services.import_xml(_pdf("danfe_nt2026.pdf"), staff["financeiro"])

@@ -114,6 +114,8 @@ O PDF nem sempre traz EAN e lotes, e não traz todos os impostos de cada item, e
 
 O PDF fica guardado no banco, no campo `pdf_content`. PDF escaneado, protegido por senha, acima de 10 MB ou com mais de 30 páginas é recusado.
 
+Enquanto a nota lida do PDF não foi aprovada, "Reprocessar" (ou enviar o mesmo PDF de novo) relê o arquivo guardado, sem duplicar a nota. As escolhas feitas nos itens são refeitas.
+
 Se o XML chegar depois:
 - se a nota ainda está em conferência, o XML substitui a leitura do PDF;
 - se a nota já foi aprovada, o XML fica guardado junto e os dados aprovados não mudam.
