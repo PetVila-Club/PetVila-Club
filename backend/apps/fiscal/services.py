@@ -110,6 +110,34 @@ def problems(doc: FiscalDocument) -> list[str]:
     return issues
 
 
+def notices(doc: FiscalDocument) -> list[str]:
+    """Avisos que não bloqueiam a emissão, mas pedem conferência (compras via NF-e, 13/12/2026)."""
+    out: list[str] = []
+    lines = list(doc.shipment.lines.select_related("sku"))
+    non_sale = sorted({line.sku.code for line in lines if line.sku.purpose in ("promo", "internal", "operational")})
+    if non_sale:
+        out.append("Itens de brinde ou uso interno no envio (" + ", ".join(non_sale) + "): eles entram na nota como os "
+                   "demais. Se forem bonificação, confirme o CFOP com o contador antes de emitir.")
+    divergent = sorted({line.sku.code for line in lines if line.sku.ncm_status == "divergent"})
+    if divergent:
+        out.append("NCM diferente do informado pelo fornecedor em: " + ", ".join(divergent) + ". Confira o cadastro.")
+    unchecked = sorted({line.sku.code for line in lines if line.sku.ncm_status == "supplier"})
+    if unchecked:
+        out.append("NCM ainda não validado (veio da nota do fornecedor): " + ", ".join(unchecked) + ".")
+    return out
+
+
+def box_info(shipment) -> str:
+    """Texto do box nas informações complementares: o valor da assinatura é repartido entre os produtos enviados."""
+    if shipment.kind != "kit" or not shipment.cycle_id:
+        return ""
+    cycle = shipment.cycle
+    plan = cycle.plan or getattr(cycle.subscription, "plan", None)
+    name = plan.name if plan else "PetVila Club"
+    return (f"Box {name} da assinatura PetVila Club: o valor do ciclo foi distribuído entre os produtos enviados "
+            "proporcionalmente ao custo de cada um.")
+
+
 def build_payload(doc: FiscalDocument) -> dict:
     cfg = FiscalSettings.load()
     shipment = doc.shipment
@@ -145,7 +173,8 @@ def build_payload(doc: FiscalDocument) -> dict:
     if focusnfe.environment() != "producao":
         name = HOMOLOG_NAME
     reference = shipment.order.number if shipment.order_id else (shipment.cycle.code if shipment.cycle_id else "")
-    info = " ".join(part for part in [cfg.additional_info.strip(), f"Pedido {reference} · {shipment.number}."] if part)
+    info = " ".join(part for part in [cfg.additional_info.strip(), box_info(shipment),
+                                      f"Pedido {reference} · {shipment.number}."] if part)
     payment = {"forma_pagamento": PAYMENT_FORMS.get(billing, "99"), "valor_pagamento": _money(total)}
     if payment["forma_pagamento"] == "03":
         payment["tipo_integracao"] = 2  # pagamento não integrado ao emissor (cartão processado pelo Asaas)

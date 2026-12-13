@@ -205,6 +205,17 @@ def test_kit_value_split_and_interstate_cfop_and_auto_issue(auth, api, tutor, st
     produtos = sum(i["valor_bruto"] for i in body["items"])
     assert round(produtos * 100) == cycle.price_cents
     assert body["formas_pagamento"][0]["forma_pagamento"] == "03"
+    # Box sai com NF-e (contador, 13/12/2026): itens são os produtos enviados e a nota explica o rateio do ciclo.
+    assert "valor do ciclo foi distribuído entre os produtos enviados" in body["informacoes_adicionais_contribuinte"]
+    from apps.fiscal.services import notices
+
+    doc = shipment.fiscal_documents.first()
+    assert doc is not None
+    line = shipment.lines.select_related("sku").first()
+    line.sku.purpose, line.sku.ncm_status = "promo", "divergent"
+    line.sku.save(update_fields=["purpose", "ncm_status"])
+    texts = " ".join(notices(doc))
+    assert "brinde" in texts and "NCM diferente" in texts
 
 
 def test_register_webhook_and_settings(auth, staff, focus):

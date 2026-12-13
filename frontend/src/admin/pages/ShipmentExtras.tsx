@@ -123,7 +123,7 @@ export interface FiscalRow {
   id: number; type: string; number: string; series: string; status: string; status_label: string; rejection_reason: string;
   access_key: string; file_url: string; xml_url: string; amount_cents: number; procedure: string; is_test: boolean;
   provider_ref: string; provider_environment: string; provider_message: string; issued_at: string | null;
-  emitter: { configured: boolean; environment: string }; can_issue: boolean; problems: string[];
+  emitter: { configured: boolean; environment: string }; can_issue: boolean; problems: string[]; notices?: string[];
 }
 
 const STATUS_TONE: Record<string, 'ok' | 'warn' | 'danger' | 'info' | undefined> = {
@@ -150,6 +150,7 @@ export function FiscalEditor({ doc, canEdit, canIssue, onChange }: {
       {doc.access_key && <p className="adm-muted" style={{ margin: 0, wordBreak: 'break-all' }}>Chave: {doc.access_key}</p>}
       {doc.rejection_reason && <div className="adm-callout adm-callout--warn">SEFAZ recusou: {doc.rejection_reason}</div>}
       {doc.is_test && doc.status === 'authorized' && <p className="adm-muted" style={{ margin: 0 }}>Nota de teste, sem valor fiscal: não libera etiqueta nem envio.{production && ' Emita de novo para gerar a nota real.'}</p>}
+      {canIssue && doc.can_issue && (doc.notices?.length ?? 0) > 0 && <div className="adm-callout">Antes de emitir, confira: <ul>{doc.notices!.map((p) => <li key={p}>{p}</li>)}</ul></div>}
       {canIssue && doc.can_issue && doc.problems.length > 0 && <div className="adm-callout adm-callout--warn">Para emitir a NF-e, falta: <ul>{doc.problems.map((p) => <li key={p}>{p}</li>)}</ul></div>}
       {canIssue && !doc.emitter.configured && doc.status === 'pending' && <p className="adm-muted" style={{ margin: 0 }}>Emissão automática ainda não configurada (Configurações › Integrações › Nota fiscal). Por enquanto, registre a nota à mão.</p>}
       <div className="adm-row">

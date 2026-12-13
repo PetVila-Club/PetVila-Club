@@ -257,7 +257,7 @@ class FiscalInput(serializers.Serializer):
 
 def fiscal_row(d) -> dict:
     from apps.fiscal import focusnfe
-    from apps.fiscal.services import problems
+    from apps.fiscal.services import notices, problems
 
     issuable = d.status in ("pending", "rejected") or (d.status == "authorized" and d.is_test
                                                       and focusnfe.environment() == "producao")
@@ -271,6 +271,7 @@ def fiscal_row(d) -> dict:
             "emitter": {"configured": focusnfe.configured(), "environment": focusnfe.environment()},
             "can_issue": focusnfe.configured() and issuable and d.shipment.status not in ("shipped", "delivered", "canceled"),
             "problems": problems(d) if focusnfe.configured() and issuable else [],
+            "notices": notices(d) if issuable and d.shipment.kind != "resend" else [],
             "updated_by": _name(d.updated_by) if d.updated_by_id else None, "updated_at": d.updated_at}
 
 
