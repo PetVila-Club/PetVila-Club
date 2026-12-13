@@ -141,7 +141,7 @@ function ItemsTab({ inv, onChange }: { inv: InvoiceDetail; onChange: (d: Invoice
                   onChange={(e) => setSel(e.target.checked ? [...sel, l.id] : sel.filter((x) => x !== l.id))} /></td>}
                 <td>{l.line}</td>
                 <td><span className="adm-cell-title">{l.description}</span>
-                  <span className="adm-cell-sub">{l.supplier_code && `cód. ${l.supplier_code} · `}{l.gtin ? `EAN ${l.gtin}` : inv.source === 'pdf' ? 'EAN não vem no PDF' : 'SEM GTIN'} · NCM {l.ncm || '—'}</span></td>
+                  <span className="adm-cell-sub">{l.supplier_code && `cód. ${l.supplier_code} · `}{l.gtin ? `EAN ${l.gtin}` : inv.source === 'pdf' ? 'sem EAN no PDF' : 'SEM GTIN'} · NCM {l.ncm || '—'}</span></td>
                 <td>{l.action === 'ignore' ? <span className="adm-muted">Ignorado</span> : l.sku
                   ? <><span className="adm-cell-title">{l.sku.code}</span><span className="adm-cell-sub">{l.sku.name}{l.match_label ? ` · ${l.match_label}` : ''}</span></>
                   : <><Badge tone="info">Novo</Badge> <span className="adm-cell-sub">{l.commercial_name || 'sem nome'} · {l.category || 'sem categoria'}</span></>}</td>

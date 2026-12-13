@@ -63,7 +63,7 @@ export default function Invoices() {
             <input ref={input} type="file" accept=".xml,.pdf,text/xml,application/xml,application/pdf" multiple hidden
               onChange={(e) => send(Array.from(e.target.files || []))} />
             <small className="adm-muted">
-              Até 20 arquivos por vez (XML até 3 MB, PDF até 10 MB). Prefira o XML: o PDF não traz EAN, lotes nem todos os impostos de cada item, e a leitura dele precisa de conferência. Só notas modelo 55 emitidas para o CNPJ da PetVila
+              Até 20 arquivos por vez (XML até 3 MB, PDF até 10 MB). Prefira o XML: o PDF nem sempre traz EAN e lotes, e não traz todos os impostos de cada item, e a leitura dele precisa de conferência. Só notas modelo 55 emitidas para o CNPJ da PetVila
               {data?.company_document ? ` (${data.company_document.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')})` : ''}.
               A mesma chave não entra duas vezes.
             </small>
