@@ -258,8 +258,14 @@ def month_result(month: date) -> dict:
             row["estimated_cents"] = estimated
         ops[op]["variable"].append(row)
 
+    # Compras (D7): com a receita de embalagem ligada, a embalagem entra pelo consumo real do estoque de insumos e
+    # os custos de embalagem por box/pedido cadastrados deixam de somar (senão a embalagem contaria duas vezes).
+    packaging_by_stock = bool(get_setting("packaging_consumption_enabled", False))
     for item in items:
         kind = item.kind
+        if packaging_by_stock and item.category == CostItem.Category.PACKAGING and kind in (
+                CostItem.Kind.PER_BOX, CostItem.Kind.PER_ORDER):
+            continue
         if kind == CostItem.Kind.PERCENT_REVENUE:
             for op, (value, _) in _split_by_op(item, lambda o: (apply_rate(ops[o]["revenue"], item.rate_bp), 0)).items():
                 if item.category == CostItem.Category.TAXES:
@@ -306,6 +312,8 @@ def month_result(month: date) -> dict:
     if freight["cost_cents"] and not freight["manual_per_order"]:
         ops["store"]["variable"].append({"name": "Frete das entregas da loja (etiquetas)",
                                          "category": CostItem.Category.LOGISTICS, "value_cents": freight["cost_cents"]})
+    for op, row in stock_consumption(first, last, {o: ops[o]["revenue"] for o in OPERATIONS}):
+        ops[op]["variable"].append(row)
     campaigns = campaign_spend_for(first)
 
     # Rateio gerencial das despesas fixas compartilhadas
@@ -514,6 +522,40 @@ def _counted_cost(item: CostItem, counts: dict) -> tuple[int, int]:
             total += item.amount_cents
             estimated += item.amount_cents
     return total, estimated
+
+
+CONSUMPTION_LINES = {
+    "packaging": ("Embalagem consumida (estoque de insumos)", CostItem.Category.PACKAGING),
+    "promo": ("Brindes e material promocional consumidos", CostItem.Category.MARKETING),
+    "internal": ("Uso interno de mercadorias", CostItem.Category.OTHER),
+    "loss": ("Perdas: avaria, vencimento e descarte", CostItem.Category.LOSSES),
+}
+
+
+def stock_consumption(first: date, last: date, revenue_by_op: dict) -> list[tuple[str, dict]]:
+    """Baixas de consumo e perdas do mês (Compras), pelo custo médio do momento da baixa.
+
+    A compra em si nunca entra aqui: ela vira estoque. O custo aparece quando a mercadoria é consumida ou perdida.
+    Baixa sem centro definido é dividida entre as operações pela receita do mês (Loja, se não houver receita).
+    """
+    from apps.inventory.models import StockMovement
+
+    totals: dict[tuple[str, str], int] = defaultdict(int)
+    for m in StockMovement.objects.filter(kind="consume", created_at__date__gte=first, created_at__date__lte=last):
+        value = -m.quantity * (m.unit_cost_cents or 0)
+        cat = m.cost_category if m.cost_category in CONSUMPTION_LINES else "packaging"
+        if m.operation in OPERATIONS:
+            totals[(m.operation, cat)] += value
+        else:
+            parts = split_proportional(value, revenue_by_op) or {"store": value}
+            for op, v in parts.items():
+                totals[(op, cat)] += v
+    out = []
+    for (op, cat), value in sorted(totals.items()):
+        if value:
+            name, category = CONSUMPTION_LINES[cat]
+            out.append((op, {"name": name, "category": category, "value_cents": value, "source": "stock"}))
+    return out
 
 
 def store_freight(orders) -> dict:

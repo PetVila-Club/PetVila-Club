@@ -71,7 +71,9 @@ def test_setup_boxes_runs_once_and_maps_legacy_categories(db):
 
     old = Category.objects.create(slug="brinquedo-recreativo", name="Brinquedos recreativos", is_kit_category=True)
     product = Product.objects.create(name="Bolinha antiga", slug="bolinha-antiga", category=old)
-    snacks = Category.objects.create(slug="snack-convencional", name="Snacks convencionais", is_kit_category=True)
+    # A migração de compras (0010) já cria a categoria; aqui ela volta a ser de kit, como numa base antiga.
+    snacks, _ = Category.objects.update_or_create(slug="snack-convencional", defaults={
+        "name": "Snacks convencionais", "is_kit_category": True})
     biscoito = Product.objects.create(name="Biscoito", slug="biscoito", category=snacks)
     call_command("setup_boxes", verbosity=0)
     call_command("setup_boxes", verbosity=0)

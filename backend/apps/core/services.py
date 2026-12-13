@@ -39,6 +39,23 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                             "quando a transportadora registrar a postagem"),
     "home_banners_autoplay_seconds": (0, "Home da loja: segundos entre um banner e outro no carrossel (0 = só troca "
                                          "quando o cliente clica). Pausa sozinho com o mouse em cima ou foco."),
+    "purchase_tax_credits": ([], "Compras (D2): impostos da nota de compra que viram crédito e saem do custo. Valores "
+                                 "possíveis: icms, pis, cofins, ipi. Simples Nacional: nenhum (IPI e ICMS ST entram no "
+                                 "custo). Confirmar com o contador."),
+    "purchase_auto_publish_prices": (False, "Compras (D12): publicar sozinho o preço sugerido pela nota quando o gestor "
+                                            "aprova a nota. Desligado: o preço só muda pela proposta aprovada."),
+    "packaging_consumption_enabled": (False, "Compras (D7): baixar insumos pela receita de embalagem a cada envio. Ligado, "
+                                             "o resultado usa o consumo real e deixa de somar os custos de embalagem por "
+                                             "box/pedido cadastrados em Custos."),
+    "purchase_alert_cost_increase": (0.10, "Central de custos: alerta quando o custo de compra sobe mais que isto "
+                                           "sobre o anterior (0,10 = 10%)."),
+    "purchase_alert_margin_drop": (0.05, "Central de custos: alerta quando a margem bruta cai mais que isto (pontos, "
+                                         "0,05 = 5 p.p.) por causa do custo novo."),
+    "purchase_alert_low_turnover_days": (90, "Central de custos: estoque sem saída há mais dias que isto é baixo giro."),
+    "purchase_alert_stock_capital_cents": (0, "Central de custos: alerta quando o capital em estoque passa deste valor "
+                                              "(centavos; 0 = desligado)."),
+    "purchase_alert_supplier_share": (0.5, "Central de custos: alerta quando um fornecedor concentra mais que isto das "
+                                           "compras dos últimos 90 dias (0,5 = 50%)."),
     "originals_enabled": (False, "PetVila Originals: exibir, vender e usar na curadoria. Desligado até haver produto "
                                  "próprio disponível; o cadastro dos Originals é preservado."),
 }

@@ -39,6 +39,40 @@ export async function uploadProductImages(id: number, files: File[]): Promise<Ad
   return data as AdminProduct;
 }
 
+/** Compras: envia um ou mais XML de NF-e de compra (multipart, campo "xml"). */
+export interface XmlImportResult { file: string; ok: boolean; invoice_id?: number | null; status?: string; number?: string; error?: string; code?: string }
+export async function uploadPurchaseXml(files: File[]): Promise<XmlImportResult[]> {
+  const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '';
+  const form = new FormData();
+  files.forEach((f) => form.append('xml', f));
+  const res = await fetch(`${BASE}/api/v1/admin/purchasing/invoices/`, {
+    method: 'POST',
+    headers: tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {},
+    body: form,
+  });
+  const data = await res.json().catch(() => ({})) as { results?: XmlImportResult[]; detail?: string };
+  if (data.results) return data.results;
+  throw new ApiError(res.status, data.detail || 'Não foi possível importar o XML.', data);
+}
+
+/** Baixa um arquivo do painel (XML, CSV) com o login do painel. */
+export async function downloadAdminFile(path: string, fallbackName: string): Promise<void> {
+  const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '';
+  const res = await fetch(`${BASE}/api/v1/admin${path}`, { headers: tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {} });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({})) as { detail?: string };
+    throw new ApiError(res.status, data.detail || 'Não foi possível baixar o arquivo.', data);
+  }
+  const blob = await res.blob();
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || fallbackName;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 /** Envia (POST) a foto de um banner da store e devolve o banner atualizado. */
 export type BannerImageSlot = 'main' | 'background' | 'background_mobile';
 export async function uploadBannerImage(id: number, file: File, slot: BannerImageSlot = 'main'): Promise<AdminHomeBanner> {
@@ -79,7 +113,7 @@ export interface AdminMe {
   email: string;
   roles: string[];
   is_superuser: boolean;
-  can: { finance: boolean; catalog_edit: boolean; products_purge?: boolean; test_purge?: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean; customers_view?: boolean; support_view?: boolean; reviews_view?: boolean; stock_view?: boolean; incidents_view?: boolean; label_print?: boolean };
+  can: { finance: boolean; catalog_edit: boolean; products_purge?: boolean; test_purge?: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean; customers_view?: boolean; support_view?: boolean; reviews_view?: boolean; stock_view?: boolean; incidents_view?: boolean; label_print?: boolean; purchasing_view?: boolean; purchasing_import?: boolean; purchasing_receive?: boolean; costs_central?: boolean; payables?: boolean };
 }
 
 export interface Option { value: string; label: string }
@@ -246,6 +280,7 @@ export interface AdminSKU {
   member_margin: number | null; missing_sale_data: string[]; sellable: boolean;
   promo_price_cents?: number | null; promo_starts_at?: string | null; promo_ends_at?: string | null; min_price_cents?: number | null;
   promo_active?: boolean;
+  gtin?: string; cest?: string; ncm_status?: string; purpose?: string; last_cost_cents?: number;
 }
 export interface AdminProduct {
   id: number; name: string; slug: string; category: number; category_name: string; store_category: number | null;

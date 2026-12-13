@@ -3,7 +3,7 @@ import { adminApi, useAdminApi } from '../api';
 import type { Option } from '../api';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, Loading, PageHeader, Tabs, useAction } from '../ui';
 
-interface KitCat { id: number; name: string; slug: string; description: string; is_kit_category: boolean; shared_between_boxes: boolean; show_in_store: boolean; sort: number; boxes: string[]; box_ids: number[]; products: number }
+interface KitCat { id: number; name: string; slug: string; description: string; is_kit_category: boolean; shared_between_boxes: boolean; show_in_store: boolean; sort: number; boxes: string[]; box_ids: number[]; products: number; member_discount_bp?: number | null; sku_prefix?: string }
 interface StoreCat { id: number; name: string; slug: string; parent: number | null; sort: number; is_active: boolean }
 interface TagRow { id: number; name: string; code: string; kind: string; kind_label: string }
 interface Taxonomy { can_edit: boolean; plans: { id: number; name: string }[]; kit_categories: KitCat[]; store_categories: StoreCat[]; tags: TagRow[]; tag_kinds: Option[] }
@@ -56,6 +56,11 @@ function Editor({ editing, data, onClose, onSaved }: { editing: Editing; data: T
             <p className="adm-muted" style={{ margin: '0.25rem 0 0' }}>Depois, use a categoria nas vagas do box em Boxes e preços › Ver vagas (num rascunho da composição).</p></div>}
           <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!f.shared_between_boxes} onChange={(e) => set('shared_between_boxes', e.target.checked)} /> Compartilhada entre boxes</label>
           <label className="adm-check adm-field--wide"><input type="checkbox" checked={f.show_in_store !== false} onChange={(e) => set('show_in_store', e.target.checked)} /> Exibir na loja</label>
+          <Field label="Prefixo do código (SKU)" hint="Até 4 letras. Produtos novos das notas recebem prefixo + número, ex.: MDN-00042.">
+            <input value={String(f.sku_prefix || '')} maxLength={4} onChange={(e) => set('sku_prefix', e.target.value.toUpperCase())} /></Field>
+          <Field label="Desconto de assinante sugerido (%)" hint="Usado para sugerir o preço de membro. Vazio: o preço de assinante fica pendente.">
+            <input type="number" min="0" max="90" step="0.5" value={f.member_discount_bp === null || f.member_discount_bp === undefined || f.member_discount_bp === '' ? '' : Number(f.member_discount_bp) / 100}
+              onChange={(e) => set('member_discount_bp', e.target.value === '' ? null : Math.round(Number(e.target.value) * 100))} /></Field>
         </>}
         {editing.kind === 'tag' && <Field label="Tipo"><select value={String(f.kind || 'feature')} onChange={(e) => set('kind', e.target.value)}>
           {data.tag_kinds.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</select></Field>}
@@ -90,11 +95,11 @@ export default function TaxonomyPage() {
               </Card>))}
           </div>}
           {tab === 'kit-category' && <Card className="adm-section" flush><div className="adm-table-wrap"><table className="adm-table">
-            <thead><tr><th>Categoria</th><th>Boxes</th><th className="r">Produtos</th><th>Vagas</th><th>Loja</th></tr></thead>
+            <thead><tr><th>Categoria</th><th>Boxes</th><th className="r">Produtos</th><th>Vagas</th><th>Loja</th><th>Prefixo</th><th className="r">Desc. assinante</th></tr></thead>
             <tbody>{data.kit_categories.map((c) => (
               <tr key={c.id} className={can ? 'is-click' : ''} onClick={() => open('kit-category', { ...c })}>
                 <td className="adm-cell-title">{c.name}<div className="adm-cell-sub">{c.description}</div></td><td>{c.boxes.join(', ') || '—'}</td>
-                <td className="r">{c.products}</td><td>{c.is_kit_category ? 'Sim' : '—'}</td><td>{c.show_in_store ? 'Exibe' : 'Oculta'}</td></tr>))}</tbody>
+                <td className="r">{c.products}</td><td>{c.is_kit_category ? 'Sim' : '—'}</td><td>{c.show_in_store ? 'Exibe' : 'Oculta'}</td><td>{c.sku_prefix || '—'}</td><td className="r">{c.member_discount_bp == null ? 'pendente' : `${(c.member_discount_bp / 100).toLocaleString('pt-BR')}%`}</td></tr>))}</tbody>
           </table></div></Card>}
           {tab === 'tag' && <div className="adm-grid adm-grid--2 adm-section">
             {data.tag_kinds.map((k) => (

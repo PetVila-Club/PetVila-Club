@@ -23,7 +23,10 @@ def _round(v: float) -> int:
 def _candidates(line):
     from apps.catalog.originals import hide_products
 
-    qs = SKU.objects.filter(product__category__in=line.categories(), is_active=True, product__is_active=True)
+    from apps.catalog.models import BOX_PURPOSES
+
+    qs = SKU.objects.filter(product__category__in=line.categories(), is_active=True, product__is_active=True,
+                            purpose__in=BOX_PURPOSES)
     return hide_products(qs, "product__").select_related("product", "product__category", "stock")
 
 

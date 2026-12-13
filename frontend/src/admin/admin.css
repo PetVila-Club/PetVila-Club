@@ -497,3 +497,25 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-station-pill__dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #2f9e5b; }
 .adm-station-pill--warn .adm-station-pill__dot { background: #d98c1f; }
 .adm-station-pill--danger .adm-station-pill__dot { background: #c8442f; }
+
+/* ------------------------------------------------------------------ Compras via NF-e e Central de Custos */
+.adm-dropzone { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 1.4rem 1rem; border: 2px dashed var(--a-line); border-radius: 12px; background: var(--a-surface-2); text-align: center; transition: border-color 0.15s, background 0.15s; }
+.adm-dropzone.is-over { border-color: var(--a-accent); background: #fff; }
+.adm-tr-link { cursor: pointer; }
+.adm-tr-link:hover td { background: var(--a-surface-2); }
+.adm-table--dense td, .adm-table--dense th { padding-top: 0.4rem; padding-bottom: 0.4rem; font-size: 0.85rem; }
+.adm-cost-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.2rem 1rem; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.adm-cost-grid > :nth-child(even) { text-align: right; }
+.adm-hbars { display: grid; gap: 0.35rem; }
+.adm-hbar { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) 7.5rem; gap: 0.6rem; align-items: center; font-size: 0.85rem; }
+.adm-hbar > :last-child { text-align: right; }
+.adm-hbar__track { height: 0.6rem; border-radius: 99px; background: var(--a-surface-2); border: 1px solid var(--a-line); overflow: hidden; }
+.adm-hbar__track > span { display: block; height: 100%; background: var(--a-accent); border-radius: 99px; }
+.adm-defs { display: grid; gap: 0.5rem; margin: 0; }
+.adm-defs dt { font-weight: 700; }
+.adm-defs dd { margin: 0; color: var(--a-ink-2); font-size: 0.88rem; }
+.adm-drawer--xl { width: min(1280px, 100%); }
+.adm-purchasing .adm-cell-title, .adm-purchasing .adm-cell-sub { display: block; }
+.adm-purchasing .adm-drawer .adm-cell-title, .adm-purchasing .adm-drawer .adm-cell-sub { display: block; }
+.adm-purchasing .adm-table .adm-badge { white-space: normal; line-height: 1.3; }
+.adm-purchasing .adm-table td:has(> .adm-cell-title) { min-width: 13rem; }

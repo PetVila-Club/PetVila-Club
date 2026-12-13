@@ -29,6 +29,11 @@ import Payments from './pages/Payments';
 import Plans from './pages/Plans';
 import Products from './pages/Products';
 import Projection from './pages/Projection';
+import CostCentral from './pages/purchasing/CostCentral';
+import Invoices from './pages/purchasing/Invoices';
+import Payables from './pages/purchasing/Payables';
+import StockValuation from './pages/purchasing/StockValuation';
+import Suppliers from './pages/purchasing/Suppliers';
 import Reviews from './pages/Reviews';
 import Settings from './pages/Settings';
 import Stock from './pages/Stock';
@@ -74,6 +79,14 @@ const SECTIONS: Record<string, SectionTab[]> = {
     { path: 'produtos', label: 'Preço dos produtos', element: <ProductPricing /> },
     { path: 'projecao', label: 'Simulador', element: <Projection /> },
     { path: 'historico', label: 'Histórico', element: <CostHistory /> },
+    { path: 'contas-a-pagar', label: 'Contas a pagar', element: <Payables />, show: (me) => !!me.can.payables },
+  ],
+  // Compras via NF-e (13/12/2026): notas de compra, fornecedores e a Central de Custos.
+  compras: [
+    { path: '', label: 'Notas fiscais', element: <Invoices />, show: (me) => !!me.can.purchasing_view },
+    { path: 'fornecedores', label: 'Fornecedores', element: <Suppliers />, show: (me) => !!me.can.purchasing_view },
+    { path: 'custos', label: 'Custos e aquisições', element: <CostCentral />, show: (me) => !!me.can.costs_central },
+    { path: 'estoque-valorizado', label: 'Estoque valorizado', element: <StockValuation />, show: (me) => !!me.can.costs_central || !!me.can.purchasing_receive },
   ],
   configuracoes: [
     { path: '', label: 'Operação e integrações', element: <Settings /> },
@@ -103,6 +116,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/admin/pedidos', label: 'Pedidos', icon: '▤' },
       { to: '/admin/curadoria', label: 'Curadoria', icon: '✦' },
       { to: '/admin/expedicao', label: 'Expedição', icon: '➜' },
+      { to: '/admin/compras', label: 'Compras', icon: '⇩', show: anyTab('compras') },
     ],
   },
   {

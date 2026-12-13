@@ -132,5 +132,6 @@ urlpatterns = [
     path("emails/templates/<str:kind>/test/", emails.template_test, name="admin-email-template-test"),
     path("emails/<int:pk>/", emails.email_detail, name="admin-email-detail"),
     path("emails/<int:pk>/resend/", emails.email_resend, name="admin-email-resend"),
+    path("purchasing/", include("apps.purchasing.urls")),
     path("", include(router.urls)),
 ]

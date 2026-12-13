@@ -212,8 +212,8 @@ export function PercentInput({ value, onChange, step = 0.1 }: { value: number; o
   );
 }
 
-export function Drawer({ open, title, onClose, children, footer, wide }: {
-  open: boolean; title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
+export function Drawer({ open, title, onClose, children, footer, wide, xl }: {
+  open: boolean; title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; xl?: boolean;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -224,7 +224,7 @@ export function Drawer({ open, title, onClose, children, footer, wide }: {
   if (!open) return null;
   return (
     <div className="adm-drawer-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <aside className={`adm-drawer ${wide ? 'adm-drawer--wide' : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
+      <aside className={`adm-drawer ${wide ? 'adm-drawer--wide' : ''} ${xl ? 'adm-drawer--xl' : ''}`} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}>
         <header className="adm-drawer__head">
           <h2>{title}</h2>
           <button type="button" className="adm-icon-btn" onClick={onClose} aria-label="Fechar">✕</button>
