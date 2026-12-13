@@ -274,9 +274,10 @@ def _add_to_cart(shipment, option, mode, key, agency, sender) -> dict:
     raise error from first
 
 
-def buy_label(shipment: Shipment, *, actor, service_id=None) -> Shipment:
+def buy_label(shipment: Shipment, *, actor, service_id=None, system: bool = False) -> Shipment:
+    """system=True: compra feita pela loja sozinha (NF-e autorizada com a compra automática ligada)."""
     try:
-        return _buy_label(shipment, actor=actor, service_id=service_id)
+        return _buy_label(shipment, actor=actor, service_id=service_id, system=system)
     except DomainError as exc:
         alert = getattr(exc, "me_alert", None)
         if alert:
@@ -285,8 +286,9 @@ def buy_label(shipment: Shipment, *, actor, service_id=None) -> Shipment:
         raise
 
 
-def _buy_label(shipment: Shipment, *, actor, service_id=None) -> Shipment:
-    require_role(actor, Roles.OPERACAO, Roles.GESTOR)
+def _buy_label(shipment: Shipment, *, actor, service_id=None, system: bool = False) -> Shipment:
+    if not system:
+        require_role(actor, Roles.OPERACAO, Roles.GESTOR)
     if not me.is_connected():
         raise DomainError("Conecte a conta do Melhor Envio em Configurações › Integrações.")
     missing = sender_problems(MelhorEnvioConfig.load().sender or {})
@@ -360,6 +362,10 @@ def _finish_purchase(shipment: Shipment, *, actor) -> Shipment:
          label_registered_at=timezone.now())
     audit(actor, "label_registered", shipment, changes={"carrier": shipment.carrier, "tracking": shipment.tracking_code,
                                                         "provider": PROVIDER})
+    from .printing import after_label_registered
+
+    shipment_id = shipment.pk
+    transaction.on_commit(lambda: after_label_registered(shipment_id))
     return shipment
 
 

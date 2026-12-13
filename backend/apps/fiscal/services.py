@@ -268,6 +268,7 @@ def cancel(doc: FiscalDocument, *, actor, reason: str) -> FiscalDocument:
 
 
 def apply_status(doc: FiscalDocument, data: dict) -> FiscalDocument:
+    was_authorized = doc.status == FiscalDocument.Status.AUTHORIZED
     status = str(data.get("status") or "")
     doc.provider_status = status
     message = data.get("mensagem_sefaz") or ""
@@ -295,6 +296,12 @@ def apply_status(doc: FiscalDocument, data: dict) -> FiscalDocument:
     elif status == "cancelado":
         doc.status = FiscalDocument.Status.CANCELED
     doc.save()
+    if doc.status == FiscalDocument.Status.AUTHORIZED and not was_authorized:
+        # Nota autorizada: compra a etiqueta e manda para a impressora, se a expedição estiver no automático.
+        from apps.logistics.printing import after_invoice_authorized
+
+        shipment_id = doc.shipment_id
+        transaction.on_commit(lambda: after_invoice_authorized(shipment_id))
     return doc
 
 

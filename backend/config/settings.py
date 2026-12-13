@@ -222,6 +222,13 @@ FOCUS_NFE_BASE_URL = env(
 FOCUS_NFE_WEBHOOK_TOKEN = env("FOCUS_NFE_WEBHOOK_TOKEN")
 FOCUS_NFE_TIMEOUT_SECONDS = float(env("FOCUS_NFE_TIMEOUT_SECONDS", "20"))
 
+# ---------- Impressão de etiquetas (QZ Tray no computador da expedição) ----------
+# Certificado e chave privada da PetVila para o QZ Tray imprimir sem pedir confirmação. Opcional: sem estas
+# variáveis, o /admin gera o par uma vez e guarda no banco (a chave privada nunca sai do servidor).
+# Formato PEM; quebras de linha podem vir como \n.
+QZ_TRAY_CERTIFICATE = env("QZ_TRAY_CERTIFICATE").replace("\\n", "\n")
+QZ_TRAY_PRIVATE_KEY = env("QZ_TRAY_PRIVATE_KEY").replace("\\n", "\n")
+
 # ---------- E-mails transacionais ----------
 # RESEND_API_KEY preenchida → envia pela API do Resend (HTTPS, sem depender de SMTP na VPS).
 # EMAIL_HOST preenchido → SMTP de qualquer provedor (Brevo, SES, Mailgun...).

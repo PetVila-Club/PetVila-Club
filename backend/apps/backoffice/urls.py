@@ -4,7 +4,7 @@ from rest_framework.routers import DefaultRouter
 from apps.community.admin_api import CommunityMediaViewSet
 from apps.notifications import admin_api as emails
 
-from . import api_keys, banners, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
+from . import api_keys, banners, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -59,6 +59,11 @@ urlpatterns = [
     path("orders/<int:pk>/cancel/", views.order_cancel, name="admin-order-cancel"),
     path("orders/<int:pk>/cancel-paid/", views.order_cancel_paid, name="admin-order-cancel-paid"),
     path("kits/<int:pk>/<str:verb>/", views.kit_action, name="admin-kit-action"),
+    path("label-printing/", label_printing.overview, name="admin-label-printing"),
+    path("label-printing/certificate/", label_printing.certificate, name="admin-label-printing-certificate"),
+    path("label-printing/sign/", label_printing.sign, name="admin-label-printing-sign"),
+    path("label-printing/queue/", label_printing.queue, name="admin-label-printing-queue"),
+    path("label-printing/jobs/<int:pk>/<str:verb>/", label_printing.job_action, name="admin-label-printing-job"),
     path("shipments/<int:pk>/shipping-options/", shipping_admin.shipment_shipping_options, name="admin-shipment-options"),
     path("shipments/<int:pk>/<str:verb>/", views.shipment_action, name="admin-shipment-action"),
     path("subscriptions/", views.subscriptions_list, name="admin-subscriptions"),

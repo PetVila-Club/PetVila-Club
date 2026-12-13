@@ -75,6 +75,7 @@ def me(request):
                          "reviews_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.CURADOR),
                          "stock_view": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR, Roles.FINANCEIRO),
                          "incidents_view": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO),
+                         "label_print": has_role(request.user, Roles.GESTOR, Roles.OPERACAO),
                          "emails_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO, Roles.OPERACAO),
                          "emails_edit": has_role(request.user, Roles.GESTOR),
                      }})
@@ -861,6 +862,11 @@ def shipment_action(request, pk: int, verb: str):
         from apps.logistics import labels
 
         labels.cancel_label(shipment, actor=request.user, reason=request.data.get("reason") or "")
+    elif verb == "print_label":
+        from apps.logistics import printing
+
+        require_role(request.user, Roles.GESTOR, Roles.OPERACAO)
+        printing.enqueue(shipment, source="manual", actor=request.user)
     elif verb == "sync_label":
         from apps.logistics import labels
 

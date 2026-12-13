@@ -251,6 +251,34 @@ class MelhorEnvioClient:
         data = self._request("POST", "/shipment/print", json={"mode": "public", "orders": order_ids})
         return data.get("url", "") if isinstance(data, dict) else ""
 
+    def label_file(self, file_format: str, order_id: str) -> bytes:
+        """Arquivo de uma etiqueta gerada (pdf, zpl ou jpeg). O Melhor Envio responde com o link do arquivo
+        (num armazenamento temporário) ou, às vezes, com o próprio arquivo."""
+        url = f"{self.base_url}/api/v2/me/imprimir/{file_format}/{order_id}"
+        try:
+            response = self.session.get(url, timeout=self.timeout)
+        except requests.RequestException as exc:
+            raise MelhorEnvioError(f"Falha de comunicação com o Melhor Envio: {exc.__class__.__name__}") from exc
+        if response.status_code >= 400:
+            try:
+                data = response.json()
+            except ValueError:
+                data = {"raw": response.text[:500]}
+            logger.warning("Melhor Envio imprimir/%s/%s -> %s: %s", file_format, order_id, response.status_code,
+                           str(data)[:1000])
+            raise MelhorEnvioError(_error_message(data, response.status_code), status=response.status_code, payload=data)
+        link = file_link(response)
+        if link is None:
+            return response.content
+        try:
+            download = requests.get(link, timeout=self.timeout * 2)
+        except requests.RequestException as exc:
+            raise MelhorEnvioError(f"Falha ao baixar o arquivo da etiqueta: {exc.__class__.__name__}") from exc
+        if download.status_code >= 400 or not download.content:
+            raise MelhorEnvioError(f"O arquivo da etiqueta não pôde ser baixado (HTTP {download.status_code}).",
+                                   status=download.status_code)
+        return download.content
+
     def order(self, order_id: str) -> dict:
         return self._request("GET", f"/orders/{order_id}")
 
@@ -260,6 +288,34 @@ class MelhorEnvioClient:
     def cancel(self, order_id: str, description: str) -> dict:
         return self._request("POST", "/shipment/cancel", json={
             "order": {"id": order_id, "reason_id": "2", "description": description[:255]}})
+
+
+def file_link(response) -> str | None:
+    """Link do arquivo na resposta de /imprimir: JSON com a URL (texto, lista ou objeto). None = o corpo já é o arquivo."""
+    kind = (response.headers.get("Content-Type") or "").lower()
+    body = response.content or b""
+    if "json" not in kind and not body.lstrip()[:1] in (b"{", b"[", b'"'):
+        text = body.strip()[:2000].decode("utf-8", "ignore")
+        return text if text.startswith("http") and len(text.split()) == 1 else None
+    try:
+        data = response.json()
+    except ValueError:
+        return None
+
+    def find(value):
+        if isinstance(value, str):
+            return value if value.startswith("http") else None
+        items = [*value.values(), *value.keys()] if isinstance(value, dict) else value if isinstance(value, list) else []
+        for item in items:
+            found = find(item)
+            if found:
+                return found
+        return None
+
+    link = find(data)
+    if not link:
+        raise MelhorEnvioError("O Melhor Envio não devolveu o arquivo da etiqueta.", payload=data)
+    return link
 
 
 def _flatten(value) -> list[str]:

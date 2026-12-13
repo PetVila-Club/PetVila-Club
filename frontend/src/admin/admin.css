@@ -487,3 +487,13 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-consent { display: grid; gap: .5rem; padding: .9rem 1rem; background: #fbf6ef; border-radius: 10px; }
 .adm-chip-link { text-decoration: none; border-radius: 999px; }
 .adm-chip-link[aria-current] { outline: 2px solid currentColor; outline-offset: 1px; }
+
+/* Impressora de etiquetas (QZ Tray) */
+.adm-steps { margin: 0.5rem 0 0.9rem; padding-left: 1.2rem; font-size: 0.88rem; display: grid; gap: 0.35rem; }
+.adm-printer-page > .adm-card { margin-top: 1rem; }
+.adm-station-pill { position: fixed; right: 1rem; bottom: 1rem; z-index: 40; display: flex; align-items: center; gap: 0.45rem;
+  padding: 0.4rem 0.75rem; border-radius: 999px; font-size: 0.8rem; background: var(--a-surface, #fff); color: var(--a-ink, #222);
+  border: 1px solid var(--a-line, #e5ded4); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08); text-decoration: none; }
+.adm-station-pill__dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #2f9e5b; }
+.adm-station-pill--warn .adm-station-pill__dot { background: #d98c1f; }
+.adm-station-pill--danger .adm-station-pill__dot { background: #c8442f; }
