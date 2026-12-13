@@ -90,3 +90,49 @@ def test_upload_and_download_pdf_by_api(ready, staff, auth):  # noqa: F811
     file = client.get(f"{URL}/invoices/{pk}/xml/")
     assert file.status_code == 200 and file["Content-Type"] == "application/pdf"
     assert client.get(f"{URL}/invoices/").json()["invoices"][0]["source"] == "pdf"
+
+
+def test_itens_da_segunda_folha_sem_titulo_com_ean_lote_e_cfop_com_ponto():
+    """Segunda folha só repete o cabeçalho das colunas; EAN e lotes vêm embaixo da descrição."""
+    from apps.purchasing import nfe_pdf
+
+    head = ("CÓDIGO       DESCRIÇÃO DOS PRODUTOS / SERVIÇOS            NCM/SH       CST     CFOP    UNID.    QUANT."
+            "    VLR. UNIT.    VLR. TOTAL    BC ICMS    VLR. ICMS    VLR. IPI  %ICMS     %IPI")
+    lines = [
+        "DADOS DO PRODUTO/SERVIÇO", head,
+        "AAA1         Brinquedo Teste Um                           95030099       020    5.101     UN      10,00"
+        "         15,60        156,00     106,31        19,14     10,14     18,00    6,50",
+        "            GTIN/EAN: 7891000315507",
+        "DADOS ADICIONAIS", " Informações complementares", "\f",
+        "                    EMITENTE TESTE                       DANFE", "FOLHA: 2 de 2", head,
+        "BBB2         Brinquedo Teste Dois                         95030099       020    5.101     UN       5,00"
+        "         42,00        210,00     143,11        25,76     13,65    18,00    6,50",
+        "             #lotes: 131600 (22/07/2099)",
+        "              GTIN/EAN: 7891000053508",
+        "\f",
+    ]
+    groups = nfe_pdf._item_groups(lines)
+    items = [nfe_pdf._parse_item(i + 1, line, conts, col) for i, (line, conts, col) in enumerate(groups)]
+    assert [i.supplier_code for i in items] == ["AAA1", "BBB2"]
+    assert [i.description for i in items] == ["Brinquedo Teste Um", "Brinquedo Teste Dois"]
+    assert [i.cfop for i in items] == ["5101", "5101"]
+    assert [i.commercial_unit for i in items] == ["UN", "UN"]
+    assert [i.total_cents for i in items] == [15600, 21000]
+    assert [i.ipi_cents for i in items] == [1014, 1365]
+    assert items[0].gtin == "7891000315507" and items[1].gtin == "7891000053508"
+    assert items[0].lots == []
+    assert items[1].lots == [{"code": "131600", "quantity": "", "manufactured_on": "", "expires_on": "2099-07-22"}]
+
+
+def test_pdf_em_conferencia_pode_ser_relido(ready, staff):  # noqa: F811
+    """Nota lida do PDF e ainda não aprovada: reprocessar ou enviar o PDF de novo relê o arquivo, sem duplicar."""
+    inv = services.import_xml(_pdf("danfe_nt2026.pdf"), staff["financeiro"])
+    inv.items.filter(line=3).delete()
+    again = services.reprocess(inv, staff["financeiro"])
+    assert again.pk == inv.pk and again.items.count() == 3 and again.attempts == inv.attempts + 1
+    upload = services.import_xml(_pdf("danfe_nt2026.pdf"), staff["financeiro"])
+    assert upload.pk == inv.pk and upload.items.count() == 3
+    assert PurchaseInvoice.objects.count() == 1
+    services.approve(upload, staff["financeiro"])
+    with pytest.raises(DomainError):  # aprovada: o mesmo PDF de novo é duplicidade
+        services.import_xml(_pdf("danfe_nt2026.pdf"), staff["financeiro"])

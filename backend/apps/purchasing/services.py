@@ -106,9 +106,10 @@ def import_xml(data: bytes, user, *, filename: str = "") -> PurchaseInvoice:
         parsed.warnings.append("Nota de entrada emitida pelo próprio fornecedor (tpNF 0): confira a natureza da operação.")
 
     existing = PurchaseInvoice.objects.filter(access_key=parsed.access_key).first()
+    # Nota lida do PDF e ainda em conferência: o XML (ou o PDF de novo, para reler) substitui a leitura.
     replace = existing is not None and (existing.status == PurchaseInvoice.Status.ERROR or (
-        not is_pdf and existing.source == "pdf" and existing.status in (PurchaseInvoice.Status.IMPORTED,
-                                                                        PurchaseInvoice.Status.IN_REVIEW)))
+        existing.source == "pdf" and existing.status in (PurchaseInvoice.Status.IMPORTED,
+                                                         PurchaseInvoice.Status.IN_REVIEW)))
     if existing and not replace:
         if not is_pdf and existing.source == "pdf" and not existing.xml_content:
             existing.xml_content = data.decode("utf-8", errors="replace")
@@ -203,6 +204,10 @@ def reprocess(invoice: PurchaseInvoice, user) -> PurchaseInvoice:
     require_role(user, *IMPORT_ROLES)
     if invoice.is_locked:
         raise DomainError("Nota aprovada não é reprocessada: use estorno para corrigir.")
+    if invoice.source == "pdf" and invoice.pdf_content and invoice.status in (
+            PurchaseInvoice.Status.IMPORTED, PurchaseInvoice.Status.IN_REVIEW):
+        # Lê o PDF guardado de novo (ex.: depois de uma melhoria na leitura). As escolhas dos itens são refeitas.
+        return import_xml(bytes(invoice.pdf_content), user, filename="releitura do PDF")
     if invoice.status == PurchaseInvoice.Status.ERROR:
         if invoice.source == "pdf" and invoice.pdf_content:
             return import_xml(bytes(invoice.pdf_content), user, filename="reprocessamento")

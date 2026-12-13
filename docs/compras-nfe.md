@@ -103,14 +103,18 @@ Desde 13/12/2026, quando o fornecedor não manda o XML, a nota também entra pel
 - os totais e as duplicatas;
 - os itens: código, descrição, NCM, CFOP, unidade, quantidade, valor unitário, total e IPI.
 
-Um item só é aceito quando quantidade × unitário = total.
+Um item só é aceito quando quantidade × unitário = total. Os itens são lidos em todas as folhas: da segunda folha em diante o DANFE costuma repetir só o cabeçalho das colunas, e isso basta.
 
-O PDF não traz EAN, lotes nem todos os impostos de cada item, então:
+Quando o emissor imprime o EAN ("GTIN/EAN: …") ou os lotes ("#lotes: 131700 (21/08/2099)") embaixo da descrição, eles também são lidos. O CFOP pode vir com ponto (5.101).
+
+O PDF nem sempre traz EAN e lotes, e não traz todos os impostos de cada item, então:
 - a nota entra com o selo "Lida do PDF" e um aviso pedindo conferência;
 - a identificação dos produtos usa o código do fornecedor e os vínculos anteriores;
 - o IPI e o ICMS ST que não vierem por item são repartidos pelo valor de cada item, com aviso.
 
 O PDF fica guardado no banco, no campo `pdf_content`. PDF escaneado, protegido por senha, acima de 10 MB ou com mais de 30 páginas é recusado.
+
+Enquanto a nota lida do PDF não foi aprovada, "Reprocessar" (ou enviar o mesmo PDF de novo) relê o arquivo guardado, sem duplicar a nota. As escolhas feitas nos itens são refeitas.
 
 Se o XML chegar depois:
 - se a nota ainda está em conferência, o XML substitui a leitura do PDF;

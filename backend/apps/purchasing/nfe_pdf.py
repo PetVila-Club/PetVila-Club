@@ -16,12 +16,12 @@ from datetime import datetime
 from django.utils import timezone
 from decimal import Decimal, InvalidOperation
 
-from .nfe_xml import NFeXMLError, ParsedInvoice, ParsedItem, access_key_is_valid, digits
+from .nfe_xml import NFeXMLError, ParsedInvoice, ParsedItem, access_key_is_valid, clean_gtin, digits
 
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_PAGES = 30
 
-PDF_WARNING = ("Importada do PDF (DANFE): o PDF não traz EAN, lotes nem todos os impostos de cada item. Confira os "
+PDF_WARNING = ("Importada do PDF (DANFE): o PDF nem sempre traz EAN, lotes e todos os impostos de cada item. Confira os "
                "itens com o documento. Se o fornecedor mandar o XML, importe-o depois: ele substitui a leitura do PDF.")
 
 NUM = r"\d{1,3}(?:\.\d{3})*,\d{2,10}"
@@ -31,6 +31,8 @@ CPF_RE = re.compile(r"\d{3}\.\d{3}\.\d{3}-\d{2}")
 DATE_RE = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
 KEY_RE = re.compile(r"(?:\d{4}[ .]?){10}\d{4}")
 NCM_RE = re.compile(r"(?:\[NCM\s*(\d{8})\]|(?<![\d,./])(\d{8})(?![\d,./]))")
+GTIN_LINE_RE = re.compile(r"(?:GTIN|EAN)(?:\s*/\s*(?:EAN|GTIN))?\s*:?\s*(\d{8,14})\b", re.I)
+LOT_RE = re.compile(r"#?\s*lotes?\s*:?\s*([A-Za-z0-9./-]+)\s*(?:\((\d{2}/\d{2}/\d{4})\))?", re.I)
 UNIT_SKIP = {"CSOSN", "CFOP", "CST", "NCM", "IPI", "ICMS", "ST", "BC", "IBS", "CBS", "IS", "SH", "UF"}
 
 
@@ -141,6 +143,8 @@ def _item_groups(lines: list[str]) -> list[tuple[str, list[str], int]]:
 
     Uma linha é item quando tem três números seguidos em que quantidade × unitário = total. O NCM e a quebra da
     descrição podem estar na linha de baixo (layout NT 2026.010).
+    Da segunda folha em diante o DANFE costuma repetir só o cabeçalho das colunas (sem o título "DADOS DO
+    PRODUTO"): esse cabeçalho também abre a tabela.
     """
     groups: list[tuple[str, list[str], int]] = []
     inside = False
@@ -149,6 +153,11 @@ def _item_groups(lines: list[str]) -> list[tuple[str, list[str], int]]:
         n = _norm(line)
         if "DADOS DO PRODUTO" in n or "DADOS DOS PRODUTOS" in n:
             inside = True
+            continue
+        if "DESCRICAO" in n and ("QUANT" in n or "QTD" in n) and ("UNIT" in n or "TOTAL" in n):
+            inside = True
+            hm = re.search(r"V\.\s?IPI|VLR\.?\s?IPI|VALOR\s+IPI", line.upper())
+            ipi_col = hm.start() if hm else ipi_col
             continue
         if not inside:
             continue
@@ -201,17 +210,34 @@ def _parse_item(n: int, line: str, conts: list[str], ipi_col: int) -> ParsedItem
         if len(parts) == 2 and " " not in parts[0] and len(parts[0]) <= 60:
             code, desc = parts
     desc_col = line.find(desc.strip()[:10]) if desc.strip() else 0
+    # EAN e lotes que alguns emissores imprimem embaixo da descrição ("GTIN/EAN: 789...", "#lotes: 131700 (21/08/2099)").
+    gtin_raw = ""
+    lots: list[dict] = []
     for c in conts:
+        g = GTIN_LINE_RE.search(c)
+        if g and not gtin_raw:
+            gtin_raw = g.group(1)
+        if re.search(r"#\s*lotes?\b|\blotes?\s*:", c, re.I):
+            for lm in LOT_RE.finditer(c):
+                exp = ""
+                if lm.group(2):
+                    d, mth, y = lm.group(2).split("/")
+                    exp = f"{y}-{mth}-{d}"
+                lots.append({"code": lm.group(1)[:20], "quantity": "", "manufactured_on": "", "expires_on": exp})
+    for c in conts:
+        c = GTIN_LINE_RE.sub("", c)
+        c = re.sub(r"#\s*lotes?\s*:.*$|\blotes?\s*:.*$", "", c, flags=re.I)
         left = re.sub(r"\[NCM\s*\d{8}\]", "", c[:desc_end]).rstrip()
         indent = len(left) - len(left.lstrip())
         if left.strip() and re.search(r"[A-Za-z]{2}", left) and not re.search(NUM, left) \
                 and indent <= desc_col + 2 and not _norm(left).startswith(("CFOP", "CSOSN", "CST")):
             desc += " " + left.strip()
     tail_tokens = line[desc_end:].split() + [t for c in conts[:4] for t in c[desc_end:].split()]
-    cfop = next((t for t in tail_tokens if re.fullmatch(r"[1-7]\d{3}", t)), "")
+    cfop_tok = next((t for t in tail_tokens if re.fullmatch(r"[1-7]\.?\d{3}", t)), "")
+    cfop = cfop_tok.replace(".", "")
     unit = ""
-    if cfop:
-        rest = tail_tokens[tail_tokens.index(cfop) + 1:]
+    if cfop_tok:
+        rest = tail_tokens[tail_tokens.index(cfop_tok) + 1:]
         unit = next((t for t in rest if re.fullmatch(r"[A-Za-z]{1,6}\.?", t) and t.upper().strip(".") not in UNIT_SKIP), "")
     ipi = 0
     nt = re.search(rf"IPI\s+{NUM}%?\s+IPI\s+{NUM}%\s+IPI\s+({NUM})", line)
@@ -225,10 +251,11 @@ def _parse_item(n: int, line: str, conts: list[str], ipi_col: int) -> ParsedItem
             ipi = _cents(tok)
     unit = unit.strip(".").upper()[:6]
     return ParsedItem(
-        line=n, supplier_code=code.strip()[:60], description=re.sub(r"\s+", " ", desc).strip()[:240], gtin="",
-        gtin_raw="", gtin_tax="", ncm=ncm, cest="", cfop=cfop, commercial_unit=unit, quantity=qty,
+        line=n, supplier_code=code.strip()[:60], description=re.sub(r"\s+", " ", desc).strip()[:240],
+        gtin=clean_gtin(gtin_raw), gtin_raw=gtin_raw, gtin_tax=clean_gtin(gtin_raw), ncm=ncm, cest="", cfop=cfop,
+        commercial_unit=unit, quantity=qty,
         unit_value=unit_value, tax_unit=unit, tax_quantity=None, total_cents=total, ipi_cents=ipi,
-        taxes={"source": "pdf"},
+        taxes={"source": "pdf"}, lots=lots,
     )
 
 
