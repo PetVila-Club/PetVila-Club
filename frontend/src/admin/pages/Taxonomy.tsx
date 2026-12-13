@@ -3,10 +3,10 @@ import { adminApi, useAdminApi } from '../api';
 import type { Option } from '../api';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, Loading, PageHeader, Tabs, useAction } from '../ui';
 
-interface KitCat { id: number; name: string; slug: string; description: string; is_kit_category: boolean; shared_between_boxes: boolean; show_in_store: boolean; sort: number; boxes: string[]; products: number }
+interface KitCat { id: number; name: string; slug: string; description: string; is_kit_category: boolean; shared_between_boxes: boolean; show_in_store: boolean; sort: number; boxes: string[]; box_ids: number[]; products: number }
 interface StoreCat { id: number; name: string; slug: string; parent: number | null; sort: number; is_active: boolean }
 interface TagRow { id: number; name: string; code: string; kind: string; kind_label: string }
-interface Taxonomy { can_edit: boolean; kit_categories: KitCat[]; store_categories: StoreCat[]; tags: TagRow[]; tag_kinds: Option[] }
+interface Taxonomy { can_edit: boolean; plans: { id: number; name: string }[]; kit_categories: KitCat[]; store_categories: StoreCat[]; tags: TagRow[]; tag_kinds: Option[] }
 type Kind = 'store-category' | 'kit-category' | 'tag';
 type Editing = { kind: Kind; item: Record<string, unknown> };
 
@@ -17,6 +17,7 @@ function Editor({ editing, data, onClose, onSaved }: { editing: Editing; data: T
   const id = f.id as number | undefined;
   const save = () => run(async () => {
     const { id: _id, slug: _s, code: _c, boxes: _b, products: _p, kind_label: _k, ...body } = f;
+    if (editing.kind !== 'kit-category') delete body.box_ids;
     const res = id ? await adminApi.patch<Taxonomy>(`/taxonomy/${editing.kind}/${id}/`, body) : await adminApi.post<Taxonomy>(`/taxonomy/${editing.kind}/`, body);
     onSaved(res); onClose();
   }, 'Salvo');
@@ -45,6 +46,14 @@ function Editor({ editing, data, onClose, onSaved }: { editing: Editing; data: T
           <Field label="Descrição" wide><input value={String(f.description || '')} onChange={(e) => set('description', e.target.value)} /></Field>
           <Field label="Ordem"><input type="number" min="0" value={Number(f.sort ?? 0)} onChange={(e) => set('sort', Number(e.target.value))} /></Field>
           <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!f.is_kit_category} onChange={(e) => set('is_kit_category', e.target.checked)} /> Usada nas vagas dos boxes</label>
+          {!!f.is_kit_category && <div className="adm-field--wide"><span className="adm-field__label">Pode entrar nos boxes</span>
+            <div className="adm-row" style={{ flexWrap: 'wrap' }}>{data.plans.map((p) => {
+              const ids = (f.box_ids as number[] | undefined) ?? [];
+              return <label key={p.id} className="adm-check"><input type="checkbox" checked={ids.includes(p.id)}
+                onChange={(e) => setF({ ...f, box_ids: e.target.checked ? [...ids, p.id] : ids.filter((x) => x !== p.id),
+                  ...(e.target.checked && ids.length >= 1 ? { shared_between_boxes: true } : {}) })} /> {p.name}</label>;
+            })}</div>
+            <p className="adm-muted" style={{ margin: '0.25rem 0 0' }}>Depois, use a categoria nas vagas do box em Boxes e preços › Ver vagas (num rascunho da composição).</p></div>}
           <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!f.shared_between_boxes} onChange={(e) => set('shared_between_boxes', e.target.checked)} /> Compartilhada entre boxes</label>
           <label className="adm-check adm-field--wide"><input type="checkbox" checked={f.show_in_store !== false} onChange={(e) => set('show_in_store', e.target.checked)} /> Exibir na loja</label>
         </>}
@@ -70,7 +79,7 @@ export default function TaxonomyPage() {
       <Tabs value={tab} onChange={setTab} items={[{ value: 'store-category', label: 'Menu da loja' }, { value: 'kit-category', label: 'Categorias de produto' }, { value: 'tag', label: 'Atributos' }]} />
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : (
         <>
-          {can && <div className="adm-section"><Btn variant="primary" onClick={() => open(tab, tab === 'tag' ? { kind: 'feature' } : tab === 'kit-category' ? { is_kit_category: true, show_in_store: true } : { is_active: true })}>
+          {can && <div className="adm-section"><Btn variant="primary" onClick={() => open(tab, tab === 'tag' ? { kind: 'feature' } : tab === 'kit-category' ? { is_kit_category: true, show_in_store: true, box_ids: [] } : { is_active: true })}>
             {tab === 'store-category' ? 'Novo departamento ou subcategoria' : tab === 'kit-category' ? 'Nova categoria' : 'Novo atributo'}</Btn></div>}
           {tab === 'store-category' && <div className="adm-grid adm-grid--2 adm-section">
             {data.store_categories.filter((c) => c.parent === null).map((d) => (

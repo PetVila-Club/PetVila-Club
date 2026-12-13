@@ -76,12 +76,31 @@ def test_delete_kit_category_only_when_unused(auth, staff):
     p = Product.objects.create(name="Osso X", slug="osso-x", category=legacy)
     r = op.delete(f"/api/v1/admin/taxonomy/kit-category/{legacy.pk}/")
     assert r.status_code in (400, 409) and "Osso X" in r.json()["detail"]
-    p.category = Category.objects.get(slug="mordedor")
+    p.category = Category.objects.get(slug="mordedor-natural")
     p.save()
     assert op.delete(f"/api/v1/admin/taxonomy/kit-category/{legacy.pk}/").status_code == 200
     assert not Category.objects.filter(pk=legacy.pk).exists()
     # categoria das vagas dos boxes não sai
-    boxed = Category.objects.get(slug="brinquedo-recreativo")
+    boxed = Category.objects.get(slug="brinquedos")
     Product.objects.filter(category=boxed).update(category=Category.objects.get(slug="loja"))
     r = op.delete(f"/api/v1/admin/taxonomy/kit-category/{boxed.pk}/")
     assert r.status_code in (400, 409) and "box" in r.json()["detail"].lower()
+
+
+def test_kit_category_is_editable_with_its_boxes(auth, staff):
+    from apps.catalog.models import Category
+    from apps.plans.models import Plan
+
+    gestor = auth(staff["gestor"])
+    cat = Category.objects.get(slug="cuidado-bem-estar")
+    happy, care = Plan.objects.get(code="happy"), Plan.objects.get(code="care")
+    r = gestor.patch(f"/api/v1/admin/taxonomy/kit-category/{cat.pk}/",
+                     {"name": "Cuidados", "box_ids": [care.pk, happy.pk]}, format="json")
+    assert r.status_code == 200, r.json()
+    row = next(c for c in r.json()["kit_categories"] if c["id"] == cat.pk)
+    assert row["name"] == "Cuidados" and sorted(row["box_ids"]) == sorted([care.pk, happy.pk])
+    cat.refresh_from_db()
+    assert cat.shared_between_boxes  # dois boxes: vira compartilhada
+    r = gestor.patch(f"/api/v1/admin/taxonomy/kit-category/{cat.pk}/", {"box_ids": [care.pk]}, format="json")
+    assert not happy.eligible_categories.filter(pk=cat.pk).exists()
+    assert care.eligible_categories.filter(pk=cat.pk).exists()

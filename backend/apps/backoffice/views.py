@@ -553,7 +553,15 @@ def _plan_payload(plan, econ_by_plan: dict) -> dict:
                       "valid_from": c.valid_from, "notes": c.notes,
                       "lines": [{"label": line.display_name, "quantity": line.quantity} for line in c.ordered_lines()]})
     current = plan.current_offer()
-    return {"id": plan.pk, "code": plan.code, "name": plan.name, "tagline": plan.tagline, "purpose": plan.purpose,
+    stock_summary = None
+    live = plan.current_composition()
+    if live is not None:
+        from apps.plans.box_stock import composition_stock
+
+        st = composition_stock(live)
+        stock_summary = {k: st[k] for k in ("composition_id", "version", "boxes_possible", "bottleneck",
+                                            "estimated_cost_cents", "from_stock", "lines_without_product")}
+    return {"id": plan.pk, "code": plan.code, "stock": stock_summary, "name": plan.name, "tagline": plan.tagline, "purpose": plan.purpose,
             "description": plan.description, "max_cost_cents": plan.max_cost_cents, "highlight": plan.highlight,
             "is_active": plan.is_active, "base_item_count": plan.base_item_count,
             "current_offer_id": current.pk if current else None,

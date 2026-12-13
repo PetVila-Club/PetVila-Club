@@ -15,7 +15,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from apps.catalog.models import Category, StoreCategory, Tag
+from apps.catalog.models import SKU, Category, StoreCategory, Tag
+from apps.plans.models import Plan
 from apps.core.exceptions import DomainError
 from apps.core.models import AuditLog, OperationalAlert, OperationalSetting
 from apps.core.services import DEFAULT_SETTINGS, Roles, audit, has_role, require_role
@@ -210,6 +211,7 @@ class KitCategoryInput(serializers.Serializer):
     shared_between_boxes = serializers.BooleanField(required=False)
     show_in_store = serializers.BooleanField(required=False)
     sort = serializers.IntegerField(min_value=0, required=False)
+    box_ids = serializers.ListField(child=serializers.IntegerField(), required=False)
 
 
 class StoreCategoryInput(serializers.Serializer):
@@ -239,7 +241,9 @@ def _taxonomy_payload(user) -> dict:
         "kit_categories": [{"id": c.pk, "name": c.name, "slug": c.slug, "description": c.description,
                             "is_kit_category": c.is_kit_category, "shared_between_boxes": c.shared_between_boxes,
                             "show_in_store": c.show_in_store, "sort": c.sort,
-                            "boxes": [p.name for p in c.box_plans.all()], "products": c.products.count()} for c in cats],
+                            "boxes": [p.name for p in c.box_plans.all()], "box_ids": [p.pk for p in c.box_plans.all()],
+                            "products": c.products.count()} for c in cats],
+        "plans": [{"id": p.pk, "name": p.name} for p in Plan.objects.order_by("sort")],
         "store_categories": [{"id": c.pk, "name": c.name, "slug": c.slug, "parent": c.parent_id, "sort": c.sort,
                               "is_active": c.is_active} for c in StoreCategory.objects.order_by("parent_id", "sort", "name")],
         "tags": [{"id": t.pk, "name": t.name, "code": t.code, "kind": t.kind, "kind_label": t.get_kind_display()}
@@ -301,6 +305,7 @@ def taxonomy_item(request, kind: str, pk: int | None = None):
     data = ser(data=request.data, partial=obj is not None)
     data.is_valid(raise_exception=True)
     v = dict(data.validated_data)
+    box_ids = v.pop("box_ids", None)
     if "name" in v:
         v["name"] = v["name"].strip()
         if not v["name"]:
@@ -326,7 +331,27 @@ def taxonomy_item(request, kind: str, pk: int | None = None):
             setattr(obj, k, val)
         obj.save()
         audit(request.user, f"{kind}_updated", obj, changes={k: str(val) for k, val in v.items()})
+    if model is Category and box_ids is not None:
+        _set_category_boxes(obj, box_ids, request.user)
     return Response(_taxonomy_payload(request.user))
+
+
+def _set_category_boxes(cat: Category, box_ids: list[int], actor) -> None:
+    """Em quais boxes a categoria pode entrar (categorias elegíveis de cada box)."""
+    if box_ids and not cat.is_kit_category:
+        raise DomainError("Marque \"Usada nas vagas dos boxes\" para escolher os boxes da categoria.")
+    if len(set(box_ids)) > 1 and not cat.shared_between_boxes:
+        cat.shared_between_boxes = True
+        cat.save(update_fields=["shared_between_boxes", "updated_at"])
+    before = sorted(cat.box_plans.values_list("pk", flat=True))
+    for plan in Plan.objects.all():
+        if plan.pk in box_ids:
+            plan.eligible_categories.add(cat)
+        else:
+            plan.eligible_categories.remove(cat)
+    after = sorted(cat.box_plans.values_list("pk", flat=True))
+    if before != after:
+        audit(actor, "kit-category_boxes", cat, changes={"antes": before, "depois": after})
 
 
 # ---------------------------------------------------------------- regras de frete grátis
@@ -428,7 +453,8 @@ def _composition_payload(comp) -> dict:
             "status_label": comp.get_status_display(), "editable": comp.status == "draft",
             "lines": [{"id": line.pk, "label": line.label, "quantity": line.quantity,
                        "counts_toward_total": line.counts_toward_total, "sort": line.sort,
-                       "categories": [c.pk for c in line.categories()]} for line in comp.lines.order_by("sort", "pk")],
+                       "categories": [c.pk for c in line.categories()],
+                       "products": sorted(line.skus.values_list("pk", flat=True))} for line in comp.lines.order_by("sort", "pk")],
             "total": comp.total_items, "errors": errors, "warnings": warnings,
             "kit_categories": [{"id": c.pk, "name": c.name} for c in Category.objects.filter(is_kit_category=True).order_by("sort", "name")]}
 
@@ -438,6 +464,7 @@ class SlotInput(serializers.Serializer):
     quantity = serializers.IntegerField(min_value=1, max_value=50)
     counts_toward_total = serializers.BooleanField(default=True)
     categories = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
+    products = serializers.ListField(child=serializers.IntegerField(), required=False, default=list)
 
 
 @api_view(["GET", "PUT"])
@@ -463,9 +490,31 @@ def composition_slots(request, pk: int):
                                                       category_id=cats[0] if len(cats) == 1 else None)
                 if len(cats) > 1:
                     line.eligible_categories.set(cats)
+                if s["products"]:
+                    # Mantém a seleção do estoque que ainda cabe nas categorias da vaga.
+                    line.skus.set(SKU.objects.filter(pk__in=s["products"], product__category_id__in=cats))
         audit(request.user, "composition_slots_updated", comp, changes={"slots": len(slots.validated_data)})
         comp.refresh_from_db()
     return Response(_composition_payload(comp))
+
+
+@api_view(["GET", "PUT"])
+def composition_stock(request, pk: int):
+    """Montar o box com o estoque: produtos de cada vaga com saldo, custo e quantos boxes dá para montar."""
+    from apps.plans import box_stock
+    from apps.plans.models import CompositionVersion
+
+    require_role(request.user, Roles.GESTOR, Roles.CURADOR, Roles.FINANCEIRO, Roles.OPERACAO)
+    comp = get_object_or_404(CompositionVersion.objects.select_related("plan"), pk=pk)
+    if request.method == "PUT":
+        require_role(request.user, Roles.GESTOR, Roles.CURADOR)
+        choices = request.data.get("choices")
+        if not isinstance(choices, dict):
+            raise DomainError("Envie a escolha de produtos por vaga.")
+        box_stock.set_chosen_products(comp, choices, request.user)
+    data = box_stock.composition_stock(comp)
+    data["can_edit"] = has_role(request.user, Roles.GESTOR, Roles.CURADOR) and comp.status != "archived"
+    return Response(data)
 
 
 # ---------------------------------------------------------------- e-mails de contato por departamento

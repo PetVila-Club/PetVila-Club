@@ -556,6 +556,7 @@ def results_series(months: list[date]) -> list[dict]:
 
 def plan_economics() -> list[dict]:
     """Por box e modalidade: preço vigente, custo de referência e margem de contribuição teórica por box."""
+    from apps.plans.box_stock import estimated_box_cost
     from apps.plans.models import COMMITMENT_LABELS, Plan
 
     rate_fee = fee_rate()
@@ -567,7 +568,12 @@ def plan_economics() -> list[dict]:
     for plan in Plan.objects.filter(is_active=True).order_by("sort"):
         offer = plan.current_offer()
         avg = average_kit_cost(plan.pk)
-        ref_cost = avg if avg is not None else (plan.max_cost_cents or 0)
+        if avg is not None:
+            ref_cost, ref_basis = avg, "real"
+        else:
+            # Sem kits fechados: custo estimado pelo estoque (produtos escolhidos para o box); por último, o teto.
+            stock_cost = estimated_box_cost(plan)
+            ref_cost, ref_basis = (stock_cost, "stock") if stock_cost else ((plan.max_cost_cents or 0), "budget")
         per_box = sum(i.amount_cents for i in items if i.kind in BOX_UNIT_KINDS and i.plan_id in (None, plan.pk))
         rows = []
         if offer:
@@ -580,6 +586,7 @@ def plan_economics() -> list[dict]:
                              "margin": round(contrib / price, 4) if price else None})
         out.append({"plan_id": plan.pk, "code": plan.code, "name": plan.name, "tagline": plan.tagline,
                     "max_cost_cents": plan.max_cost_cents, "avg_real_cost_cents": avg, "reference_cost_cents": ref_cost,
+                    "reference_cost_basis": ref_basis,
                     "per_box_costs_cents": per_box, "fee_rate": round(rate_fee, 4), "tax_rate": tax_bp / 10000,
                     "offer_version": offer.version if offer else None, "prices": rows})
     return out

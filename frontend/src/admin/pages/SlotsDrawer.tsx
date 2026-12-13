@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { adminApi, useAdminApi } from '../api';
 import { Badge, Btn, Drawer, ErrorBox, Field, Loading, statusTone, useAction } from '../ui';
 
-interface Slot { label: string; quantity: number; counts_toward_total: boolean; categories: number[] }
+interface Slot { label: string; quantity: number; counts_toward_total: boolean; categories: number[]; products?: number[] }
 interface Composition {
   id: number; plan: string; version: number; status: string; status_label: string; editable: boolean; total: number;
   lines: (Slot & { id: number })[]; errors: string[]; warnings: string[]; kit_categories: { id: number; name: string }[];
@@ -13,7 +13,7 @@ export default function SlotsDrawer({ id, onClose, onChange }: { id: number; onC
   const [slots, setSlots] = useState<Slot[]>([]);
   const [result, setResult] = useState<Composition | null>(null);
   const { busy, run } = useAction();
-  useEffect(() => { if (data) setSlots(data.lines.map(({ label, quantity, counts_toward_total, categories }) => ({ label, quantity, counts_toward_total, categories }))); }, [data]);
+  useEffect(() => { if (data) setSlots(data.lines.map(({ label, quantity, counts_toward_total, categories, products }) => ({ label, quantity, counts_toward_total, categories, products }))); }, [data]);
   const comp = result ?? data;
   const upd = (i: number, patch: Partial<Slot>) => setSlots(slots.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   const move = (i: number, d: number) => { const n = [...slots]; const [x] = n.splice(i, 1); n.splice(i + d, 0, x); setSlots(n); };

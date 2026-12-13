@@ -106,6 +106,7 @@ urlpatterns = [
     path("free-shipping-rules/", settings_admin.free_shipping_rules, name="admin-free-shipping-rules"),
     path("free-shipping-rules/<int:pk>/", settings_admin.free_shipping_rule_detail, name="admin-free-shipping-rule"),
     path("composition-slots/<int:pk>/", settings_admin.composition_slots, name="admin-composition-slots"),
+    path("composition-stock/<int:pk>/", settings_admin.composition_stock, name="admin-composition-stock"),
     path("payments/", billing.payments_list, name="admin-payments"),
     path("sales/", sales.sales_list, name="admin-sales"),
     path("payments/<int:pk>/", billing.payment_detail, name="admin-payment-detail"),

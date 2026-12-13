@@ -84,9 +84,9 @@ def test_full_care_cycle_two_dogs(auth, api, tutor, staff):
     assert result["created"] == 0
     kits = {k.dog.name: k for k in CycleKit.objects.all()}
 
-    # Care: 5 unidades de referência (1 mordedor, 2 snacks naturais, 1 complemento, 1 snack funcional)
+    # Care: 4 unidades de referência (1 cuidados com os pelos, 1 mordedor natural, 2 snacks naturais)
     for kit in kits.values():
-        assert sum(line.quantity for line in kit.active_lines) == 5
+        assert sum(line.quantity for line in kit.active_lines) == 4
         assert all(line.slot_id for line in kit.active_lines)
     # PET-02: Paçoca (restrição frango) não recebe frango; Thor (restrição látex) não recebe látex
     pacoca_skus = {line.sku for line in kits["Paçoca"].active_lines}
@@ -140,7 +140,7 @@ def test_substitution_on_stockout_and_review_of_delivered_sku(auth, api, tutor, 
     curation.approve_kit(kit, actor=staff["curador"], note="ok")
 
     # Ruptura: o mordedor escolhido acaba antes do fechamento
-    toy_line = kit.active_lines.get(slot__label="Mordedor")
+    toy_line = kit.active_lines.get(slot__label="Mordedor natural")
     level = StockLevel.objects.get(sku=toy_line.sku)
     level.physical = level.reserved
     level.save()
@@ -153,8 +153,8 @@ def test_substitution_on_stockout_and_review_of_delivered_sku(auth, api, tutor, 
     latex = SKU.objects.get(product__slug="mordedor-latex")
     with pytest.raises(DomainError):
         curation.substitute_line(toy_line, latex, actor=staff["curador"], justification="ruptura")
-    replacement = SKU.objects.get(product__slug="mordedor-nylon-osso") if toy_line.sku.product.slug != "mordedor-nylon-osso" \
-        else SKU.objects.get(product__slug="biobone-g")
+    replacement = SKU.objects.get(product__slug="biobone-g") if toy_line.sku.product.slug != "biobone-g" \
+        else SKU.objects.get(product__slug="traqueia-bovina")
     new_line = curation.substitute_line(toy_line, replacement, actor=staff["curador"], justification="Ruptura do original")
     kit.refresh_from_db()
     shipment = run_until_shipped_after_approval(kit, staff)

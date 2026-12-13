@@ -32,9 +32,9 @@ def target_margin_bp() -> int:
 
 
 def composition_costs(plan) -> dict:
-    """Custo dos produtos do box: kits reais montados e estimativa pela composição publicada."""
-    from apps.catalog.models import SKU
+    """Custo dos produtos do box: kits reais montados e estimativa pela composição publicada, a partir do estoque."""
     from apps.curation.models import KitLine
+    from apps.plans.box_stock import composition_stock
 
     rows = (KitLine.objects.filter(kit__status="closed", status="active", kit__cycle__plan_id=plan.pk)
             .values("kit_id", "unit_cost_cents", "quantity"))
@@ -49,28 +49,38 @@ def composition_costs(plan) -> dict:
 
     comp = plan.current_composition()
     lines, cmin, cavg, cmax, missing = [], 0, 0, 0, []
+    stock_view = None
     if comp:
-        for line in comp.ordered_lines():
-            cats = line.categories()
-            skus = list(SKU.objects.filter(product__category__in=cats, is_active=True, product__is_active=True,
-                                           cost_cents__gt=0).select_related("product"))
-            costs = sorted(s.cost_cents for s in skus)
-            qty = max(0, line.quantity)
-            row = {"label": line.display_name, "quantity": qty, "skus": len(costs),
+        stock_view = composition_stock(comp)
+        for ls in stock_view["lines"]:
+            qty = ls["quantity"]
+            # Base do custo: escolhidos com estoque > produtos em estoque > cadastro (sem estoque).
+            if ls["cost_basis"] == "chosen":
+                pool = [r for r in ls["products"] if r["chosen"] and r["available"] > 0]
+            elif ls["cost_basis"] == "stock":
+                pool = [r for r in ls["products"] if r["available"] > 0]
+            else:
+                pool = [r for r in ls["products"] if r["cost_cents"]]
+            costs = sorted(r["cost_cents"] for r in pool)
+            row = {"label": ls["label"], "quantity": qty, "skus": len(costs), "in_stock": ls["in_stock"],
+                   "chosen": len(ls["chosen"]), "cost_basis": ls["cost_basis"],
                    "min_cents": costs[0] * qty if costs else None,
-                   "avg_cents": fincalc.round_cents(sum(costs) / len(costs) * qty) if costs else None,
+                   "avg_cents": ls["cost_cents"] if costs else None,
                    "max_cents": costs[-1] * qty if costs else None,
-                   "options": [{"sku_id": s.pk, "code": s.code, "name": s.display_name, "cost_cents": s.cost_cents}
-                               for s in sorted(skus, key=lambda s: s.cost_cents)][:40]}
+                   "options": [{"sku_id": r["sku_id"], "code": r["code"], "name": r["name"], "cost_cents": r["cost_cents"],
+                                "available": r["available"], "chosen": r["chosen"]}
+                               for r in sorted(ls["products"], key=lambda r: (r["available"] <= 0, r["cost_cents"]))][:40]}
             if costs:
                 cmin += row["min_cents"]
                 cavg += row["avg_cents"]
                 cmax += row["max_cents"]
             elif qty:
-                missing.append(line.display_name)
+                missing.append(ls["label"])
             lines.append(row)
     estimate = {"version": comp.version if comp else None, "lines": lines, "min_cents": cmin, "avg_cents": cavg,
-                "max_cents": cmax, "lines_without_cost": missing} if comp else None
+                "max_cents": cmax, "lines_without_cost": missing,
+                "boxes_possible": stock_view["boxes_possible"] if stock_view else 0,
+                "from_stock": stock_view["from_stock"] if stock_view else False} if comp else None
     return {"real": real, "composition": estimate, "budget_cents": plan.max_cost_cents}
 
 
