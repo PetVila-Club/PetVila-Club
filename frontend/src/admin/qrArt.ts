@@ -73,6 +73,8 @@ export interface PlaqueText {
   headline: string;
   subline: string;
   footer: string;
+  /** Linha de baixo da faixa (antes era sempre o link). Vazio = não aparece. */
+  note: string;
 }
 
 function lines(text: string, max: number): string[] {
@@ -117,8 +119,8 @@ export function plaqueSvg(url: string, t: PlaqueText): string {
     + `<rect x="${W / 2 - qrSize / 2 - 18}" y="${qrY - 18}" width="${qrSize + 36}" height="${qrSize + 36}" rx="56" fill="${BRAND.patinha}"/>`
     + qrGroup(url, W / 2 - qrSize / 2, qrY, qrSize)
     + `<rect y="${bandY}" width="${W}" height="${H - bandY}" fill="${BRAND.patinha}"/>`
-    + `<text x="${W / 2}" y="${bandY + 82}" text-anchor="middle" font-family="${FONT}" font-weight="800" font-size="46" fill="${BRAND.chamego}">${esc(t.footer)}</text>`
-    + `<text x="${W / 2}" y="${bandY + 135}" text-anchor="middle" font-family="${FONT}" font-weight="600" font-size="28" fill="${BRAND.fucinho}">${esc(url.replace(/^https?:\/\//, ''))}</text>`
+    + (t.footer.trim() ? `<text x="${W / 2}" y="${bandY + (t.note.trim() ? 82 : 110)}" text-anchor="middle" font-family="${FONT}" font-weight="800" font-size="46" fill="${BRAND.chamego}">${esc(t.footer)}</text>` : '')
+    + (t.note.trim() ? `<text x="${W / 2}" y="${bandY + (t.footer.trim() ? 135 : 108)}" text-anchor="middle" font-family="${FONT}" font-weight="600" font-size="${t.footer.trim() ? 28 : 36}" fill="${BRAND.fucinho}">${esc(t.note)}</text>` : '')
     + `</svg>`;
 }
 
