@@ -189,3 +189,101 @@ def test_order_fully_paid_with_credit_skips_provider(auth, tutor):
     assert order.status == "paid" and order.credit_cents == order.total_cents
     assert not order.payments.exists()
     assert StoreCreditEntry.balance_for(tutor) == 50000 - order.total_cents
+
+
+def test_continuous_promo_follows_box_and_next_payments(auth, api, staff, tutor, monkeypatch):
+    from apps.backoffice.models import Campaign
+    from apps.marketing.models import SubscriptionPromo
+    from apps.payments.asaas import AsaasError
+
+    from .test_marketing_qr import make_campaign
+
+    sub = _active(auth, api, tutor, commitment=6)
+    end = sub.commitment_ends_on
+    assert sub.price_cents == 20990
+    campaign = make_campaign(auth, staff, subscription_discount_bp=1000, subscription_discount_months=1)
+    Campaign.objects.filter(pk=campaign["id"]).update(status=Campaign.Status.FINISHED)
+    promo = SubscriptionPromo.objects.create(subscription=sub, campaign_id=campaign["id"], months=0,
+                                            percent_bp=2000, full_price_cents=20990, discounted_price_cents=16792,
+                                            paid_cycles=1)
+    sub.price_cents, sub.shipping_cents = 16792, 990
+    sub.save(update_fields=["price_cents", "shipping_cents"])
+    client = auth(tutor)
+    url = f"/api/v1/me/subscriptions/{sub.pk}"
+    first = sub.cycles.get(number=1)
+
+    def pay(number, price):
+        payment_id = f"pay-promo-{number}"
+        return webhook(api, "PAYMENT_CONFIRMED", payment_id, "CONFIRMED", event_id=f"evt-promo-{number}",
+                       subscription=sub.asaas_subscription_id, value=(price + 990) / 100,
+                       due_date=subs.add_months(first.billing_date, number - 1).isoformat())
+
+    for number, plan, full, price in [(4, "essential", 17990, 14392), (7, "care", 20990, 16792)]:
+        options = client.get(f"{url}/box-options/").json()["options"]
+        assert next(row["price_cents"] for row in options if row["plan"] == plan) == price
+        response = client.post(f"{url}/box-change/", {"plan": plan}, format="json")
+        assert response.status_code == 200, response.json()
+        change = BoxChange.objects.get(subscription=sub, status="scheduled")
+        assert (change.effective_cycle_number, change.to_price_cents) == (number, price)
+        for n in (number - 2, number - 1):
+            assert pay(n, sub.price_cents).status_code == 200
+        if number == 4:
+            assert webhook(api, "PAYMENT_CREATED", "pay-promo-4", "PENDING", event_id="evt-promo-created",
+                           subscription=sub.asaas_subscription_id, value=(sub.price_cents + 990) / 100,
+                           due_date=change.effective_on.isoformat()).status_code == 200
+            assert sub.cycles.get(number=4).price_cents == 16792
+            with monkeypatch.context() as patch:
+                def unavailable(*args, **kwargs):
+                    raise AsaasError("indisponível")
+                patch.setattr(get_client(), "update_subscription", unavailable)
+                assert box_change.apply_change(change, today=change.effective_on) == "provider_pending"
+            promo.refresh_from_db()
+            sub.refresh_from_db()
+            assert sub.price_cents == promo.discounted_price_cents == 16792
+            assert promo.full_price_cents == 20990
+        before = len(get_client().calls)
+        assert box_change.apply_change(change, today=change.effective_on) == "applied"
+        assert box_change.apply_change(change, today=change.effective_on) == "noop"
+        updates = [args for name, args in get_client().calls[before:] if name == "update_subscription"]
+        assert len(updates) == 1 and updates[0]["value"] == (price + 990) / 100
+        assert pay(number, price).status_code == 200
+        assert pay(number, price).status_code == 200
+        cycle = sub.cycles.get(number=number)
+        sub.refresh_from_db()
+        promo.refresh_from_db()
+        assert sub.price_cents == cycle.price_cents == promo.discounted_price_cents == price
+        assert cycle.offer_snapshot["campaign_discount"]["full_price_cents"] == promo.full_price_cents == full
+        assert cycle.plan.code == plan and cycle.shipping_cents == 990
+        assert promo.ended_at is None and promo.paid_cycles == number
+        assert sub.commitment_ends_on == end
+    assert subs.renew_commitments(today=end + timedelta(days=1)) == 1
+    sub.refresh_from_db()
+    assert sub.price_cents == 16792 and sub.commitment_months == 6
+
+
+
+@pytest.mark.parametrize("months, ended", [(0, True), (3, False)])
+def test_box_change_excludes_ended_and_limited_promos(auth, api, tutor, staff, months, ended):
+    from django.utils import timezone
+
+    from apps.marketing.models import SubscriptionPromo
+
+    from .test_marketing_qr import make_campaign
+
+    sub = _active(auth, api, tutor, commitment=6)
+    campaign = make_campaign(auth, staff)
+    promo = SubscriptionPromo.objects.create(subscription=sub, campaign_id=campaign["id"], months=months,
+                                            ended_at=timezone.now() if ended else None, percent_bp=2000,
+                                            full_price_cents=20990, discounted_price_cents=16792, paid_cycles=1)
+    client = auth(tutor)
+    url = f"/api/v1/me/subscriptions/{sub.pk}"
+    options = client.get(f"{url}/box-options/").json()["options"]
+    assert next(o["price_cents"] for o in options if o["plan"] == "essential") == 17990
+    assert client.post(f"{url}/box-change/", {"plan": "essential"}, format="json").status_code == 200
+    change = sub.box_changes.get()
+    assert box_change.apply_change(change, today=change.effective_on) == "applied"
+    sub.refresh_from_db()
+    promo.refresh_from_db()
+    assert sub.price_cents == 17990
+    assert (promo.ended_at is not None) == ended
+    assert promo.discounted_price_cents == 16792 and promo.paid_cycles == 1
