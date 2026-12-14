@@ -369,6 +369,19 @@ def contract_food_items(user, *, items, address_id: int, billing_type: str, expe
 # ---------------- Ciclos a partir de cobranças ----------------
 
 
+def cycle_offer_snapshot(sub):
+    from apps.marketing.models import SubscriptionPromo
+
+    if not sub.offer_id:
+        return sub.accepted_terms
+    snapshot = sub.offer.snapshot()
+    promo = SubscriptionPromo.objects.filter(subscription=sub, months=0, ended_at__isnull=True).first()
+    if promo:
+        snapshot["campaign_discount"] = {"percent_bp": promo.percent_bp, "full_price_cents": promo.full_price_cents,
+                                         "price_cents": sub.price_cents}
+    return snapshot
+
+
 def get_or_create_cycle_for_payment(payment) -> Cycle:
     """Uma cobrança gera no máximo um ciclo (ASS-01)."""
     with transaction.atomic():
@@ -380,7 +393,7 @@ def get_or_create_cycle_for_payment(payment) -> Cycle:
             cycle = Cycle.objects.create(
                 subscription=sub, plan_id=sub.plan_id, number=number, billing_date=billing, cutoff_date=cutoff_for(billing),
                 price_cents=sub.price_cents, shipping_cents=sub.shipping_cents,
-                offer_snapshot=sub.offer.snapshot() if sub.offer else sub.accepted_terms,
+                offer_snapshot=cycle_offer_snapshot(sub),
                 external_payment_id=payment.external_id,
             )
         if payment.cycle_id != cycle.pk:
@@ -392,8 +405,8 @@ def get_or_create_cycle_for_payment(payment) -> Cycle:
 def on_cycle_paid(payment) -> None:
     cycle = payment.cycle or get_or_create_cycle_for_payment(payment)
     with transaction.atomic():
-        cycle = Cycle.objects.select_for_update().get(pk=cycle.pk)
         sub = Subscription.objects.select_for_update().get(pk=cycle.subscription_id)
+        cycle = Cycle.objects.select_for_update().get(pk=cycle.pk)
         if cycle.paid_at is not None:
             return
         cycle.paid_at = timezone.now()

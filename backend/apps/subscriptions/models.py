@@ -167,6 +167,7 @@ class BoxChange(TimeStampedModel):
     to_offer = models.ForeignKey(OfferVersion, on_delete=models.PROTECT, related_name="+", verbose_name="oferta do novo box")
     commitment_months = models.PositiveSmallIntegerField("modalidade", null=True, blank=True)
     from_price_cents = models.PositiveIntegerField("valor mensal atual (centavos)")
+    to_full_price_cents = models.PositiveIntegerField("preço de tabela no pedido (centavos)", null=True, blank=True)
     to_price_cents = models.PositiveIntegerField("valor mensal novo (centavos)")
     effective_cycle_number = models.PositiveIntegerField("vale a partir do ciclo")
     effective_on = models.DateField("vale a partir da cobrança de")

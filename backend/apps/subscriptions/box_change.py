@@ -24,11 +24,13 @@ from django.utils import timezone
 from apps.core.exceptions import DomainError
 from apps.core.models import OperationalAlert
 from apps.core.services import audit, raise_alert
+from apps.marketing.models import SubscriptionPromo
+from apps.marketing.services import discounted
 from apps.payments.asaas import AsaasError, get_client
 from apps.plans.models import Plan
 
 from .models import BoxChange, Cycle, Subscription
-from .services import add_months, cutoff_for, log_event
+from .services import add_months, cutoff_for, cycle_offer_snapshot, log_event
 
 QUARTER = 3
 
@@ -56,16 +58,22 @@ def open_change(sub: Subscription) -> BoxChange | None:
     return sub.box_changes.filter(status__in=[BoxChange.Status.SCHEDULED, BoxChange.Status.PROVIDER_PENDING]).first()
 
 
+def _continuous_promo(sub):
+    return SubscriptionPromo.objects.filter(subscription=sub, months=0, ended_at__isnull=True)
+
+
 def options_for(sub: Subscription) -> list[dict]:
     """Boxes para os quais o assinante pode trocar, com o valor na modalidade dele."""
     window = next_window(sub)
+    promo = _continuous_promo(sub).first()
     result = []
     for plan in Plan.objects.filter(is_active=True).exclude(pk=sub.plan_id).order_by("sort"):
         offer = plan.current_offer()
-        if offer is None or not offer.price_for(sub.commitment_months):
+        price = offer.price_for(sub.commitment_months) if offer else None
+        if not price:
             continue
         result.append({"plan": plan.code, "name": plan.name, "tagline": plan.tagline,
-                       "price_cents": offer.price_for(sub.commitment_months)})
+                       "price_cents": discounted(price, promo.percent_bp) if promo else price})
     return [{**r, "effective_on": window[1] if window else None} for r in result]
 
 
@@ -100,7 +108,12 @@ def request_change(sub: Subscription, plan_code: str, *, actor) -> BoxChange:
             previous.status = BoxChange.Status.CANCELED
             previous.note = "Substituída por um novo pedido de troca."
             previous.save(update_fields=["status", "note", "updated_at"])
+        promo = _continuous_promo(locked).first()
+        full_price = price
+        if promo:
+            price = discounted(full_price, promo.percent_bp)
         change = BoxChange.objects.create(
+            to_full_price_cents=full_price,
             subscription=locked, from_plan_id=locked.plan_id, to_plan=plan, to_offer=offer,
             commitment_months=locked.commitment_months, from_price_cents=locked.price_cents, to_price_cents=price,
             effective_cycle_number=number, effective_on=effective_on, requested_by=actor,
@@ -129,12 +142,12 @@ def cancel_change(sub: Subscription, *, actor) -> bool:
 def apply_change(change: BoxChange, *, today: date | None = None) -> str:
     """Aplica uma troca que chegou ao corte. Idempotente: só age sobre troca aberta."""
     today = today or date.today()
-    change = BoxChange.objects.select_for_update().select_related("subscription", "to_plan").get(pk=change.pk)
+    sub = Subscription.objects.select_for_update().get(pk=change.subscription_id)
+    change = BoxChange.objects.select_for_update().get(pk=change.pk)
     if change.status not in (BoxChange.Status.SCHEDULED, BoxChange.Status.PROVIDER_PENDING):
         return "noop"
     if today < cutoff_for(change.effective_on):
         return "not_due"
-    sub = Subscription.objects.select_for_update().get(pk=change.subscription_id)
     if sub.status not in (Subscription.Status.ACTIVE, Subscription.Status.PAST_DUE, Subscription.Status.PAUSED) \
             or sub.cancel_requested_at:
         change.status = BoxChange.Status.CANCELED
@@ -145,6 +158,11 @@ def apply_change(change: BoxChange, *, today: date | None = None) -> str:
     cycle = Cycle.objects.select_for_update().filter(subscription=sub, number=change.effective_cycle_number).first()
     already_paid = cycle is not None and cycle.paid_at is not None
     curated = cycle is not None and hasattr(cycle, "kit")
+
+    promo = _continuous_promo(sub).select_for_update().first()
+    # Pedidos anteriores à migração congelavam apenas o valor de tabela.
+    full_price = change.to_full_price_cents if change.to_full_price_cents is not None else change.to_price_cents
+    change.to_price_cents = discounted(full_price, promo.percent_bp) if promo else full_price
 
     # 1) Valor no provedor: cobranças pendentes e futuras passam ao valor do novo box.
     if sub.asaas_subscription_id:
@@ -166,11 +184,16 @@ def apply_change(change: BoxChange, *, today: date | None = None) -> str:
     sub.price_cents = change.to_price_cents
     sub.save(update_fields=["plan", "offer", "price_cents", "updated_at"])
 
+    if promo:
+        promo.full_price_cents = full_price
+        promo.discounted_price_cents = change.to_price_cents
+        promo.save(update_fields=["full_price_cents", "discounted_price_cents"])
+
     # 3) Ciclo de início: se ainda não foi pago, já sai no novo box e valor.
     if cycle is not None and not already_paid:
         cycle.plan = change.to_plan
         cycle.price_cents = change.to_price_cents
-        cycle.offer_snapshot = change.to_offer.snapshot()
+        cycle.offer_snapshot = cycle_offer_snapshot(sub)
         cycle.save(update_fields=["plan", "price_cents", "offer_snapshot", "updated_at"])
     elif already_paid and not curated:
         # Pago no valor antigo antes da troca ser aplicada (provedor adiantou a cobrança, rotina atrasou).
