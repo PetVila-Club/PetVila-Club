@@ -1,0 +1,29 @@
+/* Convite da campanha (QR Code): discreto, no canto, some com um toque. */
+.invite {
+  position: fixed; right: 1rem; bottom: 1rem; z-index: 60; width: min(22rem, calc(100vw - 2rem));
+  background: var(--chamego); color: var(--fucinho); border-radius: 20px; padding: 1.1rem 1.1rem 1rem;
+  box-shadow: 0 12px 36px rgb(48 31 3 / 0.25); border: 2px solid var(--patinha);
+  animation: invite-in 0.35s ease-out;
+}
+.invite--open { max-height: calc(100vh - 2rem); overflow-y: auto; }
+.invite__close { position: absolute; top: 0.45rem; right: 0.55rem; border: 0; background: transparent; font-size: 1rem; color: var(--terra); cursor: pointer; padding: 0.35rem; line-height: 1; }
+.invite__title { font-weight: 800; font-size: var(--step-1); line-height: 1.15; margin: 0 1.5rem 0.35rem 0; }
+.invite__teaser .small { margin: 0; }
+.invite__actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-top: 0.75rem; }
+.invite__form { gap: 0.6rem; }
+.invite__form .field input { padding-block: 0.5rem; }
+.invite__optins { border: 0; padding: 0; margin: 0; display: flex; gap: 1rem; flex-wrap: wrap; }
+.invite__optins legend { width: 100%; margin-bottom: 0.3rem; font-weight: 600; }
+.invite__coupon { display: flex; justify-content: space-between; align-items: center; width: 100%; border: 2px dashed var(--patinha); background: #fff;
+  border-radius: 14px; padding: 0.7rem 1rem; font-weight: 800; font-size: 1.35rem; letter-spacing: 0.12em; color: var(--fucinho); cursor: pointer; }
+.invite__coupon span { font-size: 0.75rem; letter-spacing: 0; font-weight: 600; color: var(--patinha); }
+@keyframes invite-in { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (max-width: 520px) {
+  .invite { right: 0.6rem; left: 0.6rem; bottom: 0.6rem; width: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .invite { animation: none; } }
+.campaign-note { padding-top: 0.9rem; padding-bottom: 0.9rem; }
+@media (max-width: 520px) {
+  .invite { padding: 0.9rem 0.95rem 0.85rem; border-radius: 16px; }
+  .invite__title { font-size: var(--step-0); }
+}

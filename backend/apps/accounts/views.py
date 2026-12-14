@@ -14,6 +14,8 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from apps.core.services import audit
+from apps.marketing.models import Conversion
+from apps.marketing.services import attribute
 
 from apps.notifications import services as emails
 from apps.notifications.models import OutboundEmail
@@ -52,6 +54,7 @@ class RegisterView(AuthThrottleMixin, generics.CreateAPIView):
     def perform_create(self, serializer):
         user = serializer.save()
         send_confirmation(user)
+        attribute(self.request, Conversion.Kind.SIGNUP, user=user)
 
 
 CONFIRMATION_SALT = "petvila.email-confirmation"
@@ -142,6 +145,7 @@ class CheckoutAccountView(AuthThrottleMixin, APIView):
         user.save()
         audit(user, "account_created_at_checkout", user)
         send_set_password(user)
+        attribute(request, Conversion.Kind.SIGNUP, user=user)
         return Response({**session_for(user), "created": True}, status=201)
 
     @staticmethod

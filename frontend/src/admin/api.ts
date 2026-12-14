@@ -269,6 +269,30 @@ export interface Campaign {
   target_subscriptions: number; utm_campaign: string; notes: string;
   coupons: { id: number; code: string; is_active: boolean; summary: string }[];
   stats: OrderStats & { roas: number | null; cost_per_order_cents: number | null; budget_used: number | null };
+  qr_code: string | null; destination: string; lead_capture: boolean; lead_title: string; lead_text: string;
+  lead_coupon: number | null; lead_gift: string; subscription_discount_bp: number; subscription_discount_months: number;
+  qr_url: string | null; link_url: string; funnel: CampaignFunnel; offer_preview: LeadOffer;
+}
+
+export interface LeadOffer {
+  enabled: boolean; title: string; text: string; has_coupon: boolean; gift: string; subscription_promo: string;
+}
+
+export interface CampaignFunnel {
+  scans: number; visits: number; visitors: number; leads: number; leads_email_opt_in: number;
+  leads_whatsapp_opt_in: number; signups: number; orders: number; orders_revenue_cents: number; subscriptions: number;
+  subscriptions_revenue_cents: number; revenue_cents: number; buyers: number; leads_not_bought: number;
+  pending_orders: number; lead_rate: number | null;
+  daily?: { day: string; visits: number; scans: number; leads: number }[];
+}
+
+export interface CampaignLead {
+  id: number; campaign: number | null; campaign_name: string | null; name: string; email: string; phone: string;
+  email_opt_in: boolean; whatsapp_opt_in: boolean; whatsapp_url: string | null; coupon_code: string; gift: string;
+  gift_delivered_at: string | null; contacted_at: string | null; notes: string; created_at: string;
+  customer_id: number | null; consent_version: string;
+  status: 'lead' | 'account' | 'bought' | 'subscribed'; status_label: string; orders: number; subscriptions: number;
+  revenue_cents: number;
 }
 
 export interface AdminSKU {

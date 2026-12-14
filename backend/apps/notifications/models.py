@@ -21,6 +21,7 @@ class OutboundEmail(TimeStampedModel):
         SUBSCRIPTION_CANCELED = "subscription_canceled", "Assinatura cancelada"
         COMMUNITY_APPROVED = "community_approved", "Foto aprovada no Mural da Vila"
         COMMUNITY_REJECTED = "community_rejected", "Foto não aprovada"
+        LEAD_WELCOME = "lead_welcome", "Convite da campanha (QR Code)"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Na fila"

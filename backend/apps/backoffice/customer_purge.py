@@ -185,6 +185,7 @@ def delete_customer(user, actor, confirm: str) -> dict:
             actor=actor if getattr(actor, "is_authenticated", False) else None,
             kind=PurgeSnapshot.Kind.CUSTOMER, summary=summary, products=[label], data=purge._to_json(snapshot))
         _release_stock(bag, actor)
+        _delete_leads(user)
         purge._detach_inside(bag)
         purge._delete_all(bag)
         audit(actor, "customer_deleted", record, changes={"customer": label, "removed": summary})
@@ -195,6 +196,15 @@ def delete_customer(user, actor, confirm: str) -> dict:
 
 
 ANON_DOMAIN = "clientes-removidos.petvilaclub.invalid"
+
+
+def _delete_leads(user) -> None:
+    """Contatos deixados no convite das campanhas (QR Code) também saem: mesmo cliente ou mesmo e-mail."""
+    from django.db.models import Q
+
+    from apps.marketing.models import Lead
+
+    Lead.objects.filter(Q(user=user) | Q(email=(user.email or "").strip().lower())).delete()
 
 
 def _is_anonymized(user) -> bool:
@@ -210,6 +220,7 @@ def anonymize_customer(user, actor, confirm: str) -> dict:
         raise DomainError("Este cadastro já foi anonimizado.")
     _payment, _sub, OutboundEmail = _models()
     with transaction.atomic():
+        _delete_leads(user)
         user.full_name = "Cliente removido"
         user.email = f"removido-{user.pk}@{ANON_DOMAIN}"
         user.phone = ""

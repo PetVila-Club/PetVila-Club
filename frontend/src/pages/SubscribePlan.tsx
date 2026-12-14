@@ -5,6 +5,7 @@ import type { Address, Dog, Order, Plan, Product, ProductSummary, Quote, SKU, Su
 import { AddressPicker, BillingPicker, CpfGate, GuestIdentity } from '../components/CheckoutParts';
 import { Alert, Spinner } from '../components/common';
 import { DogForm } from '../components/Forms';
+import { currentCampaign } from '../lib/attribution';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
 import { commitmentLabel, money, SIZE_LABEL } from '../lib/format';
@@ -33,6 +34,9 @@ export default function SubscribePlan() {
   const plan = useApi<Plan>(`/plans/${code}/`);
   const dogs = useApi<Dog[]>(user ? '/me/dogs/' : null);
   const foods = useApi<ProductSummary[]>('/catalog/products/?food=1');
+  // Desconto de campanha (QR Code) na mensalidade do box: o servidor decide e aplica; aqui só mostramos.
+  const promo = useApi<{ promo: { percent_bp: number; months: number; campaign: string; label: string } | null }>(
+    currentCampaign() ? `/marketing/subscription-promo/?u=${user?.id ?? 0}` : null);
   const key = useRef(newIdempotencyKey());
   const orderKey = useRef(newIdempotencyKey());
   const [selected, setSelected] = useState<number[]>([]);
@@ -86,7 +90,10 @@ export default function SubscribePlan() {
   const activeDogs = (dogs.data || []).filter((d) => d.is_active);
   const commitmentValue = commitment ?? offer.commitment_options[0] ?? null;
   const priceFor = (m: number | null) => offer.prices.find((x) => x.commitment_months === m)?.price_cents ?? offer.price_cents;
-  const boxPrice = priceFor(commitmentValue);
+  const camp = promo.data?.promo ?? null;
+  const withPromo = (cents: number) => (camp ? cents - Math.round((cents * camp.percent_bp) / 10000) : cents);
+  const fullBoxPrice = priceFor(commitmentValue);
+  const boxPrice = withPromo(fullBoxPrice);
   const perDog = boxPrice + offer.shipping_cents;
   const toggle = (id: number) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
@@ -150,6 +157,7 @@ export default function SubscribePlan() {
     <div className="wrap page">
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
         <div className="stack" style={{ ['--stack' as string]: '1.75rem' }}>
+          {camp && <Alert tone="ok">Você chegou pela {camp.campaign}: <strong>{camp.label}</strong>{camp.months === 0 ? ' enquanto a assinatura durar.' : camp.months === 1 ? '. Do segundo mês em diante, a mensalidade volta ao valor normal.' : `. Depois disso, a mensalidade volta ao valor normal.`}</Alert>}
           {!user && <GuestIdentity />}
           {user && <fieldset className="stack">
             <legend>Para quais cães?</legend>
@@ -188,7 +196,7 @@ export default function SubscribePlan() {
                 {offer.commitment_options.map((m) => (
                   <label className="choice" key={m}>
                     <input type="radio" name="commitment" checked={commitmentValue === m} onChange={() => setCommitment(m)} />
-                    <strong>{commitmentLabel(m)}: {money(priceFor(m))}/mês</strong>
+                    <strong>{commitmentLabel(m)}: {camp && <s className="muted">{money(priceFor(m))}</s>} {money(withPromo(priceFor(m)))}/mês</strong>
                     <span className="small muted">{m === 1 ? 'Sem fidelidade, cancele quando quiser' : `Fidelidade de ${m} meses`}</span>
                   </label>
                 ))}
@@ -263,11 +271,13 @@ export default function SubscribePlan() {
         <aside className="card card--strong stack" aria-labelledby="resumo-assinatura">
           <h2 id="resumo-assinatura" style={{ fontSize: 'var(--step-1)' }}>Resumo da contratação</h2>
           <div className="summary">
-            <div className="summary__row"><span>{p.name}, {commitmentLabel(commitmentValue)} (por cão)</span><span>{money(boxPrice)}/mês</span></div>
+            <div className="summary__row"><span>{p.name}, {commitmentLabel(commitmentValue)} (por cão)</span><span>{camp && <s className="muted">{money(fullBoxPrice)}</s>} {money(boxPrice)}/mês</span></div>
+            {camp && <div className="summary__row small"><span>Desconto da campanha ({camp.label})</span><span>−{money(fullBoxPrice - boxPrice)}</span></div>}
             <div className="summary__row"><span>Frete do box</span><span>{offer.shipping_cents ? money(offer.shipping_cents) : 'Grátis'}</span></div>
             <div className="summary__row"><span>Cães selecionados</span><span>{selected.length}</span></div>
             {food && <div className="summary__row"><span>Ração: {foodQty} × {food.product.name} <span className="muted">(preço de assinante)</span></span><span>{money(foodTotal)}/mês</span></div>}
-            <div className="summary__row summary__row--total"><span>Total mensal</span><span>{money(monthly)}</span></div>
+            <div className="summary__row summary__row--total"><span>{camp && camp.months > 0 ? (camp.months === 1 ? 'Primeira mensalidade' : `Mensalidade nos ${camp.months} primeiros meses`) : 'Total mensal'}</span><span>{money(monthly)}</span></div>
+            {camp && camp.months > 0 && <div className="summary__row small"><span>Depois</span><span>{money((fullBoxPrice + offer.shipping_cents) * selected.length + foodTotal)}/mês</span></div>}
             {food && <p className="small muted">Frete da ração calculado para o seu CEP.</p>}
             {withCart && cartQuote && (
               <>

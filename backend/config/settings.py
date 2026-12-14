@@ -75,6 +75,7 @@ INSTALLED_APPS = [
     "apps.backoffice",
     "apps.purchasing",
     "apps.community",
+    "apps.marketing",
 ]
 
 MIDDLEWARE = [
@@ -168,6 +169,10 @@ SIMPLE_JWT = {
 }
 
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:8080,http://localhost:8081")
+# X-PV-Ref: visitante + campanha (QR Code / UTM) para atribuir cadastro, pedido e assinatura.
+from corsheaders.defaults import default_headers  # noqa: E402
+
+CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key", "x-pv-ref")
 
 # ---------- Asaas ----------
 # Sem ASAAS_API_KEY o backend usa um provedor simulado (somente desenvolvimento),

@@ -101,12 +101,14 @@ def _check_recurring_billing(billing_type: str) -> None:
 
 def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, billing_type: str,
                   commitment_months: int | None, offer_id: int, accept_terms: bool, checkout_key: str,
-                  ip: str = "", food: dict | None = None) -> list[Subscription]:
+                  ip: str = "", food: dict | None = None, discount_bp: int = 0) -> list[Subscription]:
     """J01/J02: cada contratação cria um vínculo por cão; o mesmo cão pode ter vários planos.
 
     `food` (opcional, cross sell): {sku_id, quantity, expected_price_cents}. Contrata junto uma recorrência de
     ração mensal a preço de membro, com o mesmo endereço e meio de pagamento. É uma cobrança recorrente própria
     no provedor (kit e ração seguem separados, PDR seção 7), mas entra na mesma contratação.
+
+    `discount_bp`: desconto de campanha (QR Code) na mensalidade do box, decidido pela view (apps.marketing).
     """
     if not accept_terms:
         raise DomainError("É preciso aceitar as condições da assinatura.")
@@ -140,6 +142,8 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
     if existing and all(s.asaas_subscription_id for s in existing) and len(existing) == len(dogs):
         return existing + list(Subscription.objects.filter(user=user, checkout_key=food_key, kind=Subscription.Kind.FOOD))
 
+    full_price = offer.price_for(commitment_months)
+    price = full_price - round(full_price * discount_bp / 10000) if discount_bp else full_price
     accepted = {
         "terms_version": SUBSCRIPTION_TERMS_VERSION,
         "offer": offer.snapshot(),
@@ -148,6 +152,9 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
         "ip": ip,
         "text": f"Assinatura mensal {plan.name}, {commitment_months or '-'} meses, cobrança recorrente automática.",
     }
+    if discount_bp:
+        accepted["campaign_discount"] = {"percent_bp": discount_bp, "full_price_cents": full_price,
+                                         "price_cents": price}
     subs = []
     for dog in dogs:
         with transaction.atomic():
@@ -155,7 +162,7 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
                 user=user, checkout_key=checkout_key, dog=dog, kind=Subscription.Kind.KIT,
                 defaults=dict(
                     plan=plan, offer=offer, commitment_months=commitment_months,
-                    price_cents=offer.price_for(commitment_months),
+                    price_cents=price,
                     shipping_cents=offer.shipping_cents, billing_type=billing_type, shipping_address=address.snapshot(),
                     accepted_terms=accepted,
                 ),
@@ -402,6 +409,10 @@ def on_cycle_paid(payment) -> None:
         sub.next_billing_date = next_billing_after(sub, cycle.billing_date or date.today())
         sub.save(update_fields=["status", "started_at", "next_billing_date", "commitment_ends_on", "updated_at"])
         log_event(sub, "cycle_paid", cycle=cycle.code)
+        if sub.kind == Subscription.Kind.KIT:
+            from apps.marketing.services import on_promo_cycle_paid
+
+            on_promo_cycle_paid(sub)
         from apps.notifications import services as emails
 
         emails.cycle_paid(cycle, payment)

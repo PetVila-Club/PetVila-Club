@@ -8,6 +8,7 @@ import { money } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { useContacts } from '../lib/contacts';
 import { DogArt, Logo } from './Brand';
+import { CampaignInvite } from './CampaignInvite';
 import './layout.css';
 
 function SearchBox({ id }: { id: string }) {
@@ -178,6 +179,7 @@ export function Layout() {
       <main id="conteudo" tabIndex={-1}>
         <Outlet />
       </main>
+      <CampaignInvite />
       <footer className="ftr dark">
         <div className="wrap ftr__in">
           <div className="ftr__brand">
