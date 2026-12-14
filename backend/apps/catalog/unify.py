@@ -57,7 +57,7 @@ def _boxes(cat: Category | None) -> set[int]:
 
 def _copy_rules(src: Category, dst: Category) -> list[str]:
     changed = []
-    for field in (*RULE_FIELDS, "sku_prefix", "description"):
+    for field in (*RULE_FIELDS, "sku_prefix"):
         value = getattr(src, field)
         if value not in (None, "") and getattr(dst, field) in (None, ""):
             setattr(dst, field, value)
@@ -180,6 +180,20 @@ def unify_categories(*, dry_run: bool = False, force: bool = False) -> dict:
                 target = tree[old.slug]
         if target is None:
             continue
+        # Box em primeiro lugar: se a subcategoria do menu tiraria o produto de um box em que ele podia entrar,
+        # ele fica na categoria equivalente à de box (e vai para a revisão com o menu antigo anotado).
+        before = boxes_before[p.pk]
+        if not before and old.pk in mapped:  # categoria antiga já arquivada (segunda passada): boxes das equivalentes
+            before = set().union(*(_boxes(Category.objects.prefetch_related("box_plans").get(pk=d.pk))
+                                   for d in mapped[old.pk]))
+            boxes_before[p.pk] = before
+        menu_boxes = _boxes(Category.objects.prefetch_related("box_plans", "parent__box_plans")
+                            .select_related("parent").get(pk=target.pk))
+        if before and not before <= menu_boxes:
+            fallback = tree.get(old.slug) or (mapped.get(old.pk) or [None])[0]
+            if fallback is not None and fallback.pk != target.pk:
+                reason = "; ".join(filter(None, [reason, f"No menu estava em {target.path}, que tiraria do box"]))
+                target = fallback
         if target.pk != p.category_id:
             Product.objects.filter(pk=p.pk).update(category=target)
             moved += 1

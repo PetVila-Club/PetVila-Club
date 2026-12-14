@@ -112,13 +112,16 @@ def test_unified_categories_migrate_a_production_like_base(db):
     sem_menu = Product.objects.create(name="Kong", slug="kong", category=kit["mordedor-resistente"])
     shampoo = Product.objects.create(name="Shampoo", slug="shampoo", category=kit["higiene"],
                                      store_category=menu["banho"])
+    molho = Product.objects.create(name="Molho", slug="molho", category=kit["complemento-alimentar"],
+                                   store_category=menu["refeicao-natural"])  # menu sem box: não pode tirar do Essential
     escondido = Product.objects.create(name="Snack natural sem menu", slug="snack-nat", category=kit["snack-natural"])
     happy, essential, care = (Plan.objects.get(code=c) for c in ("happy", "essential", "care"))
 
     call_command("setup_boxes", verbosity=0)
 
-    for p in (nylon, sem_menu, shampoo, escondido):
+    for p in (nylon, sem_menu, shampoo, escondido, molho):
         p.refresh_from_db()
+    assert molho.category.path == "Alimentos › Complementos alimentares"
     assert nylon.category.path == "Mordedores › Mordedor de nylon"
     assert sem_menu.category.slug == "mordedor-borracha"  # primeira equivalente; vai para a revisão
     assert shampoo.category.path == "Higiene e cuidado › Banho"
@@ -138,7 +141,7 @@ def test_unified_categories_migrate_a_production_like_base(db):
         for line in comp.ordered_lines():
             assert line.categories() and all(not c.is_archived for c in line.categories())
     review = {r["product"] for r in get_setting(REVIEW_KEY)}
-    assert "Kong" in review and "Osso nylon" not in review
+    assert {"Kong", "Molho"} <= review and "Osso nylon" not in review
     # composições continuam válidas
     from apps.plans.services import validate_composition
 
