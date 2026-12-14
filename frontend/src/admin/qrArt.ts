@@ -4,10 +4,9 @@
  * Saída em SVG (vetor, para gráfica) e PNG em alta resolução.
  *
  * Os módulos ficam em marrom-escuro sobre branco: contraste alto para qualquer câmera ler. A cor da marca entra
- * na moldura, no selo do centro e na faixa da placa. Correção de erro H (30%) cobre o selo do centro.
+ * na moldura e na faixa da placa. Sem logo no centro (pedido do Felipe, 14/12/2026): QR mais limpo e menos denso.
  */
 import qrcode from 'qrcode-generator';
-import caoRaw from '../assets/brand/cao-petvila.svg?raw';
 import logoRaw from '../assets/brand/logo-petvila.svg?raw';
 
 export const BRAND = { patinha: '#e25d28', chamego: '#ffe1bc', terra: '#562a22', fucinho: '#301f03', white: '#ffffff' };
@@ -25,7 +24,7 @@ function brandMark(raw: string, x: number, y: number, w: number, h: number, colo
 }
 
 export function qrMatrix(text: string): boolean[][] {
-  const qr = qrcode(0, 'H');
+  const qr = qrcode(0, 'Q');
   qr.addData(text, 'Byte');
   qr.make();
   const n = qr.getModuleCount();
@@ -41,17 +40,13 @@ function qrGroup(text: string, x: number, y: number, size: number): string {
   const ox = x + quiet * cell;
   const oy = y + quiet * cell;
   const finder = (r: number, c: number) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
-  // Selo do centro: ~21% da largura, módulos por baixo são removidos (a correção H recupera).
-  const badge = Math.round(n * 0.21) | 1;
-  const b0 = (n - badge) / 2;
-  const inBadge = (r: number, c: number) => r >= b0 - 0.5 && r < b0 + badge + 0.5 && c >= b0 - 0.5 && c < b0 + badge + 0.5;
 
   const parts: string[] = [];
   const d = cell * 0.92;
   const pad = (cell - d) / 2;
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
-      if (!m[r][c] || finder(r, c) || inBadge(r, c)) continue;
+      if (!m[r][c] || finder(r, c)) continue;
       parts.push(`<rect x="${(ox + c * cell + pad).toFixed(2)}" y="${(oy + r * cell + pad).toFixed(2)}" width="${d.toFixed(2)}" height="${d.toFixed(2)}" rx="${(d * 0.38).toFixed(2)}"/>`);
     }
   }
@@ -61,12 +56,8 @@ function qrGroup(text: string, x: number, y: number, size: number): string {
     return `<rect x="${(ex + cell / 2).toFixed(2)}" y="${(ey + cell / 2).toFixed(2)}" width="${(cell * 6).toFixed(2)}" height="${(cell * 6).toFixed(2)}" rx="${(cell * 1.8).toFixed(2)}" fill="none" stroke="${BRAND.fucinho}" stroke-width="${cell.toFixed(2)}"/>`
       + `<rect x="${(ex + cell * 2).toFixed(2)}" y="${(ey + cell * 2).toFixed(2)}" width="${(cell * 3).toFixed(2)}" height="${(cell * 3).toFixed(2)}" rx="${(cell * 0.9).toFixed(2)}" fill="${BRAND.fucinho}"/>`;
   }).join('');
-  const bx = ox + b0 * cell;
-  const bs = badge * cell;
-  const seal = `<rect x="${bx.toFixed(2)}" y="${(oy + b0 * cell).toFixed(2)}" width="${bs.toFixed(2)}" height="${bs.toFixed(2)}" rx="${(bs * 0.28).toFixed(2)}" fill="${BRAND.patinha}"/>`
-    + brandMark(caoRaw, bx + bs * 0.16, oy + b0 * cell + bs * 0.1, bs * 0.68, bs * 0.8, BRAND.chamego);
   return `<rect x="${x}" y="${y}" width="${size}" height="${size}" rx="${(size * 0.06).toFixed(2)}" fill="${BRAND.white}"/>`
-    + `<g fill="${BRAND.fucinho}">${parts.join('')}</g>${eyes}${seal}`;
+    + `<g fill="${BRAND.fucinho}">${parts.join('')}</g>${eyes}`;
 }
 
 /** Só o QR, quadrado, com borda na cor da marca. */

@@ -184,7 +184,7 @@ function CampaignDrawer({ draft, coupons, onClose, onSaved }: { draft: Partial<C
             <Field label="Caminho" hint="Ex.: /loja/bolinha-vila"><input value={cur.destination || ''} onChange={(e) => set({ destination: e.target.value })} /></Field>
           )}
           <Field label="Código do QR" hint="Fica no link: /q/código. Gerado sozinho; mudar depois de imprimir quebra a placa.">
-            <input value={cur.qr_code || ''} onChange={(e) => set({ qr_code: e.target.value })} placeholder="ex.: feira-dezembro" /></Field>
+            <input value={cur.qr_code || ''} onChange={(e) => set({ qr_code: e.target.value })} placeholder="ex.: ativacao" /></Field>
           <Field label="Desconto na assinatura do box" hint="Só para quem chega pela campanha e ainda não teve box.">
             <span className="adm-input-affix adm-input-affix--end"><input type="number" min={0} max={100} step={1} value={(cur.subscription_discount_bp || 0) / 100}
               onChange={(e) => set({ subscription_discount_bp: Math.round(Number(e.target.value) * 100) })} /><span>%</span></span></Field>

@@ -10,13 +10,13 @@ from .conftest import webhook
 from .test_checkout_rapido import GUEST
 from .test_store_checkout import sku
 
-VISITOR = "a1b2c3d4-0000-4000-8000-feira0000001"
+VISITOR = "a1b2c3d4-0000-4000-8000-ativacao0001"
 
 
 def make_campaign(auth, staff, **extra):
-    coupon = Coupon.objects.create(code="FEIRA10", kind="percent", percent_bp=1000, first_order_only=True)
+    coupon = Coupon.objects.create(code="ATIVACAO10", kind="percent", percent_bp=1000, first_order_only=True)
     res = auth(staff["gestor"]).post("/api/v1/admin/campaigns/", {
-        "name": "Feira Pet Dezembro", "channel": "event", "status": "active", "starts_on": "2026-12-14",
+        "name": "Ativação PetVila", "channel": "event", "status": "active", "starts_on": "2026-12-14",
         "destination": "/planos", "lead_coupon": coupon.pk, "lead_gift": "um petisco extra", **extra,
     }, format="json")
     assert res.status_code == 201, res.json()
@@ -29,9 +29,9 @@ def ref(campaign):
 
 def test_campaign_gets_short_qr_link_and_utm_destination(auth, staff):
     camp = make_campaign(auth, staff)
-    assert camp["qr_code"] == "feira-pet-dezembro"
-    assert camp["qr_url"].endswith("/q/feira-pet-dezembro")
-    assert "/planos?utm_source=event&utm_medium=link&utm_campaign=feira-pet-dezembro" in camp["link_url"]
+    assert camp["qr_code"] == "ativacao-petvila"
+    assert camp["qr_url"].endswith("/q/ativacao-petvila")
+    assert "/planos?utm_source=event&utm_medium=link&utm_campaign=ativacao-petvila" in camp["link_url"]
     assert "10%" in camp["offer_preview"]["text"] and "petisco" in camp["offer_preview"]["text"]
     # destino só dentro da loja (sem redirecionar para outro site)
     bad = auth(staff["gestor"]).patch(f"/api/v1/admin/campaigns/{camp['id']}/", {"destination": "//evil.com"},
@@ -39,19 +39,19 @@ def test_campaign_gets_short_qr_link_and_utm_destination(auth, staff):
     assert bad.json()["destination"] == "/planos"
     # QR repetido ganha sufixo
     other = auth(staff["gestor"]).post("/api/v1/admin/campaigns/", {
-        "name": "Outra", "utm_campaign": "feira-pet-dezembro", "starts_on": "2026-12-14"}, format="json").json()
-    assert other["qr_code"] == "feira-pet-dezembro-2"
+        "name": "Outra", "utm_campaign": "ativacao-petvila", "starts_on": "2026-12-14"}, format="json").json()
+    assert other["qr_code"] == "ativacao-petvila-2"
 
 
 def test_scan_records_visit_and_returns_destination(api, auth, staff):
     camp = make_campaign(auth, staff)
-    res = api.post("/api/v1/marketing/qr/feira-pet-dezembro/", {"visitor": VISITOR}, format="json",
+    res = api.post("/api/v1/marketing/qr/ativacao-petvila/", {"visitor": VISITOR}, format="json",
                    HTTP_USER_AGENT="Mozilla/5.0 (iPhone)")
     assert res.status_code == 200
     body = res.json()
-    assert body["destination"] == "/planos?utm_source=event&utm_medium=qr&utm_campaign=feira-pet-dezembro"
+    assert body["destination"] == "/planos?utm_source=event&utm_medium=qr&utm_campaign=ativacao-petvila"
     assert body["offer"]["enabled"] and body["offer"]["has_coupon"]
-    assert "FEIRA10" not in str(body)  # cupom só depois do lead
+    assert "ATIVACAO10" not in str(body)  # cupom só depois do lead
     visit = CampaignVisit.objects.get()
     assert visit.via_qr and visit.device == "celular" and visit.visitor == VISITOR
     assert api.post("/api/v1/marketing/qr/nao-existe/", {}, format="json").status_code == 404
@@ -70,12 +70,12 @@ def test_lead_requires_privacy_consent_and_gets_coupon_by_email(api, auth, staff
     with django_capture_on_commit_callbacks(execute=True):
         res = api.post("/api/v1/marketing/leads/", {**payload, "accept_privacy": True}, format="json")
     assert res.status_code == 201, res.json()
-    assert res.json()["coupon_code"] == "FEIRA10"
+    assert res.json()["coupon_code"] == "ATIVACAO10"
     lead = Lead.objects.get()
     assert lead.email == "carla@exemplo.com" and lead.phone == "11977776666"
     assert lead.whatsapp_opt_in and not lead.email_opt_in
     assert lead.consent_version and lead.consented_at and lead.gift == "um petisco extra"
-    assert len(mail.outbox) == 1 and "FEIRA10" in mail.outbox[0].body
+    assert len(mail.outbox) == 1 and "ATIVACAO10" in mail.outbox[0].body
     # mesmo e-mail de novo: atualiza, não duplica nem reenvia
     again = api.post("/api/v1/marketing/leads/", {**payload, "accept_privacy": True, "email_opt_in": True},
                      format="json")
@@ -87,7 +87,7 @@ def test_lead_requires_privacy_consent_and_gets_coupon_by_email(api, auth, staff
 
 def test_signup_order_and_lead_status_reach_the_report(api, auth, staff, tutor):
     camp = make_campaign(auth, staff)
-    api.post("/api/v1/marketing/qr/feira-pet-dezembro/", {"visitor": VISITOR}, format="json")
+    api.post("/api/v1/marketing/qr/ativacao-petvila/", {"visitor": VISITOR}, format="json")
     # cadastro pelo checkout rápido, vindo da campanha
     res = api.post("/api/v1/auth/checkout-account/", GUEST, format="json", **ref(camp))
     assert res.status_code == 201
@@ -103,7 +103,7 @@ def test_signup_order_and_lead_status_reach_the_report(api, auth, staff, tutor):
     order = client.post("/api/v1/checkout/store/", {
         "items": [{"sku_id": s.pk, "quantity": 1}], "address_id": tutor.addresses.first().pk, "billing_type": "PIX",
         "expected_total_cents": 3990 + 1490, "accept_terms": True}, format="json",
-        HTTP_IDEMPOTENCY_KEY="feira-1", **ref(camp))
+        HTTP_IDEMPOTENCY_KEY="ativacao-1", **ref(camp))
     assert order.status_code == 201, order.json()
     conv = Conversion.objects.get(kind="order")
     assert conv.order_id == order.json()["id"] and conv.visitor == VISITOR
@@ -119,7 +119,7 @@ def test_signup_order_and_lead_status_reach_the_report(api, auth, staff, tutor):
     assert funnel["orders"] == 1 and funnel["revenue_cents"] == Order.objects.get().total_cents
     assert funnel["buyers"] == 1 and funnel["leads"] == 1 and funnel["leads_not_bought"] == 0
     rows = gestor.get("/api/v1/admin/leads/", {"status": "bought"}).json()["results"]
-    assert rows[0]["status"] == "bought" and rows[0]["coupon_code"] == "FEIRA10"
+    assert rows[0]["status"] == "bought" and rows[0]["coupon_code"] == "ATIVACAO10"
 
 
 def test_lead_actions_and_permissions(api, auth, staff, tutor):
@@ -173,12 +173,12 @@ def test_qr_subscription_discount_first_box_then_full_price(api, auth, staff, tu
     client = auth(tutor)
     # sem ter chegado pela campanha (visitante sem visita registrada): sem desconto
     assert client.get("/api/v1/marketing/subscription-promo/", **ref(camp)).json()["promo"] is None
-    scan = api.post("/api/v1/marketing/qr/feira-pet-dezembro/", {"visitor": VISITOR}, format="json").json()
+    scan = api.post("/api/v1/marketing/qr/ativacao-petvila/", {"visitor": VISITOR}, format="json").json()
     assert scan["offer"]["subscription_promo"] == "20% off no primeiro box"
     promo = client.get("/api/v1/marketing/subscription-promo/", **ref(camp)).json()["promo"]
     assert promo["percent_bp"] == 2000 and promo["months"] == 1
 
-    res = _contract(client, tutor, ref(camp), "assina-feira")
+    res = _contract(client, tutor, ref(camp), "assina-ativacao")
     assert res.status_code == 201, res.json()
     sub = Subscription.objects.get(user=tutor, kind="kit")
     full = sub.offer.price_for(3)
@@ -189,7 +189,7 @@ def test_qr_subscription_discount_first_box_then_full_price(api, auth, staff, tu
 
     payload = client.get(f"/api/v1/me/subscriptions/{sub.pk}/").json()
     pay = payload["pending_payment"]
-    webhook(api, "PAYMENT_CONFIRMED", pay["external_id"], "CONFIRMED", event_id="evt-feira",
+    webhook(api, "PAYMENT_CONFIRMED", pay["external_id"], "CONFIRMED", event_id="evt-ativacao",
             subscription=sub.asaas_subscription_id)
     sub.refresh_from_db()
     assert sub.started_at and sub.price_cents == full  # 2ª mensalidade em diante no preço cheio
@@ -211,7 +211,7 @@ def test_qr_subscription_discount_forever_keeps_price(api, auth, staff, tutor):
     camp = make_campaign(auth, staff, subscription_discount_bp=2000)
     assert camp["subscription_discount_months"] == 0
     assert camp["offer_preview"]["subscription_promo"] == "20% off na mensalidade"
-    api.post("/api/v1/marketing/qr/feira-pet-dezembro/", {"visitor": VISITOR}, format="json")
+    api.post("/api/v1/marketing/qr/ativacao-petvila/", {"visitor": VISITOR}, format="json")
     client = auth(tutor)
     assert _contract(client, tutor, ref(camp), "assina-sempre").status_code == 201
     sub = Subscription.objects.get(user=tutor, kind="kit")
@@ -232,7 +232,7 @@ def test_lead_email_gets_subscription_discount_on_another_device(api, auth, staf
         api.post("/api/v1/marketing/leads/", {"campaign": camp["utm_campaign"], "name": "Ana", "email": tutor.email,
                                               "accept_privacy": True}, format="json")
     body = mail.outbox[-1].body
-    assert "20% off na mensalidade" in body and "utm_campaign=feira-pet-dezembro" in body
+    assert "20% off na mensalidade" in body and "utm_campaign=ativacao-petvila" in body
     client = auth(tutor)
     promo = client.get("/api/v1/marketing/subscription-promo/").json()["promo"]
     assert promo and promo["percent_bp"] == 2000

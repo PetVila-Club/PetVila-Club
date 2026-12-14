@@ -162,7 +162,7 @@ SAMPLE_CONTEXT = {
     "effective": "03/12/2026", "valid_hours": 2, "valid_days": 7, "reason": "Pedido expirado sem pagamento",
     "credit": "",
     "coupon_code": "VILA10", "coupon_summary": "10% de desconto nos produtos", "gift": "um petisco extra",
-    "campaign_name": "Feira Pet de Dezembro", "subscription_promo": "20% off na mensalidade",
+    "campaign_name": "Ativação PetVila", "subscription_promo": "20% off na mensalidade",
 }
 
 
