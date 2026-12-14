@@ -206,12 +206,10 @@ function ItemEditor({ inv, item, onChange }: { inv: InvoiceDetail; item: ItemRow
           <span className="adm-row"><input disabled={!edit} inputMode="decimal" value={f.conversion_factor} onChange={(e) => setF({ ...f, conversion_factor: e.target.value })} />
             {edit && f.conversion_factor !== t.conversion_factor && <Btn size="sm" busy={busy} onClick={() => save({ conversion_factor: f.conversion_factor })}>Salvar</Btn>}</span></Field>
         {!t.sku && t.action === 'create' && <>
-          <Field label="Categoria">
+          <Field label="Categoria" hint="A mesma do produto: decide menu da loja, boxes, margem e prefixo do SKU.">
             <select disabled={!edit} value={t.category_id ?? ''} onChange={(e) => save({ category: e.target.value ? Number(e.target.value) : null })}>
-              <option value="">Escolha</option>{inv.options.categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.prefix ? ` (${c.prefix})` : ''}</option>)}</select></Field>
-          <Field label="Subcategoria da loja">
-            <select disabled={!edit} value={t.store_category_id ?? ''} onChange={(e) => save({ store_category: e.target.value ? Number(e.target.value) : null })}>
-              <option value="">Nenhuma</option>{inv.options.store_categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+              <option value="">Escolha</option>{inv.options.categories.map((c) => (
+                <option key={c.id} value={c.id} disabled={c.has_children}>{c.parent ? '\u00a0\u00a0\u00a0' : ''}{c.name}{c.boxes.length ? ` · ${c.boxes.join(', ')}` : ''}</option>))}</select></Field>
           <Field label="Nome comercial" hint="Sugestão a partir da descrição da nota. Revise antes de publicar.">
             <span className="adm-row"><input disabled={!edit} value={f.commercial_name} onChange={(e) => setF({ ...f, commercial_name: e.target.value })} />
               {edit && f.commercial_name !== t.commercial_name && <Btn size="sm" busy={busy} onClick={() => save({ commercial_name: f.commercial_name })}>Salvar</Btn>}</span></Field>

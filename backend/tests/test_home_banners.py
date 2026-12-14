@@ -143,11 +143,11 @@ def _section(api, section, department=""):
 
 
 def test_banners_by_store_section(api, auth, staff, seeded):
-    from apps.catalog.models import StoreCategory
+    from apps.catalog.models import Category
 
-    dept = StoreCategory.objects.filter(parent__isnull=True).first()
-    sub = StoreCategory.objects.create(parent=dept, slug=f"{dept.slug}-sub", name="Sub")
-    other = StoreCategory.objects.create(slug="outro-dept", name="Outro")
+    dept = Category.objects.get(slug="brinquedos")
+    sub = Category.objects.create(parent=dept, slug=f"{dept.slug}-sub", name="Sub")
+    other = Category.objects.create(slug="outro-dept", name="Outro")
     g = auth(staff["gestor"])
     body = {"title": "T", "cta_label": "Ver", "cta_url": "/loja"}
     # banner antigo continua na home; seções novas começam vazias

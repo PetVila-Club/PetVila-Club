@@ -112,7 +112,7 @@ def generate_pending_kits(actor=None) -> dict:
 
 def _slot_categories(line) -> set[int]:
     if line.slot_id:
-        return {c.pk for c in line.slot.categories()}
+        return line.slot.matching_category_ids()
     return {line.category_id}
 
 

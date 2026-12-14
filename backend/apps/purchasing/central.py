@@ -57,7 +57,7 @@ def _period(params) -> tuple[date, date]:
 
 def _items_qs(params, start=None, end=None):
     qs = (PurchaseInvoiceItem.objects.filter(invoice__status__in=ACQUIRED).exclude(action="ignore")
-          .select_related("invoice__supplier", "sku__product__category", "sku__product__store_category", "category"))
+          .select_related("invoice__supplier", "sku__product__category__parent", "category__parent"))
     if start:
         qs = qs.filter(invoice__issued_at__date__gte=start)
     if end:
@@ -65,7 +65,10 @@ def _items_qs(params, start=None, end=None):
     if params.get("supplier"):
         qs = qs.filter(invoice__supplier_id=params["supplier"])
     if params.get("category"):
-        qs = qs.filter(Q(sku__product__category_id=params["category"]) | Q(sku__isnull=True, category_id=params["category"]))
+        from apps.catalog.models import Category
+
+        ids = Category.expand_ids([int(params["category"])])
+        qs = qs.filter(Q(sku__product__category_id__in=ids) | Q(sku__isnull=True, category_id__in=ids))
     if params.get("brand"):
         qs = qs.filter(sku__product__brand__iexact=params["brand"])
     if params.get("destination"):
@@ -82,7 +85,7 @@ def _items_qs(params, start=None, end=None):
 
         plan = Plan.objects.filter(pk=params["plan"]).first()
         comp = plan.current_composition() if plan else None
-        cats = {c.pk for line in comp.ordered_lines() for c in line.categories()} if comp else set()
+        cats = {pk for line in comp.ordered_lines() for pk in line.matching_category_ids()} if comp else set()
         qs = qs.filter(destination__in=("box", "store_box"), sku__product__category_id__in=cats)
     return qs
 
@@ -171,14 +174,17 @@ def overview_data(params) -> dict:
     }
 
 
+def _cat(item):
+    return item.sku.product.category if item.sku_id else item.category
+
+
 DIMENSIONS = {
     "supplier": ("Fornecedor", lambda i: (i.invoice.supplier_id, str(i.invoice.supplier or "Sem fornecedor"))),
     "brand": ("Marca", lambda i: ((i.sku.product.brand if i.sku else i.brand) or "Sem marca",) * 2),
-    "category": ("Categoria", lambda i: ((i.sku.product.category_id if i.sku else i.category_id),
-                                         (i.sku.product.category.name if i.sku else (i.category.name if i.category else "Sem categoria")))),
-    "subcategory": ("Subcategoria", lambda i: ((i.sku.product.store_category_id if i.sku else None),
-                                               str(i.sku.product.store_category) if i.sku and i.sku.product.store_category_id
-                                               else "Sem subcategoria")),
+    # Categoria única (14/12/2026): "Categoria" é o departamento; "Subcategoria", a categoria do produto.
+    "category": ("Categoria", lambda i: ((_cat(i).department.pk, _cat(i).department.name) if _cat(i)
+                                         else (None, "Sem categoria"))),
+    "subcategory": ("Subcategoria", lambda i: ((_cat(i).pk, _cat(i).path) if _cat(i) else (None, "Sem subcategoria"))),
     "sku": ("SKU", lambda i: (i.sku_id, f"{i.sku.code} · {i.sku.display_name}" if i.sku else i.description)),
     "month": ("Período", lambda i: ((i.invoice.issued_at.date().isoformat()[:7] if i.invoice.issued_at else "sem data"),) * 2),
     "invoice": ("Nota fiscal", lambda i: (i.invoice_id, f"NF-e {i.invoice.number} · {i.invoice.supplier}")),
@@ -492,8 +498,9 @@ def alerts_data() -> list[dict]:
     for lvl in StockLevel.objects.select_related("sku").filter(physical__gt=0, sku__cost_cents=0):
         out.append({"kind": "no_cost", "level": "warn", "sku_id": lvl.sku_id,
                     "text": f"{lvl.sku.code}: em estoque sem custo cadastrado."})
-    no_member = Category.objects.filter(member_discount_bp__isnull=True, products__skus__purpose__in=("store", "store_box"),
-                                        products__skus__is_active=True).distinct()
+    no_member = [c for c in Category.objects.select_related("parent").filter(
+        member_discount_bp__isnull=True, products__skus__purpose__in=("store", "store_box"),
+        products__skus__is_active=True).distinct() if c.effective("member_discount_bp") is None]
     for cat in no_member:
         out.append({"kind": "no_pricing_rule", "level": "info", "category_id": cat.pk,
                     "text": f"Categoria {cat.name} sem desconto de membro sugerido: preço de assinante fica pendente."})

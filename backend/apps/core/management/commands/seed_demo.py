@@ -15,6 +15,7 @@ from django.db import transaction
 
 from apps.accounts.models import Address, User
 from apps.catalog.models import SKU, Category, Product, StoreCategory, Tag
+from apps.catalog.unify import unify_categories
 from apps.catalog.store_tree import FOOD_SECTIONS, build_tree
 from apps.core.models import OperationalSetting
 from apps.core.services import Roles
@@ -108,7 +109,7 @@ STORE_OF = {
     "biscoito-frango": "snacks", "biscoito-carne": "snacks", "palitinho-cordeiro": "snacks",
     "cookie-batata-doce": "snacks", "snack-colorido": "snacks", "chips-peixe": "snacks-naturais",
     "fatias-batata-doce": "snacks-naturais", "orelha-bovina": "snacks-naturais", "refeicao-frango": "refeicao-natural",
-    "refeicao-carne": "refeicao-natural", "refeicao-peixe": "refeicao-natural", "lenco-umedecido": "patas-e-focinho",
+    "refeicao-carne": "refeicao-natural", "refeicao-peixe": "refeicao-natural", "lenco-umedecido": "higiene-ambiente",
     "shampoo-neutro": "banho", "escova-dental": "higiene-bucal", "saquinhos": "higiene-ambiente",
     "racao-adulto-frango": "racao-seca", "racao-adulto-cordeiro": "racao-seca", "guia-algodao": "passeio",
     "mordedor-nylon-osso": "mordedor-nylon", "mordedor-recheavel-vila": "mordedor-recheavel",
@@ -138,6 +139,9 @@ class Command(BaseCommand):
         categories = self.seed_categories()
         tags = {code: Tag.objects.update_or_create(code=code, defaults={"name": name, "kind": kind})[0] for code, name, kind in TAGS}
         self.seed_products(categories, tags)
+        # Os produtos de demonstração nascem no formato antigo (categoria de box + menu) e passam pela mesma
+        # migração da produção para a categoria única.
+        unify_categories(force=True)
         admin = self.seed_users(options["no_users"])
         plans = self.seed_plans(admin, categories)
         self.seed_offers(plans, admin, options["demo_approve"])
@@ -149,7 +153,7 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS("Dados de demonstração prontos."))
 
     def seed_categories(self):
-        result = {c.slug: c for c in Category.objects.filter(is_kit_category=True)}
+        result = {c.slug: c for c in Category.objects.all()}
         slug, name, sort = ORIGINALS_CATEGORY
         result[slug], _ = Category.objects.update_or_create(
             slug=slug, defaults={"name": name, "is_kit_category": True, "sort": sort, "show_in_store": False})

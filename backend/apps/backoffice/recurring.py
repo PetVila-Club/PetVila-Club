@@ -27,7 +27,7 @@ def _margin(price: int, cost: int) -> float | None:
 def _payload(request) -> dict:
     from apps.subscriptions.models import Subscription
 
-    skus = (SKU.objects.select_related("product", "product__store_category")
+    skus = (SKU.objects.select_related("product", "product__category__parent")
             .filter(is_active=True, product__is_active=True, product__is_recurring_food=True, price_cents__isnull=False)
             .order_by("product__name", "variant_name"))
     rows = []
@@ -36,7 +36,7 @@ def _payload(request) -> dict:
         recurring_member = recurring_unit_price(sku, True)
         rows.append({
             "sku_id": sku.pk, "code": sku.code, "name": sku.display_name, "product_id": sku.product_id,
-            "section": sku.product.store_category.name if sku.product.store_category_id else "",
+            "section": sku.product.category.name,
             "list_price_cents": sku.price_cents, "member_price_cents": unit_price(sku, True),
             "recurring_price_cents": recurring, "recurring_member_price_cents": recurring_member,
             "cost_cents": sku.cost_cents, "recurring_margin": _margin(recurring, sku.cost_cents),

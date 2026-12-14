@@ -226,29 +226,43 @@ CATEGORY_KEYWORDS = [
     (("caixa de papelao", "caixa papelao", "papel seda", "papel de seda", "fita adesiva", "fita durex", "etiqueta",
       "envelope", "plastico bolha", "saco plastico", "embalagem", "lacre", "caixa correio"), "insumos-operacionais"),
     # Materiais sintéticos e brinquedos antes dos naturais: "mordedor nylon osso" é resistente, não natural.
-    (("nylon", "kong", "latex", "resistente"), "mordedor-resistente"),
-    (("bola", "corda", "pelucia", "brinquedo", "frisbee", "recheavel", "interativo"), "brinquedos"),
+    # Categoria única (14/12/2026): a subcategoria da árvore vem primeiro; as seguintes são o que havia antes.
+    (("nylon",), ("mordedor-nylon", "mordedor-resistente")),
+    (("kong", "latex", "resistente"), ("mordedor-borracha", "mordedor-resistente")),
+    (("pelucia",), ("pelucia", "brinquedos")),
+    (("bola", "frisbee"), ("pegar-e-buscar", "brinquedos")),
+    (("recheavel",), ("brinquedo-recheavel", "brinquedos")),
+    (("interativo",), ("brinquedo-interativo", "brinquedos")),
+    (("corda",), ("mordedor-corda", "brinquedos")),
+    (("brinquedo",), ("brinquedos",)),
     (("chifre", "casco", "traqueia", "orelha", "osso", "costela", "pizzle", "vergalho", "nervo", "bully", "biobone",
       "tendao", "pe de galinha", "couro", "mordedor natural"), "mordedor-natural"),
-    (("mordedor", "borracha"), "mordedor-resistente"),
-    (("shampoo", "sabonete", "lenco umedecido", "condicionador", "saquinho", "higien", "tapete higienico",
-      "colonia", "perfume"), "higiene"),
-    (("escova", "rasqueadeira", "hidratante", "pente", "cortador de unha", "protetor de patas"), "cuidado-bem-estar"),
+    (("borracha",), ("mordedor-borracha", "mordedor-resistente")),
+    (("mordedor",), ("mordedores", "mordedor-resistente")),
+    (("creme dental", "pasta de dente", "escova de dente", "bucal"), ("higiene-bucal", "higiene")),
+    (("lenco umedecido", "saquinho", "tapete higienico"), ("higiene-ambiente", "higiene")),
+    (("shampoo", "sabonete", "condicionador", "colonia", "perfume"), ("banho", "higiene")),
+    (("higien",), ("higiene-e-cuidado", "higiene")),
+    (("escova", "rasqueadeira", "pente"), ("escovacao", "cuidado-bem-estar")),
+    (("hidratante", "cortador de unha", "protetor de patas"), ("patas-e-focinho", "cuidado-bem-estar")),
     (("sache", "pate", "molho", "umido", "lata"), "complemento-alimentar"),
-    (("racao",), "racoes"),
-    (("snack natural", "petisco natural", "desidratad", "liofilizad", "chips de"), "snack-natural"),
-    (("bifinho", "snack", "petisco", "biscoito", "palito"), "snack-convencional"),
-    (("coleira", "guia", "peitoral", "comedouro", "bebedouro", "cama", "caminha", "roupa"), "acessorios"),
+    (("racao",), ("racao-seca", "racoes")),
+    (("snack natural", "petisco natural", "desidratad", "liofilizad", "chips de"), ("snacks-naturais", "snack-natural")),
+    (("bifinho", "snack", "petisco", "biscoito", "palito"), ("snacks", "snack-convencional")),
+    (("coleira", "guia", "peitoral"), ("passeio", "acessorios")),
+    (("comedouro", "bebedouro"), ("comedouros", "acessorios")),
+    (("cama", "caminha", "roupa"), "acessorios"),
 ]
 
 
 def suggest_category(description: str) -> Category | None:
     text = _norm(description)
-    for words, slug in CATEGORY_KEYWORDS:
+    for words, slugs in CATEGORY_KEYWORDS:
         if any(w in text for w in words):
-            cat = Category.objects.filter(slug=slug).first()
-            if cat:
-                return cat
+            for slug in (slugs,) if isinstance(slugs, str) else slugs:
+                cat = Category.objects.filter(slug=slug, is_archived=False).first()
+                if cat:
+                    return cat
     return None
 
 
@@ -265,9 +279,9 @@ def default_destination(category: Category | None, sku: SKU | None) -> str:
         return store_first(sku.purpose)
     if category is None:
         return Destination.STORE_BOX
-    if category.slug == "insumos-operacionais":
+    if category.department.slug == "insumos-operacionais":
         return Destination.OPERATIONAL
-    if not category.is_kit_category:
+    if not category.is_kit_category and not category.box_plans_effective():
         return Destination.STORE
     return Destination.STORE_BOX
 
@@ -364,7 +378,6 @@ def match_item(invoice, item) -> None:
         item.sku, item.match_method, item.action = sku, method, Item.Action.LINK
         item.conversion_factor = factor or Decimal(1)
         item.category_id = sku.product.category_id
-        item.store_category_id = sku.product.store_category_id
         item.destination = store_first(sku.purpose)
         item.commercial_name = sku.display_name
         item.brand = sku.product.brand
@@ -390,6 +403,11 @@ def _issues(invoice, item) -> list[dict]:
     if item.action == Item.Action.CREATE:
         if not item.category_id:
             out.append({"level": "danger", "key": "no_category", "text": "Escolha a categoria do produto novo."})
+        elif item.category.is_archived:
+            out.append({"level": "danger", "key": "no_category", "text": "Categoria arquivada: escolha outra."})
+        elif not item.category.parent_id and item.category.children.filter(is_archived=False).exists():
+            out.append({"level": "warn", "key": "department_only",
+                        "text": f"Escolha a subcategoria de {item.category.name}."})
         if not item.commercial_name.strip():
             out.append({"level": "danger", "key": "no_name", "text": "Informe o nome comercial."})
         if not item.gtin and invoice.source != "pdf":
@@ -534,7 +552,7 @@ def suggest_prices(*, cost_cents: int, category: Category | None, sku: SKU | Non
     suggested = None if blocked else pp.price_for(probe, targets["target_bp"])
     floor = pp.price_for(probe, targets["min_bp"]) if suggested else None
     member = None
-    discount_bp = category.member_discount_bp
+    discount_bp = category.effective("member_discount_bp")
     if suggested and discount_bp is None:
         pending.append("sem regra de preço de assinante para a categoria (Financeiro › Preço dos produtos)")
     elif suggested:
@@ -717,7 +735,7 @@ def analyze(invoice: PurchaseInvoice, *, keep_choices: bool = False) -> Purchase
 # ---------------------------------------------------------------- conferência
 
 
-EDITABLE = ("action", "sku", "conversion_factor", "destination", "category", "store_category", "commercial_name",
+EDITABLE = ("action", "sku", "conversion_factor", "destination", "category", "commercial_name",
             "brand", "manual_allocation_cents")
 
 
@@ -730,8 +748,6 @@ def update_item(item: Item, data: dict, user) -> Item:
 
 
 def _apply_item_changes(item, data: dict, user):
-    from apps.catalog.models import StoreCategory
-
     changes = {}
     if "action" in data:
         if data["action"] not in Item.Action.values:
@@ -748,7 +764,7 @@ def _apply_item_changes(item, data: dict, user):
             if sku is None:
                 raise DomainError("Produto não encontrado.")
             item.sku, item.match_method, item.action = sku, Item.Match.MANUAL, Item.Action.LINK
-            item.category_id, item.store_category_id = sku.product.category_id, sku.product.store_category_id
+            item.category_id = sku.product.category_id
             if "destination" not in data:
                 item.destination = store_first(sku.purpose)
         changes["sku"] = data["sku"]
@@ -769,8 +785,6 @@ def _apply_item_changes(item, data: dict, user):
     if "category" in data:
         item.category = Category.objects.filter(pk=data["category"]).first() if data["category"] else None
         changes["category"] = data["category"]
-    if "store_category" in data:
-        item.store_category = StoreCategory.objects.filter(pk=data["store_category"]).first() if data["store_category"] else None
     if "commercial_name" in data:
         item.commercial_name = str(data["commercial_name"] or "").strip()[:160]
     if "brand" in data:
@@ -788,8 +802,7 @@ def bulk_update(invoice: PurchaseInvoice, item_ids: list[int], data: dict, user)
     require_role(user, *IMPORT_ROLES)
     if invoice.is_locked:
         raise DomainError("Nota aprovada: os itens não mudam mais.")
-    allowed = {k: v for k, v in data.items() if k in ("action", "destination", "category", "store_category",
-                                                     "conversion_factor")}
+    allowed = {k: v for k, v in data.items() if k in ("action", "destination", "category", "conversion_factor")}
     if not allowed:
         raise DomainError("Nada para alterar.")
     with transaction.atomic():
@@ -861,10 +874,11 @@ DEFAULT_SKU_PREFIXES = {
 def next_sku_code(category: Category) -> str:
     """Padrão de SKU (D8): PREFIXO-00001, sequência por prefixo. Trava a categoria para não gerar código repetido."""
     cat = Category.objects.select_for_update().get(pk=category.pk)
-    prefix = cat.sku_prefix or DEFAULT_SKU_PREFIXES.get(cat.slug) or "".join(w[:1] for w in slugify(cat.name).split("-") if w)[:3].upper() or "PV"
+    inherited = cat.effective("sku_prefix")  # vazio na subcategoria = prefixo do departamento
+    prefix = inherited or DEFAULT_SKU_PREFIXES.get(cat.slug) or "".join(w[:1] for w in slugify(cat.name).split("-") if w)[:3].upper() or "PV"
     if len(prefix) < 3:
         prefix = (prefix + slugify(cat.name).replace("-", "").upper())[:3]
-    if not cat.sku_prefix:
+    if not inherited:
         cat.sku_prefix = prefix
         cat.save(update_fields=["sku_prefix", "updated_at"])
     numbers = [int(c.split("-")[-1]) for c in SKU.objects.filter(code__regex=rf"^{prefix}-\d+$").values_list("code", flat=True)]
@@ -889,7 +903,7 @@ def _create_product(invoice, item, user) -> SKU:
     commercial = item.destination not in NON_COMMERCIAL_DESTINATIONS
     product = Product.objects.create(
         name=item.commercial_name or suggest_name(item.description), slug=_unique_slug(item.commercial_name or item.description),
-        category=item.category, store_category=item.store_category, brand=item.brand,
+        category=item.category, brand=item.brand,
         supplier=supplier.display_name if supplier else "",
         # Rascunho (D: sem publicação automática). Insumo, brinde e uso interno não vão para a loja de qualquer forma.
         is_active=not commercial,

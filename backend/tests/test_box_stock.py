@@ -19,6 +19,7 @@ def test_stock_view_lists_products_per_slot_and_boxes_possible(auth, staff):
     assert [line["label"] for line in data["lines"]] == ["Cuidado e bem-estar", "Mordedor natural", "Snacks naturais"]
     pelos = data["lines"][0]
     names = {p["name"] for p in pelos["products"]}
+    # Categoria única (14/12/2026): o produto não sai do box em que já podia entrar (condicionador segue no Care).
     assert "Escova de pelos macia" in names and "Condicionador de pelos 250 ml" in names
     assert all(p["available"] == 60 for p in pelos["products"])
     # 3 produtos de pelos com 60 cada = 180 boxes; snacks naturais pedem 2 por box.

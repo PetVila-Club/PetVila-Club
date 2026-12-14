@@ -239,7 +239,7 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
     if not merged:
         raise DomainError("Carrinho vazio.")
 
-    skus = {s.pk: s for s in SKU.objects.select_related("product", "stock", "product__category", "product__store_category__parent").filter(pk__in=merged)}
+    skus = {s.pk: s for s in SKU.objects.select_related("product", "stock", "product__category__parent").filter(pk__in=merged)}
     lines: list[QuoteLine] = []
     for sku_id, qty in merged.items():
         sku = skus.get(sku_id)

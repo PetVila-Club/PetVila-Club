@@ -15,6 +15,10 @@ O que faz:
   saíram das categorias antigas, então a composição antiga deixaria a curadoria sem candidato) e fica na auditoria.
   Rascunhos antigos são arquivados.
 
+Versão 3 (14/12/2026, pedido do Felipe): categoria única. O menu da loja vira a árvore de categorias que manda em
+tudo (loja, boxes, curadoria, precificação, NF-e); ver apps/catalog/unify.py. As vagas dos boxes passam a apontar para
+as subcategorias equivalentes e cada produto fica com um só campo de categoria.
+
 Nada é apagado. Marca de execução na chave operacional `boxes_setup_version`.
 """
 
@@ -24,13 +28,14 @@ from django.db.models import Max
 from django.utils import timezone
 
 from apps.catalog.models import Category, Product
+from apps.catalog.unify import unify_categories
 from apps.core.models import OperationalSetting
 from apps.core.services import audit
 from apps.plans.boxes import (BENEFITS, BOXES, COMMITMENT_OPTIONS, KIT_CATEGORIES, LEGACY_CATEGORY_MAP,
                               MORDEDOR_LEGACY, NATURAL_STORE_SLUGS, OUT_OF_BOXES, TERMS)
 from apps.plans.models import CompositionVersion, OfferPrice, OfferVersion, Plan
 
-VERSION = 2
+VERSION = 3
 MARK = "boxes_setup_version"
 
 
@@ -145,13 +150,24 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, **options):
         mark = OperationalSetting.objects.filter(key=MARK).first()
-        if mark and mark.value >= VERSION and not options["force"]:
+        current = mark.value if mark else 0
+        if current >= VERSION and not options["force"]:
             self.stdout.write("Três boxes já aplicados.")
             return
-        result = apply_boxes(first_run=mark is None)
+        result = None
+        if current < 2:
+            # Estrutura dos boxes (v1/v2). Depois da categoria única (v3) não roda de novo: recriaria as categorias
+            # de box antigas.
+            result = apply_boxes(first_run=mark is None)
+        unified = unify_categories()
         OperationalSetting.objects.update_or_create(
             key=MARK, defaults={"value": VERSION, "description": "Estrutura dos três boxes aplicada (não editar)."})
+        if result:
+            self.stdout.write(self.style.SUCCESS(
+                f"Três boxes aplicados. {result['moved_products']} produto(s) mudaram de categoria de kit. "
+                + (f"Composição nova publicada em: {', '.join(result['published'])}." if result["published"]
+                   else "Ofertas e composições novas estão em rascunho: aprove e publique no painel.")))
         self.stdout.write(self.style.SUCCESS(
-            f"Três boxes aplicados (v{VERSION}). {result['moved_products']} produto(s) mudaram de categoria de kit. "
-            + (f"Composição nova publicada em: {', '.join(result['published'])}." if result["published"]
-               else "Ofertas e composições novas estão em rascunho: aprove e publique no painel.")))
+            f"Categoria única aplicada (v{VERSION}): {unified['moved_products']} produto(s) na árvore, "
+            f"{unified['lines_changed']} vaga(s) de box atualizadas, {len(unified['archived'])} categoria(s) de box "
+            f"arquivadas, {len(unified['review'])} produto(s) para revisar."))

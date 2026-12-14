@@ -38,8 +38,15 @@ def life_stage_for(age_years: int | None) -> str | None:
 
 
 class Category(TimeStampedModel):
-    """Categoria de produto. As categorias de kit formam a composição dos planos."""
+    """Categoria de produto: fonte única (14/12/2026) para loja/menu, boxes, curadoria, precificação, NF-e e financeiro.
 
+    Árvore de dois níveis: departamento (sem `parent`) › subcategoria. O produto aponta para uma subcategoria (ou
+    direto para um departamento sem subcategorias). Boxes, margens, desconto de assinante e prefixo do SKU valem
+    para a categoria e para as subcategorias dela; a subcategoria pode sobrescrever (vazio = herda do departamento).
+    """
+
+    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="children",
+                               verbose_name="departamento (vazio = é um departamento)")
     slug = models.SlugField(unique=True)
     name = models.CharField("nome", max_length=80)
     description = models.CharField("descrição", max_length=255, blank=True)
@@ -58,6 +65,10 @@ class Category(TimeStampedModel):
     member_discount_bp = models.PositiveIntegerField("desconto de membro sugerido (bp)", null=True, blank=True)
     sku_prefix = models.CharField("prefixo do SKU", max_length=6, blank=True,
                                   help_text="Usado no código dos SKUs novos: PREFIXO-00001. Vazio = gerado pelo nome.")
+    # Categorias de box antigas (antes da árvore única) ficam arquivadas: o histórico de kits aponta para elas.
+    is_archived = models.BooleanField("arquivada", default=False)
+
+    INHERITED = ("margin_target_bp", "margin_min_bp", "member_discount_bp")
 
     class Meta:
         verbose_name = "categoria"
@@ -67,11 +78,56 @@ class Category(TimeStampedModel):
     def __str__(self):
         return self.name
 
+    @property
+    def path(self) -> str:
+        """Departamento › Subcategoria (ou só o nome, para departamento)."""
+        return f"{self.parent.name} › {self.name}" if self.parent_id else self.name
+
+    @property
+    def department(self) -> "Category":
+        return self.parent if self.parent_id else self
+
+    @property
+    def visible_in_store(self) -> bool:
+        if not self.show_in_store or self.is_archived:
+            return False
+        return self.parent.show_in_store and not self.parent.is_archived if self.parent_id else True
+
+    def effective(self, field: str):
+        """Valor da regra (margem, desconto, prefixo): o da própria categoria ou, vazio, o do departamento."""
+        value = getattr(self, field)
+        if value in (None, "") and self.parent_id:
+            return getattr(self.parent, field)
+        return value
+
+    def box_plans_effective(self):
+        """Boxes em que os produtos desta categoria podem entrar (os dela ou, sem nenhum, os do departamento)."""
+        own = list(self.box_plans.all())
+        if own or not self.parent_id:
+            return own
+        return list(self.parent.box_plans.all())
+
+    @staticmethod
+    def expand_ids(ids) -> set[int]:
+        """As categorias dadas e todas as subcategorias delas (a vaga “Brinquedos” aceita qualquer subcategoria)."""
+        ids = {i for i in ids if i}
+        if not ids:
+            return set()
+        return ids | set(Category.objects.filter(parent_id__in=ids).values_list("pk", flat=True))
+
+    @staticmethod
+    def store_visible_q(prefix: str = ""):
+        """Filtro de produtos/categorias que aparecem na loja (categoria e departamento exibidos e não arquivados)."""
+        p = prefix
+        return (models.Q(**{f"{p}show_in_store": True, f"{p}is_archived": False})
+                & (models.Q(**{f"{p}parent__isnull": True})
+                   | models.Q(**{f"{p}parent__show_in_store": True, f"{p}parent__is_archived": False})))
+
 
 class StoreCategory(TimeStampedModel):
-    """Navegação da loja (menu, vitrine): departamento > subcategoria.
+    """OBSOLETO desde 14/12/2026: o menu da loja passou a ser a própria árvore de Category.
 
-    Independente de Category, que define a composição dos kits e a curadoria.
+    Mantida só para leitura por uma versão (volta atrás segura). Não usar em código novo.
     """
 
     parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="children",
@@ -116,8 +172,9 @@ class Product(TimeStampedModel):
     name = models.CharField("nome", max_length=160)
     slug = models.SlugField(unique=True)
     category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name="products", verbose_name="categoria")
+    # OBSOLETO (14/12/2026): só leitura, guarda o menu antigo para volta atrás. A categoria única é `category`.
     store_category = models.ForeignKey(StoreCategory, null=True, blank=True, on_delete=models.SET_NULL,
-                                       related_name="products", verbose_name="categoria na loja")
+                                       related_name="products", verbose_name="categoria na loja (antiga)")
     short_description = models.CharField("resumo", max_length=200, blank=True)
     description = models.TextField("descrição", blank=True)
     conservation = models.TextField("instruções de conservação", blank=True)
@@ -328,3 +385,20 @@ class SKU(TimeStampedModel):
             "unit_description": self.unit_description,
             "category": self.product.category.slug,
         }
+
+
+def category_options(*, with_boxes_only: bool = False) -> list[dict]:
+    """Categorias ativas em ordem de árvore (departamento e logo depois as subcategorias), para os selects do painel."""
+    cats = list(Category.objects.filter(is_archived=False).select_related("parent")
+                .prefetch_related("box_plans", "parent__box_plans", "children"))
+    roots = sorted([c for c in cats if not c.parent_id], key=lambda c: (c.sort, c.name))
+    out = []
+    for root in roots:
+        kids = sorted([c for c in cats if c.parent_id == root.pk], key=lambda c: (c.sort, c.name))
+        for c in [root, *kids]:
+            boxes = [p.name for p in c.box_plans_effective()]
+            if with_boxes_only and not boxes:
+                continue
+            out.append({"id": c.pk, "name": c.path, "parent": c.parent_id, "has_children": bool(kids) and c is root,
+                        "in_store": c.visible_in_store, "boxes": boxes})
+    return out

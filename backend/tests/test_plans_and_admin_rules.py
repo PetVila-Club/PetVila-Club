@@ -67,8 +67,6 @@ def test_setup_boxes_runs_once_and_maps_legacy_categories(db):
 
     from apps.catalog.models import Product
 
-    from apps.catalog.models import StoreCategory
-
     old = Category.objects.create(slug="brinquedo-recreativo", name="Brinquedos recreativos", is_kit_category=True)
     product = Product.objects.create(name="Bolinha antiga", slug="bolinha-antiga", category=old)
     # A migração de compras (0010) já cria a categoria; aqui ela volta a ser de kit, como numa base antiga.
@@ -79,33 +77,81 @@ def test_setup_boxes_runs_once_and_maps_legacy_categories(db):
     call_command("setup_boxes", verbosity=0)
     product.refresh_from_db()
     old.refresh_from_db()
-    snacks.refresh_from_db()
-    assert product.category.slug == "brinquedos"
+    biscoito.refresh_from_db()
+    assert product.category.slug == "brinquedos" and product.category.parent is None  # departamento Brinquedos
     assert not old.is_kit_category
-    # Snacks convencionais saem dos boxes, mas o produto continua na loja.
-    assert biscoito.category_id == snacks.pk and not snacks.is_kit_category and snacks.show_in_store
+    # Snacks convencionais: fora dos boxes, na loja como Alimentos › Snacks.
+    assert biscoito.category.path == "Alimentos › Snacks" and biscoito.category.visible_in_store
+    assert not biscoito.category.box_plans_effective()
     assert OfferVersion.objects.filter(plan__code="care").count() == 1  # segunda execução não duplica
 
-    # Base que já tinha a versão 1 publicada: mordedores antigos se dividem e a composição nova entra publicada.
-    from apps.core.models import OperationalSetting
 
-    OperationalSetting.objects.filter(key="boxes_setup_version").update(value=1)
-    care = Plan.objects.get(code="care")
-    comp = care.compositions.get(status="draft")
-    comp.status = "published"
-    comp.valid_from = comp.created_at
-    comp.save()
-    legacy = Category.objects.create(slug="mordedor", name="Mordedores", is_kit_category=True)
-    natural_menu, _ = StoreCategory.objects.get_or_create(slug="mordedor-natural", defaults={"name": "Natural"})
-    bone = Product.objects.create(name="Osso natural", slug="osso", category=legacy, store_category=natural_menu)
-    rubber = Product.objects.create(name="Osso de nylon", slug="nylon", category=legacy)
+def test_unified_categories_migrate_a_production_like_base(db):
+    """Base em produção (boxes v2): produto com categoria de box + menu vira uma categoria só, vagas e boxes juntos."""
+    from django.core.management import call_command
+
+    from apps.catalog.models import Product, StoreCategory
+    from apps.catalog.store_tree import build_tree
+    from apps.catalog.unify import DONE_KEY, REVIEW_KEY
+    from apps.core.models import OperationalSetting
+    from apps.core.services import get_setting
+    from apps.plans.boxes import KIT_CATEGORIES
+    from apps.plans.management.commands.setup_boxes import apply_boxes
+
+    build_tree(StoreCategory)
+    apply_boxes(first_run=True)  # estado de 13/12/2026: 7 categorias de box + menu separado
+    OperationalSetting.objects.update_or_create(key="boxes_setup_version", defaults={"value": 2})
+    OperationalSetting.objects.filter(key=DONE_KEY).delete()
+    kit = {c.slug: c for c in Category.objects.filter(slug__in=[k[0] for k in KIT_CATEGORIES])}
+    menu = {c.slug: c for c in StoreCategory.objects.all()}
+    margin = kit["mordedor-resistente"]
+    margin.margin_target_bp, margin.member_discount_bp, margin.sku_prefix = 4200, 800, "MDR"
+    margin.save()
+    nylon = Product.objects.create(name="Osso nylon", slug="osso-nylon", category=kit["mordedor-resistente"],
+                                   store_category=menu["mordedor-nylon"])
+    sem_menu = Product.objects.create(name="Kong", slug="kong", category=kit["mordedor-resistente"])
+    shampoo = Product.objects.create(name="Shampoo", slug="shampoo", category=kit["higiene"],
+                                     store_category=menu["banho"])
+    molho = Product.objects.create(name="Molho", slug="molho", category=kit["complemento-alimentar"],
+                                   store_category=menu["refeicao-natural"])  # menu sem box: não pode tirar do Essential
+    escondido = Product.objects.create(name="Snack natural sem menu", slug="snack-nat", category=kit["snack-natural"])
+    happy, essential, care = (Plan.objects.get(code=c) for c in ("happy", "essential", "care"))
+
     call_command("setup_boxes", verbosity=0)
-    bone.refresh_from_db()
-    rubber.refresh_from_db()
-    assert bone.category.slug == "mordedor-natural" and rubber.category.slug == "mordedor-resistente"
-    current = care.current_composition()
-    assert current.version == comp.version + 1 and current.previous == comp
-    assert OfferVersion.objects.filter(plan__code="care").count() == 1  # preços não mudam
+
+    for p in (nylon, sem_menu, shampoo, escondido, molho):
+        p.refresh_from_db()
+    assert molho.category.path == "Alimentos › Complementos alimentares"
+    assert nylon.category.path == "Mordedores › Mordedor de nylon"
+    assert sem_menu.category.slug == "mordedor-borracha"  # primeira equivalente; vai para a revisão
+    assert shampoo.category.path == "Higiene e cuidado › Banho"
+    assert escondido.category.path == "Alimentos › Snacks naturais" and escondido.category.visible_in_store
+    # regras e boxes passam para as subcategorias equivalentes
+    nylon_cat = nylon.category
+    assert nylon_cat.margin_target_bp == 4200 and nylon_cat.member_discount_bp == 800 and nylon_cat.sku_prefix == "MDR"
+    assert {p.code for p in nylon_cat.box_plans.all()} == {"happy", "essential"} and nylon_cat.shared_between_boxes
+    assert {p.code for p in shampoo.category.box_plans_effective()} == {"essential"}
+    assert {p.code for p in Category.objects.get(slug="pelucia").box_plans_effective()} == {"happy"}
+    assert {p.code for p in escondido.category.box_plans_effective()} == {"care"}
+    # categorias de box antigas: arquivadas, não apagadas; vagas apontam para a árvore
+    assert Category.objects.get(slug="mordedor-resistente").is_archived
+    assert not Category.objects.filter(is_archived=True, box_plans__isnull=False).exists()
+    comps = {p.code: p.current_composition() or p.compositions.latest("version") for p in (happy, essential, care)}
+    for comp in comps.values():
+        for line in comp.ordered_lines():
+            assert line.categories() and all(not c.is_archived for c in line.categories())
+    review = {r["product"] for r in get_setting(REVIEW_KEY)}
+    assert {"Kong", "Molho"} <= review and "Osso nylon" not in review
+    # composições continuam válidas
+    from apps.plans.services import validate_composition
+
+    for code, comp in comps.items():
+        errors, _ = validate_composition(comp)
+        assert errors == [], (code, errors)
+    # roda uma vez só
+    call_command("setup_boxes", "--force", verbosity=0)
+    nylon.refresh_from_db()
+    assert nylon.category.slug == "mordedor-nylon"
 
 
 def test_support_role_cannot_publish_price(staff):
