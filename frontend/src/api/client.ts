@@ -3,6 +3,8 @@
  * o access token é renovado automaticamente com o refresh token quando expira.
  */
 
+import { refHeader } from '../lib/attribution';
+
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '';
 const ACCESS = 'pv.access';
 const REFRESH = 'pv.refresh';
@@ -133,6 +135,11 @@ export function createSession(accessKey: string, refreshKey: string, refreshPath
       if (left !== null && left < 30) await refreshAccess();
     }
     if (opts.auth !== false && tokens.access) headers.Authorization = `Bearer ${tokens.access}`;
+    // Loja: campanha de origem (QR Code / UTM) para atribuir cadastro, pedido e assinatura. O painel não manda.
+    if (accessKey === ACCESS) {
+      const ref = refHeader();
+      if (ref) headers['X-PV-Ref'] = ref;
+    }
     let res: Response;
     try {
       res = await fetch(`${BASE}/api/v1${path}`, {

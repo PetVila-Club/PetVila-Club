@@ -77,6 +77,9 @@ def checkout(request):
         coupon_code=request.data.get("coupon_code") or "",
         shipping_service_id=request.data.get("shipping_service_id"),
     )
+    from apps.marketing.services import attribute
+
+    attribute(request, "order", user=request.user, order=order)
     return Response(OrderSerializer(order).data, status=201)
 
 

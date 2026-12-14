@@ -3,6 +3,7 @@ from rest_framework.decorators import action, api_view, authentication_classes, 
 from rest_framework.response import Response
 
 from apps.catalog.views import OptionalJWTAuthentication
+from apps.marketing.services import attribute, promo_campaign, register_promos
 from apps.orders.views import client_ip
 from apps.payments.serializers import PaymentSerializer
 
@@ -167,6 +168,7 @@ class SubscriptionViewSet(viewsets.ReadOnlyModelViewSet):
 
 @api_view(["POST"])
 def contract_kit_view(request):
+    campaign = promo_campaign(request, request.user)
     subs = contract_kits(
         request.user,
         plan_code=request.data.get("plan", ""),
@@ -179,7 +181,11 @@ def contract_kit_view(request):
         checkout_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key", ""),
         ip=client_ip(request),
         food=request.data.get("food") or None,
+        discount_bp=campaign.subscription_discount_bp if campaign else 0,
     )
+    if campaign is not None:
+        register_promos(subs, campaign)
+    attribute(request, "subscription", user=request.user, subscriptions=subs)
     return Response({"subscriptions": SubscriptionSerializer(subs, many=True).data}, status=201)
 
 
@@ -194,6 +200,7 @@ def contract_food_view(request):
             checkout_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key", ""),
             ip=client_ip(request),
         )
+        attribute(request, "subscription", user=request.user, subscriptions=subs)
         return Response({"subscriptions": SubscriptionSerializer(subs, many=True).data}, status=201)
     sub = contract_food(
         request.user,
@@ -208,6 +215,7 @@ def contract_food_view(request):
         checkout_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key", ""),
         ip=client_ip(request),
     )
+    attribute(request, "subscription", user=request.user, subscriptions=[sub])
     return Response({"subscriptions": [SubscriptionSerializer(sub).data]}, status=201)
 
 

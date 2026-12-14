@@ -11,6 +11,7 @@ from apps.backoffice.settings_admin import public_contacts
 from apps.catalog.views import CategoryViewSet, ProductViewSet, StoreDepartmentViewSet, TagViewSet
 from apps.core.ops import export_view, metrics_view
 from apps.fiscal.views import focusnfe_webhook
+from apps.marketing import views as marketing
 from apps.logistics.views import DeliveryViewSet, melhorenvio_callback, melhorenvio_webhook
 from apps.orders.views import OrderViewSet, checkout, quote
 from apps.payments.views import MyPaymentViewSet, asaas_webhook, simulate_payment
@@ -51,6 +52,10 @@ urlpatterns = [
     path("community/media/", store_media, name="community-media"),
     path("community/mural/", mural, name="community-mural-list"),
     path("store/contacts/", public_contacts, name="store-contacts"),
+    path("marketing/qr/<slug:code>/", marketing.scan, name="marketing-scan"),
+    path("marketing/visit/", marketing.visit, name="marketing-visit"),
+    path("marketing/leads/", marketing.create_lead, name="marketing-lead"),
+    path("marketing/subscription-promo/", marketing.subscription_promo, name="marketing-subscription-promo"),
     path("checkout/quote/", quote, name="quote"),
     path("checkout/store/", checkout, name="checkout-store"),
     path("checkout/subscription/", contract_kit_view, name="checkout-subscription"),

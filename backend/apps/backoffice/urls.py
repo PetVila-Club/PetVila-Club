@@ -2,6 +2,7 @@ from django.urls import include, path, re_path
 from rest_framework.routers import DefaultRouter
 
 from apps.community.admin_api import CommunityMediaViewSet
+from apps.marketing import admin_api as marketing
 from apps.notifications import admin_api as emails
 
 from . import api_keys, banners, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
@@ -22,6 +23,9 @@ urlpatterns = [
     path("auth/login/", AdminLoginView.as_view(), name="admin-login"),
     path("auth/refresh/", AdminRefreshView.as_view(), name="admin-refresh"),
     path("me/", views.me, name="admin-me"),
+    path("campaigns/<int:pk>/report/", marketing.campaign_report, name="admin-campaign-report"),
+    path("leads/", marketing.leads, name="admin-leads"),
+    path("leads/<int:pk>/", marketing.lead_detail, name="admin-lead"),
     path("team/", team.team, name="admin-team"),
     path("team/<int:pk>/", team.team_member, name="admin-team-member"),
     path("api-keys/", api_keys.api_keys, name="admin-api-keys"),

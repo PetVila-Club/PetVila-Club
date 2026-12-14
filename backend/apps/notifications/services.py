@@ -45,6 +45,9 @@ PLACEHOLDERS = {
     "validade_horas": ("valid_hours", "Horas de validade do link"),
     "validade_dias": ("valid_days", "Dias de validade do link"),
     "motivo": ("reason", "Motivo informado pela equipe"),
+    "cupom": ("coupon_code", "Cupom entregue ao lead"),
+    "brinde": ("gift", "Brinde prometido a quem assinar"),
+    "campanha": ("campaign_name", "Nome da campanha"),
 }
 
 CATALOG = {
@@ -137,6 +140,12 @@ CATALOG = {
                  "Você pode enviar outra quando quiser.",
         "vars": ["nome", "cao", "motivo"],
     },
+    K.LEAD_WELCOME: {
+        "trigger": "Quando alguém deixa nome, WhatsApp e e-mail no convite de uma campanha (QR Code ou link).",
+        "subject": "{nome}, seu presente da PetVila chegou",
+        "intro": "Oi, {nome}. Que bom que você passou pela PetVila! Guardamos o seu benefício aqui embaixo.",
+        "vars": ["nome", "cupom", "brinde", "campanha"],
+    },
 }
 
 SAMPLE_CONTEXT = {
@@ -152,6 +161,8 @@ SAMPLE_CONTEXT = {
     "message": "Assinatura cancelada. Nenhuma nova cobrança será feita. Ciclos já pagos serão entregues.",
     "effective": "03/12/2026", "valid_hours": 2, "valid_days": 7, "reason": "Pedido expirado sem pagamento",
     "credit": "",
+    "coupon_code": "VILA10", "coupon_summary": "10% de desconto nos produtos", "gift": "um petisco extra",
+    "campaign_name": "Feira Pet de Dezembro", "subscription_promo": "20% off na mensalidade",
 }
 
 

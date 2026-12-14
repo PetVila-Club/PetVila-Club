@@ -115,12 +115,18 @@ class CampaignSerializer(serializers.ModelSerializer):
     status_label = serializers.CharField(source="get_status_display", read_only=True)
     coupons = serializers.SerializerMethodField()
     stats = serializers.SerializerMethodField()
+    qr_url = serializers.SerializerMethodField()
+    link_url = serializers.SerializerMethodField()
+    funnel = serializers.SerializerMethodField()
+    offer_preview = serializers.SerializerMethodField()
 
     class Meta:
         model = Campaign
         fields = ["id", "name", "channel", "channel_label", "status", "status_label", "objective", "starts_on", "ends_on",
                   "budget_cents", "spent_cents", "target_subscriptions", "utm_campaign", "notes", "coupons", "stats",
-                  "created_at"]
+                  "created_at", "qr_code", "destination", "lead_capture", "lead_title", "lead_text", "lead_coupon",
+                  "lead_gift", "subscription_discount_bp", "subscription_discount_months", "qr_url", "link_url",
+                  "funnel", "offer_preview"]
 
     def get_coupons(self, obj):
         return [{"id": c.pk, "code": c.code, "is_active": c.is_active, "summary": describe(c)} for c in obj.coupons.all()]
@@ -134,6 +140,50 @@ class CampaignSerializer(serializers.ModelSerializer):
         stats["cost_per_order_cents"] = spent // stats["orders"] if stats["orders"] else None
         stats["budget_used"] = round(spent / obj.budget_cents, 4) if obj.budget_cents else None
         return stats
+
+    def get_qr_url(self, obj):
+        from apps.notifications.services import site_url
+
+        return site_url(f"/q/{obj.qr_code}") if obj.qr_code else None
+
+    def get_link_url(self, obj):
+        from apps.marketing.services import destination_url
+        from apps.notifications.services import site_url
+
+        return site_url(destination_url(obj, "link"))
+
+    def get_funnel(self, obj):
+        from apps.marketing.services import funnel
+
+        f = funnel(obj)
+        f.pop("daily", None)
+        return f
+
+    def get_offer_preview(self, obj):
+        from apps.marketing.services import lead_offer
+
+        return lead_offer(obj)
+
+    def validate_qr_code(self, value):
+        value = slugify(value or "")[:40]
+        return value or None
+
+    def validate_destination(self, value):
+        from apps.marketing.services import safe_destination
+
+        return safe_destination(value)
+
+    def validate_lead_coupon(self, value):
+        if value is not None and not value.is_active:
+            raise serializers.ValidationError("Escolha um cupom ativo.")
+        return value
+
+    def save(self, **kwargs):
+        from apps.marketing.services import ensure_qr_code
+
+        obj = super().save(**kwargs)
+        ensure_qr_code(obj)
+        return obj
 
     def validate(self, attrs):
         starts = attrs.get("starts_on", getattr(self.instance, "starts_on", None))

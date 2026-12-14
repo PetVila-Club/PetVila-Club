@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { QrLanding } from './components/CampaignInvite';
 import { RequireAuth } from './components/common';
 import { AuthProvider } from './lib/auth';
 import { CartProvider } from './lib/cart';
@@ -35,6 +36,7 @@ export default function App() {
         <BrowserRouter>
           <Routes>
             <Route path="admin/*" element={<Suspense fallback={null}><AdminApp /></Suspense>} />
+            <Route path="q/:code" element={<QrLanding />} />
             <Route element={<Layout />}>
               <Route index element={<Home />} />
               <Route path="planos" element={<Plans />} />

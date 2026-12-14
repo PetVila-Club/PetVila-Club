@@ -524,3 +524,12 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-bulkbar { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; padding: 0.6rem 0.9rem; margin: 0.75rem 0;
   border: 1px solid var(--a-line-2); border-radius: 10px; background: var(--a-surface-2); position: sticky; top: 0.5rem; z-index: 5; }
 .adm-table td.adm-check, .adm-table th.adm-check { width: 34px; padding-right: 0; }
+
+/* QR Code das campanhas (14/12/2026) */
+.adm-qr-preview { background: #f4efe8; border-radius: 14px; padding: 1rem; display: flex; justify-content: center; }
+.adm-qr-preview svg { width: 100%; max-width: 280px; height: auto; display: block; }
+.adm-qr-preview--plaque svg { max-width: 300px; box-shadow: 0 6px 20px rgb(42 29 7 / 0.15); border-radius: 6px; }
+.adm-funnel-mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; margin: 0.6rem 0; }
+.adm-funnel-mini div { background: #f4efe8; border-radius: 10px; padding: 0.45rem 0.55rem; }
+.adm-funnel-mini strong { display: block; font-size: 1.1rem; }
+.adm-funnel-mini span { font-size: 0.75rem; color: var(--a-ink-2); }

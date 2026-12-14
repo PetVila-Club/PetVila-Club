@@ -1,0 +1,15 @@
+{% autoescape off %}Oi, {{ first_name }}!
+
+{{ intro }}
+{% if coupon_code %}
+Seu cupom para a primeira compra da loja: {{ coupon_code }}
+{{ coupon_summary }}. Vale para os produtos da loja (não vale para a assinatura do Club).
+{% endif %}{% if subscription_promo %}
+Vai assinar o Club? Você tem {{ subscription_promo }}{% if gift %} e ganha {{ gift }}{% endif %}. É só assinar com este e-mail.
+{% elif gift %}
+Vai assinar o Club? Você ganha {{ gift }} no primeiro box. É só assinar com este e-mail.
+{% endif %}
+Ir para a loja: {{ url }}
+Conhecer os boxes do Club: {{ plans_url }}
+{% include "emails/_footer.txt" %}
+{% endautoescape %}

@@ -265,6 +265,28 @@ class Campaign(TimeStampedModel):
     utm_campaign = models.SlugField("utm_campaign", max_length=80, blank=True)
     notes = models.TextField("observações", blank=True)
 
+    # QR Code / link da campanha: o QR impresso aponta para /q/<qr_code>, que registra a leitura e leva ao destino
+    # com as UTMs. Assim o destino pode mudar depois da placa impressa.
+    qr_code = models.SlugField("código curto do QR", max_length=40, unique=True, null=True, blank=True)
+    destination = models.CharField("destino do link", max_length=200, default="/planos",
+                                   help_text="Caminho da loja, ex.: /planos (página do Club), /loja ou /.")
+    lead_capture = models.BooleanField("convidar quem chega a deixar o contato", default=True)
+    lead_title = models.CharField("título do convite", max_length=120, blank=True)
+    lead_text = models.CharField("texto do convite", max_length=300, blank=True)
+    lead_coupon = models.ForeignKey("Coupon", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                    verbose_name="cupom entregue ao lead",
+                                    help_text="Cupom da loja avulsa. Não vale para assinatura.")
+    lead_gift = models.CharField("brinde para quem assinar", max_length=160, blank=True,
+                                 help_text="Ex.: um petisco extra no primeiro box. Fica anotado no lead.")
+    subscription_discount_bp = models.PositiveIntegerField(
+        "desconto na assinatura do box (centésimos de %)", default=0,
+        help_text="2000 = 20%. Vale para quem chega pela campanha (QR ou link) e assina o box. Exceção à regra de "
+                  "assinatura sem cupom, só para esta campanha.")
+    subscription_discount_months = models.PositiveSmallIntegerField(
+        "meses com o desconto na assinatura", default=0,
+        help_text="0 = enquanto durar a assinatura (decisão do Felipe, 14/12/2026). 1 = só o primeiro box. "
+                  "Com prazo, a mensalidade volta ao preço cheio sozinha.")
+
     class Meta:
         verbose_name = "campanha"
         verbose_name_plural = "campanhas"

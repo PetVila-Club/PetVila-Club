@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { adminApi, type Campaign, type Coupon, useAdminApi } from '../api';
 import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, SelectAllBox, SelectBox, statusTone, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
+import { LeadsList, QrDrawer, ReportDrawer } from './CampaignQr';
 import RecurringFood from './RecurringFood';
 
-type Tab = 'campaigns' | 'coupons' | 'recurring';
+type Tab = 'campaigns' | 'leads' | 'coupons' | 'recurring';
 
 export default function Campaigns() {
   const { me } = useAdmin();
@@ -20,6 +21,8 @@ export default function Campaigns() {
   };
   const [camp, setCamp] = useState<Partial<Campaign> | null>(null);
   const [coupon, setCoupon] = useState<Partial<Coupon> | null>(null);
+  const [qrFor, setQrFor] = useState<Campaign | null>(null);
+  const [reportFor, setReportFor] = useState<Campaign | null>(null);
   const canEdit = me.can.marketing_edit;
 
   const totals = (campaigns.data || []).reduce((a, c) => ({
@@ -27,14 +30,16 @@ export default function Campaigns() {
     orders: a.orders + c.stats.orders,
   }), { budget: 0, spent: 0, revenue: 0, orders: 0 });
 
-  const newCampaign = () => setCamp({ channel: 'instagram', status: 'planned', starts_on: new Date().toISOString().slice(0, 10), budget_cents: 0, spent_cents: 0, target_subscriptions: 0 });
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const newCampaign = () => setCamp({ channel: 'instagram', status: 'planned', starts_on: today, budget_cents: 0, spent_cents: 0, target_subscriptions: 0,
+    destination: '/planos', lead_capture: true, subscription_discount_bp: 0, subscription_discount_months: 0 });
   const newCoupon = (campaign?: number) => setCoupon({ kind: 'percent', percent_bp: 1000, amount_cents: 0, min_order_cents: 0, max_uses_per_customer: 1, is_active: true, campaign: campaign ?? null });
 
   return (
     <div>
       <PageHeader title="Campanhas e cupons"
-        subtitle="Planeje campanhas, acompanhe investimento e retorno, e crie cupons para a loja. Cupom vale na loja avulsa; membros do Club já têm preço próprio e só usam cupom quando você permitir."
-        actions={canEdit && tab !== 'recurring' && (tab === 'campaigns'
+        subtitle="Planeje campanhas, gere o QR Code e o link de cada uma, acompanhe leads, investimento e retorno, e crie cupons para a loja. Cupom vale na loja avulsa; membros do Club já têm preço próprio e só usam cupom quando você permitir."
+        actions={canEdit && tab !== 'recurring' && tab !== 'leads' && (tab === 'campaigns'
           ? <Btn variant="primary" onClick={newCampaign}>Nova campanha</Btn>
           : <Btn variant="primary" onClick={() => newCoupon()}>Novo cupom</Btn>)} />
 
@@ -45,7 +50,7 @@ export default function Campaigns() {
         <Kpi label="Retorno (ROAS)" value={totals.spent ? `${(totals.revenue / totals.spent).toFixed(2).replace('.', ',')}×` : '—'} />
       </div>
 
-      <div className="adm-section"><Tabs value={tab} onChange={setTab} items={[{ value: 'campaigns', label: 'Campanhas' }, { value: 'coupons', label: 'Cupons' }, { value: 'recurring', label: 'Ração todo mês' }]} /></div>
+      <div className="adm-section"><Tabs value={tab} onChange={setTab} items={[{ value: 'campaigns', label: 'Campanhas' }, { value: 'leads', label: 'Leads' }, { value: 'coupons', label: 'Cupons' }, { value: 'recurring', label: 'Ração todo mês' }]} /></div>
 
       {tab === 'campaigns' && (campaigns.error ? <ErrorBox error={campaigns.error} retry={campaigns.reload} /> : !campaigns.data ? <Loading /> :
         campaigns.data.length === 0 ? <Card className="adm-section"><EmptyState title="Nenhuma campanha ainda">Cadastre a próxima ação (Instagram, influenciador, evento) com orçamento e cupom para medir o retorno.</EmptyState></Card> : (
@@ -54,6 +59,13 @@ export default function Campaigns() {
               <Card key={c.id} title={c.name} subtitle={`${c.channel_label} · ${fmt.date(c.starts_on)}${c.ends_on ? ` a ${fmt.date(c.ends_on)}` : ''}`}
                 actions={<Badge tone={c.status === 'active' ? 'ok' : statusTone(c.status)}>{c.status_label}</Badge>}>
                 {c.objective && <p className="adm-note" style={{ marginBottom: '0.6rem' }}>{c.objective}</p>}
+                {(c.funnel.scans > 0 || c.funnel.visits > 0 || c.funnel.leads > 0) && (
+                  <div className="adm-funnel-mini">
+                    <div><strong>{fmt.num(c.funnel.scans)}</strong><span>leituras do QR</span></div>
+                    <div><strong>{fmt.num(c.funnel.leads)}</strong><span>leads</span></div>
+                    <div><strong>{fmt.num(c.funnel.buyers)}</strong><span>compraram</span></div>
+                  </div>
+                )}
                 <div className="adm-list">
                   <div className="adm-list__item"><span>Investido / orçamento</span><strong className="adm-num">{fmt.moneyShort(c.spent_cents)} / {fmt.moneyShort(c.budget_cents)}</strong></div>
                   {c.budget_cents > 0 && (
@@ -66,12 +78,12 @@ export default function Campaigns() {
                   {c.target_subscriptions > 0 && <div className="adm-list__item"><span>Meta de assinaturas</span><strong className="adm-num">{c.target_subscriptions}</strong></div>}
                   <div className="adm-list__item"><span>Cupons</span><span>{c.coupons.length ? c.coupons.map((cp) => <Badge key={cp.id} tone={cp.is_active ? 'info' : ''}>{cp.code}</Badge>) : <span className="adm-muted">nenhum</span>}</span></div>
                 </div>
-                {canEdit && (
-                  <div className="adm-row" style={{ marginTop: '0.75rem' }}>
-                    <Btn size="sm" onClick={() => setCamp(c)}>Editar</Btn>
-                    <Btn size="sm" onClick={() => { setTab('coupons'); newCoupon(c.id); }}>Criar cupom</Btn>
-                  </div>
-                )}
+                <div className="adm-row" style={{ marginTop: '0.75rem' }}>
+                  {c.qr_url && <Btn size="sm" variant="primary" onClick={() => setQrFor(c)}>QR Code</Btn>}
+                  <Btn size="sm" onClick={() => setReportFor(c)}>Relatório</Btn>
+                  {canEdit && <Btn size="sm" onClick={() => setCamp(c)}>Editar</Btn>}
+                  {canEdit && <Btn size="sm" onClick={() => { setTab('coupons'); newCoupon(c.id); }}>Criar cupom</Btn>}
+                </div>
                 {c.utm_campaign && <p className="adm-note" style={{ marginTop: '0.5rem' }}>utm_campaign={c.utm_campaign}</p>}
               </Card>
             ))}
@@ -79,6 +91,8 @@ export default function Campaigns() {
         ))}
 
       {tab === 'recurring' && <RecurringFood />}
+
+      {tab === 'leads' && <div className="adm-section"><LeadsList campaigns={campaigns.data || []} onChanged={campaigns.reload} /></div>}
 
       {tab === 'coupons' && (
         <Card className="adm-section" flush>
@@ -113,14 +127,18 @@ export default function Campaigns() {
         </Card>
       )}
 
-      <CampaignDrawer draft={camp} onClose={() => setCamp(null)} onSaved={() => { setCamp(null); campaigns.reload(); }} />
+      <CampaignDrawer draft={camp} coupons={coupons.data || []} onClose={() => setCamp(null)} onSaved={() => { setCamp(null); campaigns.reload(); }} />
+      <QrDrawer campaign={qrFor} onClose={() => setQrFor(null)} />
+      <ReportDrawer campaign={reportFor} onClose={() => setReportFor(null)} />
       <CouponDrawer draft={coupon} campaigns={campaigns.data || []} onClose={() => setCoupon(null)}
         onSaved={() => { setCoupon(null); coupons.reload(); campaigns.reload(); }} />
     </div>
   );
 }
 
-function CampaignDrawer({ draft, onClose, onSaved }: { draft: Partial<Campaign> | null; onClose: () => void; onSaved: () => void }) {
+const DESTINATIONS = [{ value: '/planos', label: 'Página do Club (planos)' }, { value: '/', label: 'Início da loja' }, { value: '/loja', label: 'Loja (produtos)' }];
+
+function CampaignDrawer({ draft, coupons, onClose, onSaved }: { draft: Partial<Campaign> | null; coupons: Coupon[]; onClose: () => void; onSaved: () => void }) {
   const { lookups } = useAdmin();
   const [d, setD] = useState<Partial<Campaign> | null>(null);
   const { busy, run } = useAction();
@@ -128,7 +146,7 @@ function CampaignDrawer({ draft, onClose, onSaved }: { draft: Partial<Campaign> 
   const set = (patch: Partial<Campaign>) => setD({ ...cur, ...patch });
   const save = () => run(async () => {
     const body = { ...cur };
-    delete body.coupons; delete body.stats;
+    delete body.coupons; delete body.stats; delete body.funnel; delete body.offer_preview; delete body.qr_url; delete body.link_url;
     if (cur?.id) await adminApi.patch(`/campaigns/${cur.id}/`, body);
     else await adminApi.post('/campaigns/', body);
     setD(null);
@@ -157,6 +175,33 @@ function CampaignDrawer({ draft, onClose, onSaved }: { draft: Partial<Campaign> 
           <Field label="utm_campaign" hint="Gerado do nome se ficar vazio."><input value={cur.utm_campaign || ''} onChange={(e) => set({ utm_campaign: e.target.value })} /></Field>
           <Field label="Objetivo" wide><input value={cur.objective || ''} onChange={(e) => set({ objective: e.target.value })} /></Field>
           <Field label="Observações" wide><textarea value={cur.notes || ''} onChange={(e) => set({ notes: e.target.value })} /></Field>
+
+          <h3 className="adm-field--wide" style={{ margin: '0.75rem 0 0' }}>QR Code e chegada na loja</h3>
+          <Field label="Para onde o QR leva"><select value={DESTINATIONS.some((d) => d.value === (cur.destination || '/planos')) ? cur.destination || '/planos' : 'other'}
+            onChange={(e) => set({ destination: e.target.value === 'other' ? '/loja/' : e.target.value })}>
+            {DESTINATIONS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}<option value="other">Outra página da loja…</option></select></Field>
+          {!DESTINATIONS.some((d) => d.value === (cur.destination || '/planos')) && (
+            <Field label="Caminho" hint="Ex.: /loja/bolinha-vila"><input value={cur.destination || ''} onChange={(e) => set({ destination: e.target.value })} /></Field>
+          )}
+          <Field label="Código do QR" hint="Fica no link: /q/código. Gerado sozinho; mudar depois de imprimir quebra a placa.">
+            <input value={cur.qr_code || ''} onChange={(e) => set({ qr_code: e.target.value })} placeholder="ex.: feira-dezembro" /></Field>
+          <Field label="Desconto na assinatura do box" hint="Só para quem chega pela campanha e ainda não teve box.">
+            <span className="adm-input-affix adm-input-affix--end"><input type="number" min={0} max={100} step={1} value={(cur.subscription_discount_bp || 0) / 100}
+              onChange={(e) => set({ subscription_discount_bp: Math.round(Number(e.target.value) * 100) })} /><span>%</span></span></Field>
+          {(cur.subscription_discount_bp || 0) > 0 && (
+            <Field label="Por quanto tempo"><select value={cur.subscription_discount_months ?? 0} onChange={(e) => set({ subscription_discount_months: Number(e.target.value) })}>
+              <option value={0}>Enquanto durar a assinatura</option><option value={1}>Só no primeiro box</option><option value={2}>2 primeiros meses</option><option value={3}>3 primeiros meses</option>
+              <option value={6}>6 primeiros meses</option></select></Field>
+          )}
+          <label className="adm-check adm-field--wide"><input type="checkbox" checked={cur.lead_capture ?? true} onChange={(e) => set({ lead_capture: e.target.checked })} /> Convidar quem chega a deixar nome, WhatsApp e e-mail</label>
+          {(cur.lead_capture ?? true) && <>
+            <Field label="Cupom para quem deixar o contato" hint="Da loja avulsa (ex.: 10% nos produtos). Crie na aba Cupons.">
+              <select value={cur.lead_coupon ?? ''} onChange={(e) => set({ lead_coupon: e.target.value ? Number(e.target.value) : null })}>
+                <option value="">Sem cupom</option>{coupons.filter((c) => c.is_active).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.summary}</option>)}</select></Field>
+            <Field label="Brinde para quem assinar" hint="Opcional. Ex.: um petisco extra"><input value={cur.lead_gift || ''} onChange={(e) => set({ lead_gift: e.target.value })} /></Field>
+            <Field label="Título do convite" hint="Vazio = texto padrão" wide><input value={cur.lead_title || ''} maxLength={120} onChange={(e) => set({ lead_title: e.target.value })} placeholder="Que bom te ver por aqui!" /></Field>
+            <Field label="Texto do convite" hint="Vazio = montado com o cupom e o desconto" wide><input value={cur.lead_text || ''} maxLength={300} onChange={(e) => set({ lead_text: e.target.value })} placeholder={cur.offer_preview?.text} /></Field>
+          </>}
         </div>
       )}
     </Drawer>

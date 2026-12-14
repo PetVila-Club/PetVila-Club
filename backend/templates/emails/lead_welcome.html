@@ -1,0 +1,20 @@
+{% extends "emails/base.html" %}
+{% block preheader %}{% if coupon_code %}Seu cupom {{ coupon_code }} está guardado aqui.{% else %}Obrigado por passar pela PetVila.{% endif %}{% endblock %}
+{% block title %}Oi, {{ first_name }}!{% endblock %}
+{% block content %}
+<p style="margin:0 0 20px;">{{ intro|linebreaksbr }}</p>
+{% if coupon_code or gift or subscription_promo %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ brand.box_bg }};border-radius:18px;">
+  {% if coupon_code %}
+  <tr><td style="padding:22px 24px 4px;font-size:14px;color:{{ brand.title_color }};">Seu cupom para a primeira compra da loja</td></tr>
+  <tr><td style="padding:4px 24px 4px;"><span style="display:inline-block;padding:10px 18px;border:2px dashed {{ brand.accent_color }};border-radius:12px;font-weight:800;font-size:22px;letter-spacing:2px;color:{{ brand.title_color }};">{{ coupon_code }}</span></td></tr>
+  <tr><td style="padding:6px 24px {% if gift %}8px{% else %}20px{% endif %};font-size:14px;line-height:1.5;">{{ coupon_summary }}. Vale para os produtos da loja (não vale para a assinatura do Club).</td></tr>
+  {% endif %}
+  {% if subscription_promo or gift %}
+  <tr><td style="padding:{% if coupon_code %}10px{% else %}22px{% endif %} 24px 20px;font-size:15px;line-height:1.5;"><strong style="color:{{ brand.title_color }};">Vai assinar o Club?</strong> {% if subscription_promo %}Você tem {{ subscription_promo }}{% if gift %} e ganha {{ gift }}{% endif %}{% else %}Você ganha {{ gift }} no primeiro box{% endif %}. É só assinar com este e-mail.</td></tr>
+  {% endif %}
+</table>
+{% endif %}
+{% include "emails/_button.html" with href=url label="Ir para a loja" %}
+{% if plans_url %}<p style="margin:12px 0 0;font-size:15px;"><a href="{{ plans_url }}" style="color:{{ brand.accent_color }};font-weight:700;">Conhecer os boxes do Club</a></p>{% endif %}
+{% endblock %}

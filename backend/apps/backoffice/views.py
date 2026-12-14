@@ -377,9 +377,11 @@ class CampaignViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
     serializer_class = CampaignSerializer
     read_roles = MARKETING_VIEW
     write_roles = (Roles.GESTOR,)
-    queryset = Campaign.objects.prefetch_related("coupons")
+    queryset = Campaign.objects.select_related("lead_coupon").prefetch_related("coupons")
 
     def perform_destroy(self, instance):
+        if instance.leads.exists() or instance.conversions.exists():
+            raise DomainError("Campanha com leads ou vendas registradas não pode ser excluída. Encerre a campanha.")
         if instance.coupons.filter(orders__isnull=False).exists():
             raise DomainError("Campanha com cupom já usado em pedido não pode ser excluída. Encerre a campanha.")
         instance.coupons.update(campaign=None)
