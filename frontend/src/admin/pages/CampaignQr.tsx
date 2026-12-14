@@ -8,15 +8,16 @@ import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kp
 export function QrDrawer({ campaign, onClose }: { campaign: Campaign | null; onClose: () => void }) {
   const { toast } = useAdmin();
   const promo = campaign?.offer_preview.subscription_promo;
-  const [text, setText] = useState<{ headline: string; subline: string; footer: string } | null>(null);
+  const [text, setText] = useState<{ headline: string; subline: string; footer: string; note: string } | null>(null);
   const cur = text ?? {
     headline: promo ? `Assine o Club com ${promo}` : 'Conheça o PetVila Club',
     subline: campaign?.offer_preview.has_coupon ? 'e ganhe desconto na primeira compra da loja' : 'Boxes mensais com petiscos, brinquedos e cuidado para o seu cão',
     footer: 'Aponte a câmera do celular',
+    note: (campaign?.qr_url || '').replace(/^https?:\/\//, ''),
   };
   const url = campaign?.qr_url || '';
   const svgQr = useMemo(() => (url ? qrSvg(url) : ''), [url]);
-  const svgPlaque = useMemo(() => (url ? plaqueSvg(url, cur) : ''), [url, cur.headline, cur.subline, cur.footer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const svgPlaque = useMemo(() => (url ? plaqueSvg(url, cur) : ''), [url, cur.headline, cur.subline, cur.footer, cur.note]); // eslint-disable-line react-hooks/exhaustive-deps
   const { busy, run } = useAction();
   if (!campaign) return null;
   const base = `qr-petvila-${campaign.qr_code}`;
@@ -39,6 +40,8 @@ export function QrDrawer({ campaign, onClose }: { campaign: Campaign | null; onC
             <Field label="Chamada" wide><input value={cur.headline} maxLength={66} onChange={(e) => setText({ ...cur, headline: e.target.value })} /></Field>
             <Field label="Texto de apoio" wide><input value={cur.subline} maxLength={110} onChange={(e) => setText({ ...cur, subline: e.target.value })} /></Field>
             <Field label="Rodapé" wide><input value={cur.footer} maxLength={34} onChange={(e) => setText({ ...cur, footer: e.target.value })} /></Field>
+            <Field label="Frase final" hint="Linha menor embaixo do rodapé. Começa com o link; troque por uma frase ou deixe vazio." wide>
+              <input value={cur.note} maxLength={60} onChange={(e) => setText({ ...cur, note: e.target.value })} /></Field>
           </div>
         </Card>
         <Card title="Só o QR Code" subtitle="Para aplicar em outra arte (banner, flyer, adesivo). PNG de 3000 px ou SVG."
