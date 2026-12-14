@@ -12,7 +12,7 @@ from rest_framework import parsers, permissions, serializers, viewsets
 from rest_framework.decorators import action, api_view, authentication_classes, permission_classes
 from rest_framework.response import Response
 
-from apps.catalog.models import Product, StoreCategory
+from apps.catalog.models import Category, Product
 from apps.core.exceptions import DomainError
 from apps.core.models import OperationalSetting
 from apps.core.services import DEFAULT_SETTINGS, Roles, audit, get_setting, require_role
@@ -70,7 +70,7 @@ class HomeBannerSerializer(serializers.ModelSerializer):
 
     def validate_department(self, value):
         value = (value or "").strip()
-        if value and not StoreCategory.objects.filter(slug=value, parent__isnull=True).exists():
+        if value and not Category.objects.filter(slug=value, parent__isnull=True, is_archived=False).exists():
             raise serializers.ValidationError("Departamento não encontrado.")
         return value
 
@@ -138,7 +138,7 @@ def department_of(slug: str) -> str:
     """Slug do departamento de uma seção da loja (o próprio, ou o pai se for subcategoria)."""
     if not slug:
         return ""
-    cat = StoreCategory.objects.filter(slug=slug).select_related("parent").first()
+    cat = Category.objects.filter(slug=slug).select_related("parent").first()
     if not cat:
         return ""
     return cat.parent.slug if cat.parent_id else cat.slug
@@ -213,7 +213,7 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
         if section:
             qs = qs.filter(section=section, department=department)
         departments = [{"slug": c.slug, "name": c.name, **dept_counts.get(c.slug, {"total": 0, "live": 0})}
-                       for c in StoreCategory.objects.filter(parent__isnull=True, is_active=True)]
+                       for c in Category.objects.filter(parent__isnull=True, show_in_store=True, is_archived=False)]
         return Response({"autoplay_seconds": autoplay_seconds(), "autoplay_choices": AUTOPLAY_CHOICES,
                          "sections": [{"value": v, "label": l, **counts[v]} for v, l in HomeBanner.Section.choices],
                          "departments": departments,

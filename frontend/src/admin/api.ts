@@ -117,9 +117,10 @@ export interface AdminMe {
 }
 
 export interface Option { value: string; label: string }
+export interface CategoryOption { id: number; name: string; parent: number | null; has_children: boolean; in_store: boolean; boxes: string[] }
 export interface Lookups {
-  kit_categories: { id: number; name: string }[];
-  store_categories: { id: number; name: string; parent: number | null }[];
+  /** Categoria única (Departamento › Subcategoria), em ordem de árvore. */
+  categories: CategoryOption[];
   plans: { id: number; code: string; name: string }[];
   cost_categories: Option[];
   cost_kinds: Option[];
@@ -307,8 +308,8 @@ export interface AdminSKU {
   gtin?: string; cest?: string; ncm_status?: string; purpose?: string; last_cost_cents?: number;
 }
 export interface AdminProduct {
-  id: number; name: string; slug: string; category: number; category_name: string; store_category: number | null;
-  store_category_name: string | null; short_description: string; description: string; conservation: string;
+  id: number; name: string; slug: string; category: number; category_name: string; in_store_menu?: boolean;
+  short_description: string; description: string; conservation: string;
   image_url: string; picture: string; images: { id: number | null; url: string }[]; is_active: boolean; is_recurring_food: boolean; brand?: string; supplier?: string; skus: AdminSKU[]; updated_at: string;
 }
 

@@ -117,12 +117,11 @@ def test_admin_edits_recurring_discount(auth, staff, seeded):
 
 
 def test_new_food_product_in_admin_can_be_recurring_by_default(auth, staff, seeded):
-    from apps.catalog.models import Category, Product, StoreCategory
+    from apps.catalog.models import Category, Product
 
-    seca = StoreCategory.objects.get(slug="racao-seca")
+    seca = Category.objects.get(slug="racao-seca")  # categoria única: Alimentos › Ração seca
     res = auth(staff["gestor"]).post("/api/v1/admin/products/", {
-        "name": "Ração Nova", "category": Category.objects.first().pk, "store_category": seca.pk,
-        "is_recurring_food": False}, format="json")
+        "name": "Ração Nova", "category": seca.pk, "is_recurring_food": False}, format="json")
     assert res.status_code == 201, res.json()
     assert Product.objects.get(pk=res.json()["id"]).is_recurring_food
 

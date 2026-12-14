@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.text import slugify
@@ -15,11 +15,11 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from apps.catalog.models import SKU, Category, StoreCategory, Tag
+from apps.catalog.models import SKU, Category, Tag, category_options
 from apps.plans.models import Plan
 from apps.core.exceptions import DomainError
 from apps.core.models import AuditLog, OperationalAlert, OperationalSetting
-from apps.core.services import DEFAULT_SETTINGS, Roles, audit, has_role, require_role
+from apps.core.services import DEFAULT_SETTINGS, Roles, audit, get_setting, has_role, require_role
 
 CONFIG_EDIT = (Roles.GESTOR,)
 CATALOG_EDIT = (Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR)
@@ -204,14 +204,18 @@ def integrations(request):
 # ---------------------------------------------------------------- categorias, departamentos e atributos
 
 
-class KitCategoryInput(serializers.Serializer):
+class CategoryInput(serializers.Serializer):
+    """Categoria única (14/12/2026): menu da loja, boxes, precificação e NF-e num cadastro só."""
+
     name = serializers.CharField(max_length=80)
     description = serializers.CharField(max_length=255, required=False, allow_blank=True)
-    is_kit_category = serializers.BooleanField(required=False)
-    shared_between_boxes = serializers.BooleanField(required=False)
+    parent = serializers.IntegerField(required=False, allow_null=True)
     show_in_store = serializers.BooleanField(required=False)
     sort = serializers.IntegerField(min_value=0, required=False)
     box_ids = serializers.ListField(child=serializers.IntegerField(), required=False)
+    shared_between_boxes = serializers.BooleanField(required=False)
+    margin_target_bp = serializers.IntegerField(min_value=0, max_value=9999, required=False, allow_null=True)
+    margin_min_bp = serializers.IntegerField(min_value=0, max_value=9999, required=False, allow_null=True)
     # Compras via NF-e: desconto de assinante sugerido (D5) e prefixo do código do SKU (D8).
     member_discount_bp = serializers.IntegerField(min_value=0, max_value=9000, required=False, allow_null=True)
     sku_prefix = serializers.RegexField(r"^[A-Za-z]{0,4}$", required=False, allow_blank=True,
@@ -220,12 +224,11 @@ class KitCategoryInput(serializers.Serializer):
     def validate_sku_prefix(self, value):
         return (value or "").upper()
 
-
-class StoreCategoryInput(serializers.Serializer):
-    name = serializers.CharField(max_length=80)
-    parent = serializers.IntegerField(required=False, allow_null=True)
-    sort = serializers.IntegerField(min_value=0, required=False)
-    is_active = serializers.BooleanField(required=False)
+    def validate(self, attrs):
+        t, m = attrs.get("margin_target_bp"), attrs.get("margin_min_bp")
+        if t is not None and m is not None and m > t:
+            raise serializers.ValidationError("A margem mínima não pode passar da meta.")
+        return attrs
 
 
 class TagInput(serializers.Serializer):
@@ -241,19 +244,44 @@ def _unique_slug(model, name: str, exclude_pk=None, field="slug") -> str:
     return slug
 
 
+def _category_rows() -> list[dict]:
+    cats = {c.pk: c for c in Category.objects.filter(is_archived=False).select_related("parent")
+            .prefetch_related("box_plans", "parent__box_plans").annotate(n=Count("products"))}
+    rows = []
+    for o in category_options():
+        c = cats[o["id"]]
+        own = list(c.box_plans.all())
+        rows.append({
+            "id": c.pk, "name": c.name, "path": c.path, "slug": c.slug, "parent": c.parent_id,
+            "description": c.description, "show_in_store": c.show_in_store, "in_store": c.visible_in_store,
+            "sort": c.sort, "shared_between_boxes": c.shared_between_boxes,
+            "box_ids": [p.pk for p in own], "boxes": o["boxes"], "boxes_inherited": not own and bool(o["boxes"]),
+            "margin_target_bp": c.margin_target_bp, "margin_min_bp": c.margin_min_bp,
+            "member_discount_bp": c.member_discount_bp, "sku_prefix": c.sku_prefix,
+            "inherited": {f: c.parent.effective(f) if c.parent_id else None
+                          for f in ("margin_target_bp", "margin_min_bp", "member_discount_bp", "sku_prefix")},
+            "products": c.n,
+        })
+    return rows
+
+
+def _review_rows() -> list[dict]:
+    """Produtos que a categoria única pôs numa categoria automática ou que mudaram de box (até alguém revisar)."""
+    from apps.catalog.models import Product
+    from apps.catalog.unify import REVIEW_KEY
+
+    rows = get_setting(REVIEW_KEY, []) or []
+    current = {p.pk: p for p in Product.objects.filter(pk__in=[r["product_id"] for r in rows]).select_related(
+        "category__parent")}
+    return [{**r, "now": current[r["product_id"]].category.path} for r in rows if r["product_id"] in current]
+
+
 def _taxonomy_payload(user) -> dict:
-    cats = Category.objects.prefetch_related("box_plans").order_by("sort", "name")
     return {
         "can_edit": has_role(user, *CATALOG_EDIT),
-        "kit_categories": [{"id": c.pk, "name": c.name, "slug": c.slug, "description": c.description,
-                            "is_kit_category": c.is_kit_category, "shared_between_boxes": c.shared_between_boxes,
-                            "show_in_store": c.show_in_store, "sort": c.sort,
-                            "member_discount_bp": c.member_discount_bp, "sku_prefix": c.sku_prefix,
-                            "boxes": [p.name for p in c.box_plans.all()], "box_ids": [p.pk for p in c.box_plans.all()],
-                            "products": c.products.count()} for c in cats],
+        "categories": _category_rows(),
+        "review": _review_rows(),
         "plans": [{"id": p.pk, "name": p.name} for p in Plan.objects.order_by("sort")],
-        "store_categories": [{"id": c.pk, "name": c.name, "slug": c.slug, "parent": c.parent_id, "sort": c.sort,
-                              "is_active": c.is_active} for c in StoreCategory.objects.order_by("parent_id", "sort", "name")],
         "tags": [{"id": t.pk, "name": t.name, "code": t.code, "kind": t.kind, "kind_label": t.get_kind_display()}
                  for t in Tag.objects.order_by("kind", "name")],
         "tag_kinds": [{"value": v, "label": label} for v, label in Tag.Kind.choices],
@@ -273,6 +301,8 @@ def _delete_taxonomy(obj, actor, kind: str) -> None:
     from apps.plans.models import CompositionLine, CompositionVersion
 
     if isinstance(obj, Category):
+        if obj.children.filter(is_archived=False).exists():
+            raise DomainError("Este departamento tem subcategorias. Exclua ou mova as subcategorias antes.")
         names = list(obj.products.order_by("name").values_list("name", flat=True)[:6])
         if names:
             total = obj.products.count()
@@ -286,22 +316,21 @@ def _delete_taxonomy(obj, actor, kind: str) -> None:
         if boxes:
             raise DomainError("Esta categoria está nos boxes: " + ", ".join(sorted(set(boxes)))
                               + ". Tire-a das vagas do box antes de excluir.")
-    if isinstance(obj, StoreCategory) and obj.children.exists():
-        raise DomainError("Este departamento tem subcategorias. Exclua ou mova as subcategorias antes.")
     try:
         with transaction.atomic():
             audit(actor, f"{kind}_deleted", obj, changes={"name": obj.name})
             obj.delete()
     except (ProtectedError, RestrictedError):
         raise DomainError("Está em uso em boxes montados ou composições antigas, então não pode ser excluída. "
-                          "Se não usar mais, desmarque \"Usada nas vagas dos boxes\" e \"Exibir na loja\".")
+                          "Se não usar mais, tire os boxes e desmarque \"Exibir na loja\".")
 
 
 @api_view(["POST", "PATCH", "DELETE"])
 def taxonomy_item(request, kind: str, pk: int | None = None):
     require_role(request.user, *CATALOG_EDIT)
-    model, ser = {"kit-category": (Category, KitCategoryInput), "store-category": (StoreCategory, StoreCategoryInput),
-                  "tag": (Tag, TagInput)}.get(kind, (None, None))
+    if kind == "kit-category":  # nome antigo
+        kind = "category"
+    model, ser = {"category": (Category, CategoryInput), "tag": (Tag, TagInput)}.get(kind, (None, None))
     if model is None:
         raise DomainError("Tipo desconhecido.")
     obj = get_object_or_404(model, pk=pk) if pk else None
@@ -318,14 +347,16 @@ def taxonomy_item(request, kind: str, pk: int | None = None):
         v["name"] = v["name"].strip()
         if not v["name"]:
             raise DomainError("Informe o nome.")
-    if model is StoreCategory and "parent" in v:
+    if model is Category and "parent" in v:
         parent = v.pop("parent")
         if parent:
-            p = get_object_or_404(StoreCategory, pk=parent)
+            p = get_object_or_404(Category, pk=parent, is_archived=False)
             if p.parent_id or (obj and p.pk == obj.pk):
                 raise DomainError("A subcategoria precisa ficar dentro de um departamento (primeiro nível).")
-            if obj and obj.children.exists():
+            if obj and obj.children.filter(is_archived=False).exists():
                 raise DomainError("Este departamento tem subcategorias e não pode virar subcategoria.")
+            if obj is None or obj.parent_id != parent:
+                v["sort"] = v.get("sort", (p.children.aggregate(m=Max("sort"))["m"] or p.sort) + 1)
         v["parent_id"] = parent or None
     if obj is None:
         if model is Tag:
@@ -345,9 +376,10 @@ def taxonomy_item(request, kind: str, pk: int | None = None):
 
 
 def _set_category_boxes(cat: Category, box_ids: list[int], actor) -> None:
-    """Em quais boxes a categoria pode entrar (categorias elegíveis de cada box)."""
-    if box_ids and not cat.is_kit_category:
-        raise DomainError("Marque \"Usada nas vagas dos boxes\" para escolher os boxes da categoria.")
+    """Em quais boxes a categoria pode entrar (categorias elegíveis de cada box). Vazio = herda do departamento."""
+    if cat.is_kit_category != bool(box_ids):
+        cat.is_kit_category = bool(box_ids)
+        cat.save(update_fields=["is_kit_category", "updated_at"])
     if len(set(box_ids)) > 1 and not cat.shared_between_boxes:
         cat.shared_between_boxes = True
         cat.save(update_fields=["shared_between_boxes", "updated_at"])
@@ -464,7 +496,9 @@ def _composition_payload(comp) -> dict:
                        "categories": [c.pk for c in line.categories()],
                        "products": sorted(line.skus.values_list("pk", flat=True))} for line in comp.lines.order_by("sort", "pk")],
             "total": comp.total_items, "errors": errors, "warnings": warnings,
-            "kit_categories": [{"id": c.pk, "name": c.name} for c in Category.objects.filter(is_kit_category=True).order_by("sort", "name")]}
+            # Categorias com box (próprio ou herdado do departamento), em ordem de árvore.
+            "kit_categories": [{"id": c["id"], "name": c["name"], "boxes": c["boxes"]}
+                               for c in category_options(with_boxes_only=True)]}
 
 
 class SlotInput(serializers.Serializer):
@@ -486,7 +520,7 @@ def composition_slots(request, pk: int):
             raise DomainError("Só rascunhos podem ser editados. Crie um rascunho a partir da versão vigente.")
         slots = SlotInput(data=request.data.get("lines") or [], many=True)
         slots.is_valid(raise_exception=True)
-        valid = set(Category.objects.filter(is_kit_category=True).values_list("pk", flat=True))
+        valid = {c["id"] for c in category_options(with_boxes_only=True)}
         with transaction.atomic():
             comp.lines.all().delete()
             for i, s in enumerate(slots.validated_data):
@@ -500,7 +534,7 @@ def composition_slots(request, pk: int):
                     line.eligible_categories.set(cats)
                 if s["products"]:
                     # Mantém a seleção do estoque que ainda cabe nas categorias da vaga.
-                    line.skus.set(SKU.objects.filter(pk__in=s["products"], product__category_id__in=cats))
+                    line.skus.set(SKU.objects.filter(pk__in=s["products"], product__category_id__in=Category.expand_ids(cats)))
         audit(request.user, "composition_slots_updated", comp, changes={"slots": len(slots.validated_data)})
         comp.refresh_from_db()
     return Response(_composition_payload(comp))

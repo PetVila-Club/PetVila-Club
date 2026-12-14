@@ -12,7 +12,7 @@ from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
-from apps.catalog.models import Category, StoreCategory
+from apps.catalog.models import category_options
 from apps.core.exceptions import DomainError
 from apps.core.models import AuditLog
 from apps.core.services import Roles, audit, has_role, require_role
@@ -76,8 +76,8 @@ def _item_dict(i: PurchaseInvoiceItem) -> dict:
         "billed_units": dec((i.quantity * i.conversion_factor)), "whole_units": services.whole_units(i),
         "received_units": i.received_units, "remaining_units": receiving.remaining_units(i),
         "destination": i.destination, "destination_label": i.get_destination_display(),
-        "category_id": i.category_id, "category": i.category.name if i.category_id else "",
-        "store_category_id": i.store_category_id, "commercial_name": i.commercial_name, "brand": i.brand,
+        "category_id": i.category_id, "category": i.category.path if i.category_id else "",
+        "commercial_name": i.commercial_name, "brand": i.brand,
         "manual_allocation_cents": i.manual_allocation_cents, "pricing": i.pricing, "issues": i.issues,
         "level": "danger" if any(x["level"] == "danger" for x in i.issues) else
                  "warn" if any(x["level"] == "warn" for x in i.issues) else "ok",
@@ -214,10 +214,8 @@ def _options() -> dict:
         "destinations": [{"value": v, "label": label} for v, label in Destination.choices if v != Destination.BOX],
         "allocations": [{"value": v, "label": label} for v, label in Allocation.choices],
         "actions": [{"value": v, "label": label} for v, label in PurchaseInvoiceItem.Action.choices],
-        "categories": [{"id": c.pk, "name": c.name, "is_kit": c.is_kit_category, "prefix": c.sku_prefix}
-                       for c in Category.objects.order_by("sort", "name")],
-        "store_categories": [{"id": c.pk, "name": str(c)} for c in StoreCategory.objects.select_related("parent")
-                             .order_by("parent__sort", "sort", "name")],
+        # Categoria única (14/12/2026): Departamento › Subcategoria, uma lista só.
+        "categories": [{**c, "is_kit": bool(c["boxes"])} for c in category_options()],
     }
 
 

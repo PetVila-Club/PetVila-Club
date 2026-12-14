@@ -3,7 +3,7 @@ from rest_framework import serializers
 from apps.core.services import get_setting
 from apps.orders.pricing import recurring_discount_rate, recurring_eligible, recurring_unit_price, unit_price
 
-from .models import SKU, Category, Product, StoreCategory, Tag
+from .models import SKU, Category, Product, Tag
 
 
 class TagSerializer(serializers.ModelSerializer):
@@ -18,26 +18,23 @@ class CategorySerializer(serializers.ModelSerializer):
         fields = ["id", "slug", "name", "description", "is_kit_category"]
 
 
-class StoreCategoryRefSerializer(serializers.ModelSerializer):
-    parent = serializers.SerializerMethodField()
-
-    class Meta:
-        model = StoreCategory
-        fields = ["slug", "name", "parent"]
-
-    def get_parent(self, obj):
-        return {"slug": obj.parent.slug, "name": obj.parent.name} if obj.parent_id else None
+def category_ref(cat: Category | None) -> dict | None:
+    """Categoria do produto como a loja mostra (subcategoria com o departamento)."""
+    if cat is None:
+        return None
+    parent = {"slug": cat.parent.slug, "name": cat.parent.name} if cat.parent_id else None
+    return {"slug": cat.slug, "name": cat.name, "parent": parent}
 
 
 class StoreDepartmentSerializer(serializers.ModelSerializer):
     children = serializers.SerializerMethodField()
 
     class Meta:
-        model = StoreCategory
+        model = Category
         fields = ["slug", "name", "children"]
 
     def get_children(self, obj):
-        return [{"slug": c.slug, "name": c.name} for c in obj.children.all() if c.is_active]
+        return [{"slug": c.slug, "name": c.name} for c in obj.children.all() if c.show_in_store and not c.is_archived]
 
 
 class SKUSerializer(serializers.ModelSerializer):
@@ -87,7 +84,8 @@ class SKUSerializer(serializers.ModelSerializer):
 
 class ProductListSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
-    store_category = StoreCategoryRefSerializer(read_only=True)
+    # Mesmo formato de antes (departamento › subcategoria), agora vindo da categoria única.
+    store_category = serializers.SerializerMethodField()
     picture = serializers.CharField(read_only=True)
     from_price_cents = serializers.SerializerMethodField()
     from_list_price_cents = serializers.SerializerMethodField()
@@ -99,6 +97,9 @@ class ProductListSerializer(serializers.ModelSerializer):
         model = Product
         fields = ["id", "slug", "name", "short_description", "category", "store_category", "picture", "is_recurring_food", "is_originals",
                   "from_price_cents", "from_list_price_cents", "from_member_price_cents", "on_promo", "sellable"]
+
+    def get_store_category(self, obj):
+        return category_ref(obj.category)
 
     def _skus(self, obj):
         return [s for s in obj.skus.all() if s.is_active and s.price_cents]

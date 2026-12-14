@@ -4,7 +4,7 @@ from rest_framework import permissions, viewsets
 from apps.core.jwt import ScopedJWTAuthentication
 from apps.orders.pricing import is_member
 
-from .models import SKU, STORE_PURPOSES, Category, Product, StoreCategory, Tag
+from .models import SKU, STORE_PURPOSES, Category, Product, Tag
 from .originals import hide_categories, hide_products
 from .serializers import (CategorySerializer, ProductDetailSerializer, ProductListSerializer, StoreDepartmentSerializer,
                           TagSerializer)
@@ -26,16 +26,19 @@ class CategoryViewSet(viewsets.ReadOnlyModelViewSet):
     lookup_field = "slug"
 
     def get_queryset(self):
-        return hide_categories(Category.objects.filter(show_in_store=True))
+        return hide_categories(Category.objects.filter(Category.store_visible_q()))
 
 
 class StoreDepartmentViewSet(viewsets.ReadOnlyModelViewSet):
-    """Menu da loja: departamentos com as subcategorias ativas."""
+    """Menu da loja: departamentos com as subcategorias exibidas (árvore única de categorias, 14/12/2026)."""
 
-    queryset = StoreCategory.objects.filter(parent__isnull=True, is_active=True).prefetch_related("children")
     serializer_class = StoreDepartmentSerializer
     permission_classes = [permissions.AllowAny]
     lookup_field = "slug"
+
+    def get_queryset(self):
+        return hide_categories(Category.objects.filter(parent__isnull=True, show_in_store=True, is_archived=False)
+                               .prefetch_related("children"))
 
 
 class TagViewSet(viewsets.ReadOnlyModelViewSet):
@@ -51,20 +54,20 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
 
     def get_queryset(self):
         qs = (
-            Product.objects.filter(is_active=True, category__show_in_store=True)
+            Product.objects.filter(Category.store_visible_q("category__"), is_active=True)
             # Produto só de box, insumo, brinde ou uso interno não aparece na loja.
             .filter(Exists(SKU.objects.filter(product=OuterRef("pk"), purpose__in=STORE_PURPOSES)))
-            .select_related("category", "store_category__parent")
+            .select_related("category__parent")
             .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product").prefetch_related("contains")),
                               "images")
         )
         qs = hide_products(qs)
         category = self.request.query_params.get("category")
         if category:
-            qs = qs.filter(category__slug=category)
+            qs = qs.filter(Q(category__slug=category) | Q(category__parent__slug=category))
         section = self.request.query_params.get("section")
         if section:
-            qs = qs.filter(Q(store_category__slug=section) | Q(store_category__parent__slug=section))
+            qs = qs.filter(Q(category__slug=section) | Q(category__parent__slug=section))
         if self.request.query_params.get("food") == "1":
             qs = qs.filter(is_recurring_food=True)
         search = self.request.query_params.get("q")

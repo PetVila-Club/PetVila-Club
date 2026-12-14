@@ -44,13 +44,13 @@ def store_targets() -> dict:
 def targets_for(sku, defaults: dict | None = None) -> dict:
     d = defaults or store_targets()
     cat = sku.product.category
+    # Regra da categoria; vazia, a do departamento (categoria única, 14/12/2026); vazia também, a padrão da loja.
+    target, minimum = cat.effective("margin_target_bp"), cat.effective("margin_min_bp")
     if sku.product.is_originals:
-        return {"target_bp": d["originals_target_bp"], "min_bp": cat.margin_min_bp or d["min_bp"], "source": "originals"}
-    if cat.margin_target_bp is not None:
-        return {"target_bp": cat.margin_target_bp, "min_bp": cat.margin_min_bp if cat.margin_min_bp is not None else d["min_bp"],
-                "source": "category"}
-    return {"target_bp": d["target_bp"], "min_bp": cat.margin_min_bp if cat.margin_min_bp is not None else d["min_bp"],
-            "source": "default"}
+        return {"target_bp": d["originals_target_bp"], "min_bp": minimum or d["min_bp"], "source": "originals"}
+    if target is not None:
+        return {"target_bp": target, "min_bp": minimum if minimum is not None else d["min_bp"], "source": "category"}
+    return {"target_bp": d["target_bp"], "min_bp": minimum if minimum is not None else d["min_bp"], "source": "default"}
 
 
 def items_per_order() -> tuple[float, str]:
@@ -197,7 +197,7 @@ def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "
     product = sku.product
     return {
         "id": sku.pk, "code": sku.code, "name": sku.display_name, "product_id": product.pk,
-        "category": product.category.name, "category_id": product.category_id, "brand": product.brand,
+        "category": product.category.path, "category_id": product.category_id, "brand": product.brand,
         "supplier": product.supplier, "is_active": sku.is_active and product.is_active,
         "cost_cents": sku.cost_cents, "price_cents": sku.price_cents, "member_price_cents": sku.member_price_cents,
         "promo_price_cents": sku.promo_price_cents, "promo_starts_at": sku.promo_starts_at, "promo_ends_at": sku.promo_ends_at,
@@ -217,13 +217,15 @@ def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "
 def list_rows(params) -> dict:
     from apps.catalog.models import SKU
 
-    qs = SKU.objects.select_related("product__category").prefetch_related("price_proposals")
+    qs = SKU.objects.select_related("product__category__parent").prefetch_related("price_proposals")
     if params.get("include_originals") not in ("1", "true"):
         qs = qs.filter(product__is_originals=False)
     if params.get("inactive") not in ("1", "true"):
         qs = qs.filter(is_active=True, product__is_active=True)
     if params.get("category"):
-        qs = qs.filter(product__category_id=params["category"])
+        from apps.catalog.models import Category as Cat
+
+        qs = qs.filter(product__category_id__in=Cat.expand_ids([int(params["category"])]))
     if params.get("brand"):
         qs = qs.filter(product__brand__iexact=params["brand"])
     if params.get("supplier"):
@@ -237,13 +239,20 @@ def list_rows(params) -> dict:
     defaults = store_targets()
     method = params.get("payment_method") or "CREDIT_CARD"
     rows = [sku_row(s, items=items, units=units, defaults=defaults, payment_method=method)
-            for s in qs.order_by("product__category__sort", "product__name", "code")]
+            for s in qs.order_by("product__category__parent__sort", "product__category__sort", "product__name", "code")]
     if params.get("level") in ("danger", "warn"):
         rows = [r for r in rows if r["level"] == params["level"] or (params["level"] == "warn" and r["level"] == "danger")]
-    from apps.catalog.models import Category, Product
+    from apps.catalog.models import Category, Product, category_options
 
-    cats = [{"id": c.pk, "name": c.name, "margin_target_bp": c.margin_target_bp, "margin_min_bp": c.margin_min_bp,
-             "skus": c.n} for c in Category.objects.annotate(n=Count("products__skus")).order_by("sort", "name")]
+    by_id = {c.pk: c for c in Category.objects.select_related("parent").prefetch_related("children")}
+
+    counts = dict(Category.objects.annotate(n=Count("products__skus")).values_list("pk", "n"))
+    cats = [{"id": o["id"], "name": o["name"], "parent": o["parent"],
+             "margin_target_bp": c.margin_target_bp, "margin_min_bp": c.margin_min_bp,
+             "inherited_target_bp": c.parent.margin_target_bp if c.parent_id else None,
+             "inherited_min_bp": c.parent.margin_min_bp if c.parent_id else None,
+             "skus": counts.get(o["id"], 0) + sum(counts.get(k.pk, 0) for k in c.children.all() if not c.parent_id)}
+            for o in category_options() for c in [by_id[o["id"]]]]
     brands = sorted({b for b in Product.objects.exclude(brand="").values_list("brand", flat=True)})
     suppliers = sorted({s for s in Product.objects.exclude(supplier="").values_list("supplier", flat=True)})
     summary = {"skus": len(rows), "danger": sum(r["level"] == "danger" for r in rows),

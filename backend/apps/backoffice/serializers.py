@@ -288,26 +288,28 @@ class AdminSKUSerializer(serializers.ModelSerializer):
 
 class AdminProductSerializer(serializers.ModelSerializer):
     skus = AdminSKUSerializer(many=True, read_only=True)
-    category_name = serializers.CharField(source="category.name", read_only=True)
-    store_category_name = serializers.SerializerMethodField()
+    category_name = serializers.CharField(source="category.path", read_only=True)
+    in_store_menu = serializers.BooleanField(source="category.visible_in_store", read_only=True)
     picture = serializers.CharField(read_only=True)
     images = serializers.SerializerMethodField()
     slug = serializers.SlugField(required=False)
 
     class Meta:
         model = Product
-        fields = ["id", "name", "slug", "category", "category_name", "store_category", "store_category_name",
+        fields = ["id", "name", "slug", "category", "category_name", "in_store_menu",
                   "short_description", "description", "conservation", "image_url", "picture", "images", "is_active",
                   "is_recurring_food", "brand", "supplier", "skus", "updated_at"]
-
-    def get_store_category_name(self, obj):
-        return str(obj.store_category) if obj.store_category else None
 
     def get_images(self, obj):
         imgs = [{"id": i.pk, "url": i.image.url} for i in obj.images.all() if i.image]
         if not imgs and obj.image:  # foto antiga ainda não migrada para a galeria
             imgs = [{"id": None, "url": obj.image.url}]
         return imgs
+
+    def validate_category(self, value):
+        if value.is_archived:
+            raise serializers.ValidationError("Categoria arquivada. Escolha uma de Configurações › Categorias.")
+        return value
 
     def validate(self, attrs):
         if not attrs.get("slug") and not self.instance:

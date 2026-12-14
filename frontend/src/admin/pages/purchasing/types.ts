@@ -41,7 +41,7 @@ export interface ItemRow {
   sku: { id: number; code: string; name: string; purpose: string; is_active: boolean; ncm: string; ncm_status: string; tracks_lots: boolean } | null;
   suggestions: { sku_id: number; code: string; name: string; score: number }[];
   conversion_factor: string; billed_units: string; whole_units: number | null; received_units: number; remaining_units: number;
-  destination: string; destination_label: string; category_id: number | null; category: string; store_category_id: number | null;
+  destination: string; destination_label: string; category_id: number | null; category: string;
   commercial_name: string; brand: string; manual_allocation_cents: number | null; pricing: Pricing; issues: Issue[];
   level: 'danger' | 'warn' | 'ok';
 }
@@ -91,8 +91,7 @@ export interface InvoiceDetail extends Omit<InvoiceRow, 'warnings'> {
   can: { edit: boolean; approve: boolean; receive: boolean };
   options: {
     destinations: Option[]; allocations: Option[]; actions: Option[];
-    categories: { id: number; name: string; is_kit: boolean; prefix: string }[];
-    store_categories: { id: number; name: string }[];
+    categories: { id: number; name: string; parent: number | null; has_children: boolean; in_store: boolean; boxes: string[]; is_kit: boolean }[];
   };
 }
 

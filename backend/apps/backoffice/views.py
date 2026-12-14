@@ -10,7 +10,7 @@ from rest_framework import mixins, parsers, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.response import Response
 
-from apps.catalog.models import SKU, Category, Product, StoreCategory
+from apps.catalog.models import SKU, Product, category_options
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, has_role, require_role
 from apps.catalog.store_tree import FOOD_SECTIONS
@@ -270,10 +270,8 @@ def lookups(request):
     from apps.plans.models import Plan
 
     return Response({
-        "kit_categories": [{"id": c.pk, "name": c.name} for c in Category.objects.order_by("sort", "name")],
-        "store_categories": [{"id": c.pk, "name": str(c), "parent": c.parent_id}
-                             for c in StoreCategory.objects.select_related("parent").filter(is_active=True)
-                             .order_by("parent__sort", "sort")],
+        # Categoria única (14/12/2026): uma lista só, em ordem de árvore (Departamento › Subcategoria).
+        "categories": category_options(),
         "plans": [{"id": p.pk, "code": p.code, "name": p.name} for p in Plan.objects.order_by("sort")],
         "cost_categories": [{"value": v, "label": label} for v, label in CostItem.Category.choices],
         "cost_kinds": [{"value": v, "label": label} for v, label in CostItem.Kind.choices],
@@ -426,7 +424,7 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
     parser_classes = [parsers.JSONParser, parsers.MultiPartParser, parsers.FormParser]
 
     def get_queryset(self):
-        qs = (Product.objects.select_related("category", "store_category__parent")
+        qs = (Product.objects.select_related("category__parent")
               .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product")), "images")
               .order_by("name"))
         q = self.request.query_params.get("q")
@@ -437,7 +435,7 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
     def perform_create(self, serializer):
         product = serializer.save()
         # Ração nova já nasce podendo virar pedido recorrente (dá para desmarcar depois no cadastro).
-        if not product.is_recurring_food and product.store_category_id and product.store_category.slug in FOOD_SECTIONS:
+        if not product.is_recurring_food and product.category.slug in FOOD_SECTIONS:
             product.is_recurring_food = True
             product.save(update_fields=["is_recurring_food", "updated_at"])
         audit(self.request.user, "product_created", product)

@@ -253,6 +253,10 @@ class CompositionLine(models.Model):
             cats.insert(0, self.category)
         return cats
 
+    def matching_category_ids(self) -> set[int]:
+        """Categorias cujos produtos podem ocupar a vaga: as da vaga e as subcategorias delas."""
+        return Category.expand_ids(c.pk for c in self.categories())
+
     @property
     def display_name(self) -> str:
         if self.label:

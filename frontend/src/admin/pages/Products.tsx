@@ -1,8 +1,28 @@
 import { useMemo, useRef, useState } from 'react';
-import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
+import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type CategoryOption, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
 import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
 type Filter = 'all' | 'active' | 'low' | 'blocked' | 'inactive';
+
+/** Categoria única (14/12/2026): um campo só. Ele decide menu da loja, boxes, margem e prefixo do SKU. */
+function CategoryField({ value, options, disabled, onChange }: { value?: number; options: CategoryOption[]; disabled?: boolean; onChange: (id: number) => void }) {
+  const picked = options.find((c) => c.id === value);
+  const roots = options.filter((c) => c.parent === null);
+  const hint = picked
+    ? `${picked.in_store ? 'Aparece na loja' : 'Não aparece na loja'} · ${picked.boxes.length ? `pode entrar no ${picked.boxes.join(', ')}` : 'fora dos boxes'}. Regras em Configurações › Categorias.`
+    : 'Define o menu da loja, os boxes, a margem e o prefixo do SKU. Edite as categorias em Configurações › Categorias.';
+  return (
+    <Field label="Categoria" hint={hint}>
+      <select value={value ?? ''} onChange={(e) => onChange(Number(e.target.value))} disabled={disabled}>
+        <option value="" disabled>Escolha</option>
+        {roots.map((r) => r.has_children
+          ? <optgroup key={r.id} label={r.name}>{options.filter((c) => c.parent === r.id).map((c) => <option key={c.id} value={c.id}>{c.name.split(' › ').pop()}</option>)}</optgroup>
+          : <option key={r.id} value={r.id}>{r.name}</option>)}
+        {picked && picked.has_children && <option value={picked.id} disabled>{picked.name} (escolha uma subcategoria)</option>}
+      </select>
+    </Field>
+  );
+}
 
 export default function Products() {
   const { me } = useAdmin();
@@ -89,7 +109,7 @@ export default function Products() {
                   <tr key={`${p.id}-${s?.id ?? 'x'}`} className="is-click" onClick={() => setEditing(p)}>
                     {canEdit && <td className="adm-check">{i === 0 && <SelectBox sel={sel} id={p.id} label={p.name} />}</td>}
                     <td>{i === 0 && (p.picture ? <img src={p.picture} alt="" className="adm-thumb" /> : <span className="adm-thumb" style={{ display: 'block' }} />)}</td>
-                    <td>{i === 0 && <><div className="adm-cell-title">{p.name}</div><div className="adm-cell-sub">{p.store_category_name || p.category_name}{!p.is_active && ' · arquivado'}</div></>}</td>
+                    <td>{i === 0 && <><div className="adm-cell-title">{p.name}</div><div className="adm-cell-sub">{p.category_name}{!p.is_active && ' · arquivado'}</div></>}</td>
                     {s ? <>
                       <td><div>{s.code}</div><div className="adm-cell-sub">{s.variant_name}</div></td>
                       <td className="r">{fmt.money(s.price_cents)}</td><td className="r">{fmt.money(s.member_price_cents)}</td>
@@ -170,7 +190,7 @@ function ProductDrawer({ product, onClose, onChanged, onPurge }: {
   const close = () => { setD(null); setSkus(null); onClose(); };
 
   const save = () => run(async () => {
-    const body = { name: cur?.name, category: cur?.category, store_category: cur?.store_category ?? null, short_description: cur?.short_description || '',
+    const body = { name: cur?.name, category: cur?.category, short_description: cur?.short_description || '',
       description: cur?.description || '', conservation: cur?.conservation || '', image_url: cur?.image_url || '', is_active: cur?.is_active ?? true,
       is_recurring_food: !!cur?.is_recurring_food, brand: cur?.brand || '', supplier: cur?.supplier || '' };
     const saved = cur?.id ? await adminApi.patch<AdminProduct>(`/products/${cur.id}/`, body) : await adminApi.post<AdminProduct>('/products/', body);
@@ -222,10 +242,7 @@ function ProductDrawer({ product, onClose, onChanged, onPurge }: {
         <>
           <div className="adm-form">
             <Field label="Nome" wide><input value={cur.name || ''} onChange={(e) => set({ name: e.target.value })} disabled={!canEdit} /></Field>
-            <Field label="Categoria (curadoria e box)"><select value={cur.category ?? ''} onChange={(e) => set({ category: Number(e.target.value) })} disabled={!canEdit}>
-              <option value="" disabled>Escolha</option>{lookups?.kit_categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-            <Field label="Categoria na loja"><select value={cur.store_category ?? ''} onChange={(e) => set({ store_category: e.target.value ? Number(e.target.value) : null })} disabled={!canEdit}>
-              <option value="">Não aparece no menu</option>{lookups?.store_categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+            <CategoryField value={cur.category} options={lookups?.categories ?? []} disabled={!canEdit} onChange={(category) => set({ category })} />
             <Field label="Marca"><input value={cur.brand || ''} onChange={(e) => set({ brand: e.target.value })} disabled={!canEdit} /></Field>
             <Field label="Fornecedor" hint="Interno. Usado nos filtros da precificação."><input value={cur.supplier || ''} onChange={(e) => set({ supplier: e.target.value })} disabled={!canEdit} /></Field>
             <Field label="Resumo" wide><input value={cur.short_description || ''} onChange={(e) => set({ short_description: e.target.value })} disabled={!canEdit} /></Field>

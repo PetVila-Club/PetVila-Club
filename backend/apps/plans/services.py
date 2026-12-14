@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
 
-from apps.catalog.models import SKU
+from apps.catalog.models import SKU, Category
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, get_setting, require_role
 
@@ -108,11 +108,6 @@ def validate_composition(composition: CompositionVersion) -> tuple[list[str], li
     lines = composition.ordered_lines()
     if not lines:
         errors.append("A composição não tem nenhuma vaga.")
-    eligible = set(plan.eligible_categories.values_list("pk", flat=True))
-    others = {}
-    for other in Plan.objects.filter(is_active=True).exclude(pk=plan.pk).prefetch_related("eligible_categories"):
-        for cat in other.eligible_categories.all():
-            others.setdefault(cat.pk, other.name)
     seen: dict[int, str] = {}
     min_cost = 0
     for line in lines:
@@ -126,16 +121,22 @@ def validate_composition(composition: CompositionVersion) -> tuple[list[str], li
             if cat.pk in seen:
                 warnings.append(f"{cat.name} aparece em duas vagas ({seen[cat.pk]} e {name}).")
             seen[cat.pk] = name
-            if not cat.is_kit_category:
-                errors.append(f"{cat.name} não é uma categoria de kit.")
+            # Boxes da categoria: os dela ou, sem nenhum, os do departamento (categoria única, 14/12/2026).
+            boxes = {p.pk: p.name for p in cat.box_plans_effective() if p.is_active or p.pk == plan.pk}
+            if cat.is_archived:
+                errors.append(f"{cat.name} está arquivada. Escolha uma categoria de Configurações › Categorias.")
+
             if not originals_enabled() and is_originals_category(cat):
                 errors.append(f"{cat.name}: PetVila Originals estão suspensos e não entram nos boxes.")
-            if eligible and cat.pk not in eligible:
-                errors.append(f"{cat.name} não está entre as categorias elegíveis do {plan.name}.")
-            if cat.pk in others and not cat.shared_between_boxes:
-                errors.append(f"{cat.name} pertence ao {others[cat.pk]}. Cada categoria compõe um único box.")
+            if plan.pk not in boxes:
+                errors.append(f"{cat.name} não está entre as categorias elegíveis do {plan.name} "
+                              "(marque o box em Configurações › Categorias).")
+            others = [n for pk, n in boxes.items() if pk != plan.pk]
+            if others and not (cat.shared_between_boxes or (cat.parent_id and cat.parent.shared_between_boxes)):
+                errors.append(f"{cat.name} pertence ao {others[0]}. Cada categoria compõe um único box.")
         if line.quantity > 0 and cats:
-            candidates = SKU.objects.filter(product__category__in=cats, is_active=True, product__is_active=True)
+            candidates = SKU.objects.filter(product__category__in=line.matching_category_ids(), is_active=True,
+                                            product__is_active=True)
             if not originals_enabled():
                 candidates = candidates.exclude(product__is_originals=True)
             cheapest = candidates.order_by("cost_cents").values_list("cost_cents", flat=True).first()
@@ -255,10 +256,11 @@ def recommend_plan_for_cart(lines) -> dict | None:
         if offer is None or not offer.price_cents:
             continue
         composition = plan.current_composition()
-        covered = {c.slug for c in plan.eligible_categories.all()}
+        covered = Category.expand_ids(plan.eligible_categories.values_list("pk", flat=True))
         if composition:
-            covered |= {c.slug for line in composition.ordered_lines() if line.quantity > 0 for c in line.categories()}
-        score = sum(line.quantity for line in lines if line.sku.product.category.slug in covered)
+            covered |= {pk for line in composition.ordered_lines() if line.quantity > 0
+                        for pk in line.matching_category_ids()}
+        score = sum(line.quantity for line in lines if line.sku.product.category_id in covered)
         candidates.append((score, plan.highlight, -plan.sort, plan, offer))
     if not candidates:
         return None
@@ -267,10 +269,10 @@ def recommend_plan_for_cart(lines) -> dict | None:
     top = max(lines, key=lambda line: line.total_cents)
     departments: dict[str, list] = {}
     for line in lines:
-        sc = line.sku.product.store_category
-        if sc is None:
+        cat = line.sku.product.category
+        if not cat.visible_in_store:
             continue
-        dept = sc.parent or sc
+        dept = cat.department
         entry = departments.setdefault(dept.slug, [dept.name, 0])
         entry[1] += line.quantity
     dept_slug, (dept_name, _) = max(departments.items(), key=lambda kv: kv[1][1]) if departments else (None, (None, 0))
