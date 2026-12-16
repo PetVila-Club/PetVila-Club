@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { waitUntil } from '@vercel/functions';
+import { runInBackground } from '../../lib/background';
 import { LEAD_SOURCE, validateLead, type StoredLead } from '../../lib/leads/schema';
 import { getLeadStore } from '../../lib/leads/store';
 import { clientIp, hit } from '../../lib/security/rate-limit';
@@ -81,12 +81,7 @@ export const POST: APIRoute = async ({ request }) => {
 
   // Boas-vindas pelo WhatsApp depois da resposta: o cadastro não espera pela Meta
   // e nunca falha por causa dela. sendWelcome não lança e respeita WHATSAPP_ENABLED.
-  const welcome = sendWelcome(lead, { store });
-  try {
-    waitUntil(welcome);
-  } catch {
-    // Fora da Vercel (dev) não há contexto de waitUntil; a promessa segue sozinha.
-  }
+  runInBackground(sendWelcome(lead, { store }), 'leads');
   return send(201, { ok: true });
 };
 

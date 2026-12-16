@@ -19,6 +19,36 @@ services:
       ADMIN_DOMAIN: ${ADMIN_DOMAIN:-gestao.petvilaclub.com.br}
   frontend:
     ports: !reset []
+  # LP de pré-lançamento (petvilaclub.com.br). O Caddy encaminha para lp:4321 (ver docs/lp-na-vps.md).
+  # As variáveis vêm do mesmo .env da VPS; vazias, a LP sobe, mas o cadastro e o CRM ficam desligados.
+  lp:
+    build:
+      context: .
+      dockerfile: deploy/lp/Dockerfile
+      args:
+        PUBLIC_SITE_URL: ${LP_PUBLIC_SITE_URL:-https://petvilaclub.com.br}
+        PUBLIC_APP_ENV: production
+        PUBLIC_GA4_ID: ${LP_PUBLIC_GA4_ID:-}
+        PUBLIC_META_PIXEL_ID: ${LP_PUBLIC_META_PIXEL_ID:-}
+    environment:
+      PUBLIC_SITE_URL: ${LP_PUBLIC_SITE_URL:-https://petvilaclub.com.br}
+      LEADS_SHEETS_URL: ${LEADS_SHEETS_URL:-}
+      LEADS_SHEETS_TOKEN: ${LEADS_SHEETS_TOKEN:-}
+      LEADS_WEBHOOK_URL: ${LEADS_WEBHOOK_URL:-}
+      LEADS_WEBHOOK_TOKEN: ${LEADS_WEBHOOK_TOKEN:-}
+      CRM_PASSWORD: ${CRM_PASSWORD:-}
+      CRM_SESSION_SECRET: ${CRM_SESSION_SECRET:-}
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-false}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_BUSINESS_ACCOUNT_ID: ${WHATSAPP_BUSINESS_ACCOUNT_ID:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_WELCOME_TEMPLATE_NAME: ${WHATSAPP_WELCOME_TEMPLATE_NAME:-}
+      WHATSAPP_WELCOME_TEMPLATE_LANGUAGE: ${WHATSAPP_WELCOME_TEMPLATE_LANGUAGE:-pt_BR}
+      WHATSAPP_WELCOME_TEMPLATE_PARAM_NAME: ${WHATSAPP_WELCOME_TEMPLATE_PARAM_NAME:-}
+    restart: unless-stopped
   caddy:
     image: caddy:2-alpine
     depends_on:

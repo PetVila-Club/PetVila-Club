@@ -6,7 +6,7 @@
  * POST: eventos. Confere a assinatura, responde 200 na hora e processa depois.
  */
 import type { APIRoute } from 'astro';
-import { waitUntil } from '@vercel/functions';
+import { runInBackground } from '../../../lib/background';
 import { getLeadStore } from '../../../lib/leads/store';
 import { getWhatsAppConfig } from '../../../lib/whatsapp/config';
 import { processWebhook } from '../../../lib/whatsapp/events';
@@ -62,11 +62,7 @@ export const POST: APIRoute = async ({ request }) => {
   const work = processWebhook(parsed, getLeadStore()).catch((err) =>
     waLog('error', 'webhook.process_error', { error: err instanceof Error ? err.message : String(err) }),
   );
-  try {
-    waitUntil(work);
-  } catch {
-    // Fora da Vercel (dev) não há contexto de waitUntil; a promessa segue sozinha.
-  }
+  runInBackground(work, 'whatsapp');
   return text(200, 'ok');
 };
 

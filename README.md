@@ -33,7 +33,7 @@ Sem planilha configurada, os cadastros feitos em desenvolvimento vão para `.dat
 | Comando | O que faz |
 | --- | --- |
 | `npm run dev` | Servidor de desenvolvimento |
-| `npm run build` | Build de produção (saída em `.vercel/output`) |
+| `npm run build` | Build de produção (saída em `dist/`, servidor Node) |
 | `npm run preview` | Serve o build localmente |
 | `npm run check` | Checagem de tipos e de templates |
 | `npm test` | Testes (Vitest) |
@@ -41,7 +41,7 @@ Sem planilha configurada, os cadastros feitos em desenvolvimento vão para `.dat
 ## Variáveis de ambiente
 
 Veja `.env.example`. Prefixo `PUBLIC_` vai para o navegador; o resto fica só no servidor.
-Em produção, configure no painel da hospedagem (nunca no repositório):
+Em produção, configure no `.env` da VPS (nunca no repositório):
 
 - `PUBLIC_APP_ENV=production` (fora disso a página sai com `noindex` e o robots bloqueia tudo)
 - `PUBLIC_SITE_URL=https://petvilaclub.com.br`
@@ -63,9 +63,8 @@ Em produção, configure no painel da hospedagem (nunca no repositório):
 - WhatsApp (envio, webhook, status): `src/lib/whatsapp/` e `src/pages/api/webhooks/whatsapp.ts`
 - Assets pendentes: procure por `<Placeholder` nos componentes
 
-## Deploy (Vercel)
+## Deploy (VPS)
 
-1. Importe o repositório na Vercel (framework detectado: Astro).
-2. Configure as variáveis acima em Production e Preview.
-3. Adicione os domínios; os redirects para `https://petvilaclub.com.br` já estão em `vercel.json`.
-4. Altere o DNS na GoDaddy conforme a seção 11 do documento de entrega, **preservando os registros de e-mail do `.com`**.
+A LP roda na VPS da loja, no container `lp`, atrás do Caddy. Merge na main publica sozinho (mesmo deploy da loja).
+Passo a passo da troca da Vercel para a VPS, variáveis e bloco do Caddy: [`docs/lp-na-vps.md`](docs/lp-na-vps.md).
+Ao mexer no DNS na GoDaddy, **preserve os registros de e-mail do `.com`**.

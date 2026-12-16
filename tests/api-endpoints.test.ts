@@ -1,5 +1,5 @@
 /**
- * /api/leads e /api/webhooks/whatsapp chamados como a Vercel chamaria, com a
+ * /api/leads e /api/webhooks/whatsapp chamados como o servidor Node chamaria, com a
  * base local (.data/leads.jsonl) num diretório temporário.
  */
 import { createHmac } from 'node:crypto';
@@ -9,7 +9,7 @@ import { getLeadStore } from '../src/lib/leads/store';
 import { graphOk, statusPayload, useTempCwd } from './helpers';
 
 const pending: Promise<unknown>[] = [];
-vi.mock('@vercel/functions', () => ({ waitUntil: (p: Promise<unknown>) => void pending.push(p) }));
+vi.mock('../src/lib/background', () => ({ runInBackground: (p: Promise<unknown>) => void pending.push(p) }));
 
 const leadsApi = await import('../src/pages/api/leads');
 const hookApi = await import('../src/pages/api/webhooks/whatsapp');

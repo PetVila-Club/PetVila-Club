@@ -3,7 +3,7 @@ Uso: PUBLIC_DEMO_MODE=true PUBLIC_APP_ENV=preview npm run build && python3 scrip
 Serve para prévias sem servidor; o cadastro fica em modo demonstração."""
 import re, sys, base64
 
-root = '.vercel/output/static'
+root = 'dist/client'
 html = open(root + '/index.html').read()
 
 def font(m):
