@@ -84,6 +84,8 @@ export const comoFunciona = {
  */
 export const features = {
   originals: false,
+  /** Links da LP para a loja (hoje só o "Ver valores na loja" dos cards do Club). Desligado a pedido do Felipe em 16/12/2026; para religar, troque para true. */
+  storeLinks: false,
 } as const;
 
 const originalsCopy = {

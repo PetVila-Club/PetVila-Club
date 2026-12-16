@@ -1,10 +1,10 @@
 ---
 import CtaButton from './CtaButton.astro';
 import BoxPhoto from './BoxPhoto.astro';
-import { club, cta, store, storePlansUrl } from '../content/copy';
+import { club, cta, features, store, storePlansUrl } from '../content/copy';
 
-// Linhas compartilhadas pelos cards (subgrid): nome, frase, propósito, texto, o que vem, frete, valores na loja, [Originals], botão.
-const rows = 8 + (club.plans.some((p) => 'originals' in p && p.originals) ? 1 : 0);
+// Linhas compartilhadas pelos cards (subgrid): nome, frase, propósito, texto, o que vem, frete, [valores na loja], [Originals], botão.
+const rows = 7 + (features.storeLinks ? 1 : 0) + (club.plans.some((p) => 'originals' in p && p.originals) ? 1 : 0);
 ---
 
 <section class="club" id="club" aria-labelledby="club-title" style={`--rows:${rows}`}>
@@ -25,10 +25,10 @@ const rows = 8 + (club.plans.some((p) => 'originals' in p && p.originals) ? 1 : 
             {p.includes.map((it) => <li>{it}</li>)}
           </ul>
           <p class="plan__ship">{club.shipping}</p>
-          <a class="plan__prices" href={storePlansUrl} target="_blank" rel="noopener" data-prices-link={p.id}>
+          {features.storeLinks && (<a class="plan__prices" href={storePlansUrl} target="_blank" rel="noopener" data-prices-link={p.id}>
             {club.pricesLink}
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
-          </a>
+          </a>)}
           {'originals' in p && p.originals && (
             <div class="plan__originals">
               <p class="plan__originals-title">
