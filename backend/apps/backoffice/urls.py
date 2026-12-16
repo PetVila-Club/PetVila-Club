@@ -5,7 +5,7 @@ from apps.community.admin_api import CommunityMediaViewSet
 from apps.marketing import admin_api as marketing
 from apps.notifications import admin_api as emails
 
-from . import api_keys, banners, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
+from . import api_keys, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -50,6 +50,11 @@ urlpatterns = [
     path("finance/overview/", views.finance_overview, name="admin-finance-overview"),
     path("finance/price-history/", views.finance_price_history, name="admin-finance-price-history"),
     path("lookups/", views.lookups, name="admin-lookups"),
+    path("label-drafts/", label_drafts.label_products, name="admin-label-drafts"),
+    path("label-drafts/generate/", label_drafts.label_generate, name="admin-label-drafts-generate"),
+    path("label-drafts/apply/", label_drafts.label_apply, name="admin-label-drafts-apply"),
+    path("label-drafts/discard/", label_drafts.label_discard, name="admin-label-drafts-discard"),
+    path("label-drafts/<int:pk>/", label_drafts.label_draft_detail, name="admin-label-draft"),
     path("photo-imports/", photo_import.photo_imports, name="admin-photo-imports"),
     path("photo-imports/catalog/", photo_import.photo_import_catalog, name="admin-photo-imports-catalog"),
     path("photo-imports/publish/", photo_import.photo_imports_publish, name="admin-photo-imports-publish"),

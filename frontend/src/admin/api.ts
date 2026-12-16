@@ -678,3 +678,16 @@ export function uploadPhotoImports(files: File[], codes: Record<number, string[]
   form.append('codes', JSON.stringify(codes));
   return api<PhotoUploadResult>('/admin/photo-imports/', { method: 'POST', body: form });
 }
+
+/* ------------------------------------------------------------------ descrições pelo rótulo */
+
+export interface LabelTexts { brand: string; short_description: string; description: string; conservation: string }
+export interface LabelDraftRow extends LabelTexts {
+  id: number; status: 'pending' | 'applied' | 'discarded'; missing: string; photos_used: number; created_at: string; applied_at: string | null;
+}
+export interface LabelProductRow {
+  id: number; name: string; is_active: boolean; category: string; photos: string[]; codes: string[];
+  current: LabelTexts; draft: LabelDraftRow | null;
+}
+export interface LabelProductList { results: LabelProductRow[]; counts: { empty: number; draft: number; all: number }; vision_enabled: boolean }
+export interface LabelApplyResult { applied: number; failed: number; results: { id: number; ok: boolean; error?: string; fields?: string[] }[] }

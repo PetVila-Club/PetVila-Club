@@ -313,14 +313,14 @@ def _catalog_text(cands: list[Candidate]) -> str:
     return "\n".join(lines)
 
 
-def _image_payload(photo: PhotoImport) -> tuple[str, str]:
+def image_payload(field_file, side: int = 1280) -> tuple[str, str]:
     """Foto reduzida (lado maior 1280 px, JPEG): mais rápida e mais barata para a IA ler."""
     from PIL import Image, ImageOps
 
-    with photo.image.open("rb") as fh:
+    with field_file.open("rb") as fh:
         img = Image.open(fh)
         img = ImageOps.exif_transpose(img).convert("RGB")
-    img.thumbnail((1280, 1280))
+    img.thumbnail((side, side))
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85)
     return "image/jpeg", base64.standard_b64encode(buf.getvalue()).decode()
@@ -331,7 +331,7 @@ def vision_call(photo: PhotoImport, cands: list[Candidate]) -> dict:
     import anthropic
 
     client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=45.0, max_retries=1)
-    media_type, data = _image_payload(photo)
+    media_type, data = image_payload(photo.image)
     response = client.beta.messages.create(
         model=settings.PHOTO_VISION_MODEL,
         max_tokens=2000,
