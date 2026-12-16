@@ -99,8 +99,6 @@ export function initComoFunciona() {
       buttons.forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
       if (caption) caption.textContent = (JSON.parse(caption.dataset.captions || '{}') as Record<string, string>)[n] || '';
       track('cycle_select', { cycle: Number(n) });
-      // A modalidade escolhida aqui também vale para os preços dos cards do Club.
-      document.querySelector<HTMLInputElement>(`[data-modality-input][value="${n}"]`)?.click();
     }),
   );
 
@@ -114,16 +112,10 @@ export function initComoFunciona() {
 
 /* ---------- O Club: superfícies que reagem ao cursor / ao scroll no mobile ---------- */
 export function initClub() {
-  // Modalidade escolhida troca o preço mostrado nos cards (o CSS lê data-modality da seção).
-  const section = document.querySelector<HTMLElement>('#club[data-modality]');
-  document.querySelectorAll<HTMLInputElement>('[data-modality-input]').forEach((input) =>
-    input.addEventListener('change', () => {
-      if (!section || !input.checked || section.dataset.modality === input.value) return;
-      section.dataset.modality = input.value;
-      track('modality_select', { modality: Number(input.value) });
-    }),
+  // Os valores do Club ficam só na loja: conta quem sai da LP para vê-los.
+  document.querySelectorAll<HTMLAnchorElement>('[data-prices-link]').forEach((a) =>
+    a.addEventListener('click', () => track('club_prices_store', { plan: a.dataset.pricesLink })),
   );
-
   const plans = [...document.querySelectorAll<HTMLElement>('.plan')];
   if (!plans.length) return;
   if (finePointer()) {

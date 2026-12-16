@@ -91,49 +91,44 @@ const originalsCopy = {
   copy: 'Acesso antecipado e prioridade em lançamentos de produtos originais PetVila, incluindo edições e disponibilidades limitadas.',
 };
 
-/** Mensalidade de cada box por modalidade (R$, por cão). Espelha a oferta aprovada no painel. */
-const price = (mensal: number, tri: number, sem: number, anual: number) => ({ 1: mensal, 3: tri, 6: sem, 12: anual }) as Record<number, number>;
+/** Endereço da página de planos da loja: é o único lugar onde aparecem os valores do Club. */
+export const storePlansUrl = 'https://store.petvilaclub.com.br/planos';
 
+/**
+ * Boxes do Club. Nome, frase, propósito, texto e "o que vem" são os mesmos da página de planos da loja
+ * (store.petvilaclub.com.br/planos, cadastrados no /admin). A LP não mostra valores: eles ficam só na loja.
+ */
 export const club = {
   headline: 'Existe um jeito PetVila de cuidar.',
-  modalityLabel: 'Ver preços na modalidade',
-  defaultModality: 12,
-  perMonth: '/mês por cão',
-  from: 'a partir de',
   shipping: 'Frete grátis em todas as entregas do box',
-  commitmentNote: {
-    1: 'Sem fidelidade.',
-    3: 'Fidelidade de 3 meses.',
-    6: 'Fidelidade de 6 meses.',
-    12: 'Fidelidade de 12 meses.',
-  } as Record<number, string>,
+  pricesLink: 'Ver valores na loja',
   badge: 'Mais completo',
   plans: [
     {
       id: 'happy' as const,
       name: 'Vila Happy',
       tagline: 'Para brincar.',
+      purpose: 'Brincadeira e diversão',
       copy: 'Um box para brincar: brinquedos e um mordedor resistente para gastar energia e se divertir. Brincadeira nova todo mês, escolhida para o jeito do seu cão.',
       includes: ['Brinquedos', 'Mordedor resistente'],
-      prices: price(169.9, 159.9, 149.9, 139.9),
       core: false,
     },
     {
       id: 'essential' as const,
       name: 'Vila Essential',
       tagline: 'Para a rotina.',
+      purpose: 'O essencial do mês',
       copy: 'O essencial para o mês do seu cão: um item de higiene, um complemento alimentar e um mordedor, escolhidos para o perfil dele.',
       includes: ['Higiene', 'Complemento alimentar', 'Mordedor'],
-      prices: price(199.9, 189.9, 179.9, 169.9),
       core: false,
     },
     {
       id: 'care' as const,
       name: 'Vila Care',
       tagline: 'Para cuidar.',
+      purpose: 'Pelos, mordedores e snacks naturais',
       copy: 'Cuidado com o seu cão: um item de cuidado e bem-estar, mordedor natural e snacks naturais, escolhidos a partir do perfil dele.',
       includes: ['Cuidado e bem-estar', 'Mordedor natural', 'Snacks naturais'],
-      prices: price(229.9, 219.9, 209.9, 199.9),
       core: true,
       originals: features.originals ? originalsCopy : undefined,
     },
@@ -142,7 +137,7 @@ export const club = {
 
 /**
  * PetVila Store + Club. A Store é outra aplicação, aberta a todos; aqui só o conceito.
- * Nada de percentual, cashback ou benefícios não definidos. Preços e frete grátis ficam nos cards do Club.
+ * Nada de percentual, cashback ou benefícios não definidos. Valores só na página de planos da loja.
  */
 export const store = {
   headline: ['A loja é para todos.', 'O Club é para quem quer viver mais da PetVila.'],
