@@ -31,3 +31,14 @@ Sem a chave, o importador funciona com nome do arquivo e código de barras, e as
 3. Opcional: `PHOTO_VISION_MODEL` troca o modelo (padrão `claude-opus-5-5`).
 
 A foto vai reduzida (1280 px) junto com a lista de produtos ativos (nome, marca, variantes e EAN).
+
+## Descrições pelo rótulo
+
+Onde: `/admin/produtos/descricoes` (Produtos › Descrições pelo rótulo). Precisa da `ANTHROPIC_API_KEY`.
+
+1. Publique as fotos da frente e do verso de cada produto pelo Importar fotos (o verso traz ingredientes, níveis de
+   garantia, modo de usar e conservação).
+2. Na aba, veja os produtos sem descrição, marque vários e clique em **Ler rótulo**. A IA lê até 5 fotos de cada
+   produto e sugere marca, resumo, descrição (com ingredientes, modo de usar etc., só o que estiver no rótulo) e
+   conservação. O que não deu para ler aparece em "Faltou ler".
+3. Revise e edite ao lado do texto atual. Marque vários e **Aplicar**: trocando o texto atual ou só nos campos vazios.

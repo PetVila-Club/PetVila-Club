@@ -83,6 +83,7 @@ export default function PhotoImport() {
     if (!targets.length) return;
     setReading((s) => new Set([...s, ...targets.map((t) => t.id)]));
     let done = 0;
+    setProgress(`Lendo os rótulos: 0 de ${targets.length}`);
     await pool(targets, 3, async (t) => {
       try {
         replaceRow(await adminApi.post<PhotoImportRow>(`/photo-imports/${t.id}/identify/`));
@@ -154,7 +155,7 @@ export default function PhotoImport() {
       if (out.failed) {
         toast(`Publicadas: ${out.published} de ${ids.length}. ${out.failed} não foram (veja o aviso em cada foto).`, 'error');
       } else {
-        toast(`Publicadas: ${out.published}. Já aparecem na loja.`);
+        toast(`Publicadas: ${out.published}. Já aparecem na loja. Para escrever a descrição pelo rótulo, vá em Descrições pelo rótulo.`);
       }
       sel.clear();
       list.reload();
