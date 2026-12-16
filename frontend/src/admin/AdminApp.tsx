@@ -12,6 +12,7 @@ import Boards from './pages/Boards';
 import Banners, { BANNER_SECTIONS } from './pages/Banners';
 import Campaigns from './pages/Campaigns';
 import Centers from './pages/Centers';
+import PhotoImport from './pages/PhotoImport';
 import PlanPricing from './pages/PlanPricing';
 import ProductPricing from './pages/ProductPricing';
 import FinanceOverview from './pages/FinanceOverview';
@@ -68,6 +69,7 @@ const SECTIONS: Record<string, SectionTab[]> = {
   produtos: [
     { path: '', label: 'Produtos e estoque', element: <Products /> },
     { path: 'lotes', label: 'Lotes e movimentos', element: <Stock />, show: (me) => !!me.can.stock_view },
+    { path: 'fotos', label: 'Importar fotos', element: <PhotoImport />, show: (me) => !!me.can.catalog_edit },
   ],
   // Financeiro (PDR de 12/12/2026): as abas novas entram aqui conforme as etapas ficam prontas.
   financeiro: [

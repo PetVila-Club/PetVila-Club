@@ -647,3 +647,32 @@ export type PriceHistoryRow = {
   id: number; at: string; action: string; action_label: string; object: string; object_type: string;
   changes: Record<string, unknown>; reason: string; actor: string | null;
 };
+
+/* ------------------------------------------------------------------ importador de fotos de produtos */
+
+export interface PhotoProductRef { id: number; name: string; is_active: boolean; picture: string; photos: number; brand: string }
+export type PhotoSource = '' | 'barcode' | 'ean' | 'sku' | 'name' | 'vision' | 'manual';
+export interface PhotoImportRow {
+  id: number; url: string; file: string; status: 'pending' | 'published' | 'discarded'; codes: string[];
+  product: PhotoProductRef | null; suggested: PhotoProductRef | null; source: PhotoSource; source_label: string;
+  confidence: number; note: string; alternatives: { id: number; name: string; score: number }[];
+  vision_status: '' | 'done' | 'failed' | 'off'; created_at: string; published_at: string | null;
+}
+export interface PhotoImportList {
+  results: PhotoImportRow[]; counts: { pending: number; published: number };
+  vision_enabled: boolean; confident: number; max_per_product: number;
+}
+export interface PhotoCatalogItem {
+  id: number; name: string; brand: string; is_active: boolean; picture: string; photos: number;
+  codes: string[]; gtins: string[]; variants: string[];
+}
+export interface PhotoUploadResult { created: number[]; skipped: { file: string; reason: string }[] }
+export interface PhotoPublishResult { published: number; failed: number; results: { id: number; ok: boolean; error?: string }[] }
+
+/** Envia fotos para o importador (multipart, renova o login se precisar). `codes[i]` são os códigos lidos na foto i. */
+export function uploadPhotoImports(files: File[], codes: Record<number, string[]>): Promise<PhotoUploadResult> {
+  const form = new FormData();
+  files.forEach((f) => form.append('images', f, f.name));
+  form.append('codes', JSON.stringify(codes));
+  return api<PhotoUploadResult>('/admin/photo-imports/', { method: 'POST', body: form });
+}
