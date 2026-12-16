@@ -2,11 +2,11 @@ name: E-commerce
 
 on:
   pull_request:
-    paths: ["backend/**", "frontend/**", "mobile/**", "deploy/**", "docker-compose*.yml", ".github/workflows/ecommerce.yml", ".github/workflows/deploy.yml"]
+    paths: ["backend/**", "frontend/**", "mobile/**", "deploy/**", "docker-compose*.yml", ".github/workflows/ecommerce.yml", ".github/workflows/deploy.yml", "src/**", "public/**", "package.json", "package-lock.json", "astro.config.mjs", "tsconfig.json", "tests/**"]
   push:
     branches: [main]
-    # Mudanças na infraestrutura da VPS também passam pelo CI, que dispara o deploy (deploy.yml).
-    paths: ["backend/**", "frontend/**", "mobile/**", "deploy/**", "docker-compose*.yml"]
+    # Mudanças na infraestrutura da VPS e na LP (raiz do repo) também passam pelo CI, que dispara o deploy (deploy.yml).
+    paths: ["backend/**", "frontend/**", "mobile/**", "deploy/**", "docker-compose*.yml", "src/**", "public/**", "package.json", "package-lock.json", "astro.config.mjs", "tsconfig.json", "tests/**"]
 
 jobs:
   backend:
@@ -47,3 +47,17 @@ jobs:
         with: { node-version: "22" }
       - run: npm ci
       - run: npm run typecheck
+
+  # LP de pré-lançamento (Astro na raiz do repo), servida pela VPS desde a saída da Vercel.
+  lp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: npm ci
+      - run: npx vitest run tests
+      - run: npm run build
+        env: { PUBLIC_APP_ENV: production }
+      - name: Imagem da LP
+        run: docker build -f deploy/lp/Dockerfile -t petvila-lp .

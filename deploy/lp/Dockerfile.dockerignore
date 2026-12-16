@@ -1,0 +1,9 @@
+# Só o que a LP precisa (o contexto é a raiz do repositório).
+*
+!package.json
+!package-lock.json
+!astro.config.mjs
+!tsconfig.json
+!public
+!src
+!deploy/lp/server.mjs

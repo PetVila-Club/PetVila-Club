@@ -66,3 +66,21 @@ jobs:
           done
           echo "::error::A loja não respondeu em $SITE depois do deploy."
           exit 1
+
+      - name: Conferir a LP de fora (depois que o DNS apontar para a VPS)
+        if: steps.key.outputs.ready == 'true'
+        run: |
+          ip="$(getent ahostsv4 petvilaclub.com.br | awk 'NR==1{print $1}')"
+          if [ "$ip" != "$DEPLOY_HOST" ]; then
+            echo "petvilaclub.com.br ainda aponta para ${ip:-nada}, não para a VPS; LP conferida só pelo healthcheck do container."
+            exit 0
+          fi
+          for i in $(seq 1 12); do
+            if curl -fsS --max-time 10 -o /dev/null https://petvilaclub.com.br/; then
+              echo "LP no ar em ${SHA:0:7}." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::A LP não respondeu em https://petvilaclub.com.br depois do deploy."
+          exit 1
