@@ -257,6 +257,12 @@ SERVER_EMAIL = DEFAULT_FROM_EMAIL
 EMAIL_REPLY_TO = env("EMAIL_REPLY_TO")
 PASSWORD_RESET_TIMEOUT = int(env("PASSWORD_RESET_TIMEOUT", str(2 * 60 * 60)))  # link vale 2 horas
 
+# ---------- IA (importador de fotos de produtos) ----------
+# Com ANTHROPIC_API_KEY, o importador de fotos do /admin lê o rótulo da foto para sugerir o produto.
+# Sem a chave, as sugestões vêm só do nome do arquivo e do código de barras.
+ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
+PHOTO_VISION_MODEL = env("PHOTO_VISION_MODEL", "claude-opus-5-5")
+
 # ---------- Segurança em produção ----------
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG

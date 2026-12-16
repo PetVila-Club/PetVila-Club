@@ -233,6 +233,59 @@ class ProductImage(models.Model):
         return f"{self.product} #{self.position + 1}"
 
 
+class PhotoImport(models.Model):
+    """Foto enviada pelo importador em lote do /admin (Produtos › Importar fotos), à espera de virar foto de um produto.
+
+    O sistema sugere o produto (EAN/SKU no nome do arquivo, código de barras lido na foto, nome parecido ou leitura do
+    rótulo pela IA); a equipe confere, corrige e publica várias de uma vez. Ao publicar, o arquivo passa a ser uma
+    ProductImage do produto escolhido (o mesmo arquivo, sem cópia).
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Para revisar"
+        PUBLISHED = "published", "Publicada"
+        DISCARDED = "discarded", "Descartada"
+
+    class Source(models.TextChoices):
+        NONE = "", "Sem sugestão"
+        BARCODE = "barcode", "Código de barras na foto"
+        EAN = "ean", "EAN no nome do arquivo"
+        SKU = "sku", "SKU no nome do arquivo"
+        NAME = "name", "Nome do arquivo"
+        VISION = "vision", "Rótulo lido pela IA"
+        MANUAL = "manual", "Escolhido à mão"
+
+    image = models.ImageField("foto", upload_to="products/import/")
+    original_name = models.CharField("arquivo original", max_length=255)
+    content_hash = models.CharField("hash do arquivo", max_length=64, db_index=True)
+    codes = models.JSONField("códigos de barras lidos", default=list, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True)
+    suggested_product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL,
+                                          related_name="+", verbose_name="produto sugerido")
+    source = models.CharField("origem da sugestão", max_length=10, choices=Source.choices, blank=True, default="")
+    confidence = models.PositiveSmallIntegerField("confiança (0-100)", default=0)
+    note = models.CharField("observação", max_length=300, blank=True)
+    alternatives = models.JSONField("outras opções", default=list, blank=True)
+    vision_status = models.CharField("leitura do rótulo", max_length=10, blank=True, default="",
+                                     help_text='"" não tentou, "done", "failed" ou "off" (sem chave da IA).')
+    product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name="photo_imports", verbose_name="produto escolhido")
+    published_image = models.ForeignKey(ProductImage, null=True, blank=True, on_delete=models.SET_NULL,
+                                        related_name="+", verbose_name="foto publicada")
+    uploaded_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="+", verbose_name="enviada por")
+    published_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "foto importada"
+        verbose_name_plural = "fotos importadas"
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return self.original_name
+
+
 class FiscalStatus(models.TextChoices):
     MISSING = "", "Sem NCM"
     SUPPLIER = "supplier", "Informado pelo fornecedor"

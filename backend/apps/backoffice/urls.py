@@ -5,7 +5,7 @@ from apps.community.admin_api import CommunityMediaViewSet
 from apps.marketing import admin_api as marketing
 from apps.notifications import admin_api as emails
 
-from . import api_keys, banners, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
+from . import api_keys, banners, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -50,6 +50,12 @@ urlpatterns = [
     path("finance/overview/", views.finance_overview, name="admin-finance-overview"),
     path("finance/price-history/", views.finance_price_history, name="admin-finance-price-history"),
     path("lookups/", views.lookups, name="admin-lookups"),
+    path("photo-imports/", photo_import.photo_imports, name="admin-photo-imports"),
+    path("photo-imports/catalog/", photo_import.photo_import_catalog, name="admin-photo-imports-catalog"),
+    path("photo-imports/publish/", photo_import.photo_imports_publish, name="admin-photo-imports-publish"),
+    path("photo-imports/discard/", photo_import.photo_imports_discard, name="admin-photo-imports-discard"),
+    path("photo-imports/<int:pk>/", photo_import.photo_import_detail, name="admin-photo-import"),
+    path("photo-imports/<int:pk>/identify/", photo_import.photo_import_identify, name="admin-photo-import-identify"),
     path("offers/<int:pk>/<str:verb>/", views.offer_action, name="admin-offer-action"),
     path("compositions/<int:pk>/<str:verb>/", views.composition_action, name="admin-composition-action"),
     path("boards/orders/", views.board_orders, name="admin-board-orders"),
