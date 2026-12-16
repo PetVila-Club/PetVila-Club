@@ -127,7 +127,7 @@ export default function ProductPage() {
           )}
           <div className="stack pdp__about">
             <h2>Sobre o produto</h2>
-            <p>{product.description}</p>
+            <p style={{ whiteSpace: 'pre-line' }}>{product.description}</p>
             {sku && sku.contains.length > 0 && <p className="small"><strong>Composição/materiais:</strong> {sku.contains.map((t) => t.name).join(', ')}</p>}
             {sku && sku.suitable_sizes.length > 0 && <p className="small"><strong>Indicado para porte:</strong> {sku.suitable_sizes.map((s) => SIZE_LABEL[s] || s).join(', ')}</p>}
             {product.conservation && <p className="small"><strong>Conservação:</strong> {product.conservation}</p>}

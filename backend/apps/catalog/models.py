@@ -286,6 +286,40 @@ class PhotoImport(models.Model):
         return self.original_name
 
 
+class LabelDraft(models.Model):
+    """Texto do produto sugerido pela IA a partir das fotos do rótulo (/admin › Produtos › Descrições pelo rótulo).
+
+    Fica como rascunho até alguém revisar e aplicar; aplicar copia os campos para o Product.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Para revisar"
+        APPLIED = "applied", "Aplicada"
+        DISCARDED = "discarded", "Descartada"
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="label_drafts", verbose_name="produto")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    brand = models.CharField("marca", max_length=80, blank=True)
+    short_description = models.CharField("resumo", max_length=200, blank=True)
+    description = models.TextField("descrição", blank=True)
+    conservation = models.TextField("instruções de conservação", blank=True)
+    missing = models.CharField("o que não deu para ler", max_length=300, blank=True)
+    photos_used = models.PositiveSmallIntegerField("fotos lidas", default=0)
+    model = models.CharField("modelo de IA", max_length=60, blank=True)
+    created_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    applied_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "descrição lida do rótulo"
+        verbose_name_plural = "descrições lidas do rótulo"
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.product} ({self.get_status_display()})"
+
+
 class FiscalStatus(models.TextChoices):
     MISSING = "", "Sem NCM"
     SUPPLIER = "supplier", "Informado pelo fornecedor"
