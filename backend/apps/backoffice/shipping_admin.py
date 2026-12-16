@@ -170,4 +170,5 @@ def label_data(shipment) -> dict:
         "can_print": shipment.label_provider == "melhorenvio" and bool(shipment.label_registered_at)
         and shipment.label_external_status not in ("canceled", "cancelled"),
         "last_print": last_job(shipment),
+        "package": labels.package_summary(shipment),
     }

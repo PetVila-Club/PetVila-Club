@@ -38,7 +38,8 @@ def line_stock(line) -> dict:
         rows.append({
             "sku_id": sku.pk, "code": sku.code, "name": sku.display_name, "category": sku.product.category.name,
             "available": level.available if level else 0, "reserved": level.reserved if level else 0,
-            "cost_cents": sku.cost_cents, "price_cents": sku.price_cents, "chosen": sku.pk in chosen,
+            "cost_cents": sku.cost_cents, "price_cents": sku.price_cents, "weight_g": sku.weight_g,
+            "chosen": sku.pk in chosen,
             "profile_ready": bool(sku.attributes_complete and sku.suitable_sizes),
         })
     rows.sort(key=lambda r: (not r["chosen"], r["available"] <= 0, r["name"]))
@@ -53,6 +54,9 @@ def line_stock(line) -> dict:
         basis = "none"
     qty = max(0, line.quantity)
     unit = _round(sum(r["cost_cents"] for r in basis_rows) / len(basis_rows)) if basis_rows else None
+    # Peso com embalagem: média da mesma base do custo, só entre os produtos com peso cadastrado.
+    weighed = [r["weight_g"] for r in (basis_rows or rows) if r["weight_g"]]
+    unit_weight = _round(sum(weighed) / len(weighed)) if weighed else None
     pool = chosen_in_stock or in_stock
     units = sum(r["available"] for r in pool)
     return {
@@ -62,6 +66,7 @@ def line_stock(line) -> dict:
         "in_stock": len(in_stock), "units_available": units,
         "boxes_possible": units // qty if qty else None,
         "cost_basis": basis, "unit_cost_cents": unit, "cost_cents": unit * qty if unit is not None else None,
+        "unit_weight_g": unit_weight, "weight_g": unit_weight * qty if unit_weight is not None else None,
         "chosen_out_of_stock": [r["name"] for r in rows if r["chosen"] and r["available"] <= 0],
     }
 
@@ -90,6 +95,8 @@ def composition_stock(composition) -> dict:
         "bottleneck": min(counted, key=lambda r: r["boxes_possible"])["label"] if counted else None,
         "estimated_cost_cents": cost if counted and not missing else (cost or None),
         "lines_without_product": missing,
+        "items_weight_g": sum(line["weight_g"] or 0 for line in counted) or None,
+        "lines_without_weight": [line["label"] for line in counted if line["weight_g"] is None],
         "from_stock": all(line["cost_basis"] in ("chosen", "stock") for line in counted) if counted else False,
         "basis_labels": BASIS_LABEL,
     }

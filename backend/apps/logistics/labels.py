@@ -86,12 +86,27 @@ def _items(shipment: Shipment) -> list[tuple]:
     return items
 
 
+def box_plan(shipment: Shipment):
+    """Box do Club desta expedição (kit do ciclo ou reenvio dele); None para loja avulsa e ração."""
+    if shipment.cycle_id and shipment.cycle.plan_id:
+        return shipment.cycle.plan
+    return None
+
+
+def package_summary(shipment: Shipment) -> dict | None:
+    """Peso do envio do box (caixa vazia + itens) para mostrar na expedição. None se não for box."""
+    plan = box_plan(shipment)
+    if plan is None:
+        return None
+    return shipping.box_package(plan, _items(shipment))
+
+
 def options_for(shipment: Shipment) -> list[shipping.ShippingOption]:
     cep = _digits((shipment.shipping_address or {}).get("cep"))
     if len(cep) != 8:
         raise DomainError("Endereço de entrega sem CEP válido.")
     try:
-        return shipping.quote(cep, _items(shipment), use_cache=False)
+        return shipping.quote(cep, _items(shipment), use_cache=False, box=box_plan(shipment))
     except me.MelhorEnvioError as exc:
         raise DomainError(f"Melhor Envio: {exc.message}", status_code=502) from exc
 
@@ -151,6 +166,16 @@ def _volume(package: dict) -> dict:
         "length": _number(dims.get("length"), length),
         "weight": _number(package.get("weight") or dims.get("weight"), me.FALLBACK_WEIGHT_G / 1000),
     }
+
+
+def _box_volume(shipment: Shipment, items: list[tuple]) -> dict | None:
+    """Box do Club: o volume é a caixa, com o peso da caixa vazia + itens (não o que a cotação devolveu)."""
+    plan = box_plan(shipment)
+    if plan is None:
+        return None
+    pkg = shipping.box_package(plan, items)
+    return {"height": pkg["height_cm"], "width": pkg["width_cm"], "length": pkg["length_cm"],
+            "weight": round(pkg["total_weight_g"] / 1000, 3)}
 
 
 # Envio com declaração de conteúdo (DC-e) recusado por transportadora em certos estados/cidades
@@ -229,7 +254,7 @@ def cart_body(shipment: Shipment, option: shipping.ShippingOption, mode: str, ke
         "products": [{"name": sku.display_name[:100], "quantity": str(qty),
                       "unitary_value": f"{me.cents_to_money(price):.2f}"}
                      for sku, qty, price in items],
-        "volumes": [_volume(packages[0])],
+        "volumes": [_box_volume(shipment, items) or _volume(packages[0])],
         "options": options,
     }
     if agency:

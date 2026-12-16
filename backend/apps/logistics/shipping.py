@@ -71,17 +71,55 @@ def product_payload(sku, quantity: int, unit_price_cents: int) -> dict:
             "insurance_value": me.cents_to_money(unit_price_cents), "quantity": int(quantity)}
 
 
-def quote(cep: str, items: list[tuple], *, use_cache: bool = True) -> list[ShippingOption]:
+# Caixa do box sem medidas cadastradas em Boxes e preços › Editar box (comprimento, largura, altura).
+DEFAULT_BOX_DIMENSIONS_CM = (30, 22, 12)
+
+
+def box_package(plan, items: list[tuple]) -> dict:
+    """Volume único do box do Club: caixa vazia + peso com embalagem de cada item, nas medidas da caixa.
+
+    items: (sku, quantidade, preço unitário em centavos). Item sem peso cadastrado entra com o peso padrão
+    (FALLBACK_WEIGHT_G) e aparece em items_without_weight, para o time completar o cadastro.
+    """
+    items_g, missing = 0, []
+    for sku, qty, _ in items:
+        weight = sku.weight_g
+        if not weight:
+            missing.append(sku.display_name)
+            weight = me.FALLBACK_WEIGHT_G
+        items_g += weight * int(qty)
+    box_g = plan.box_weight_g or 0
+    dims = (plan.box_length_cm, plan.box_width_cm, plan.box_height_cm)
+    has_dims = all(dims)
+    length, width, height = (float(v) for v in dims) if has_dims else DEFAULT_BOX_DIMENSIONS_CM
+    return {"plan": plan.name, "box_weight_g": box_g, "box_weight_missing": not plan.box_weight_g,
+            "items_weight_g": items_g, "total_weight_g": box_g + items_g, "items_without_weight": missing,
+            "length_cm": length, "width_cm": width, "height_cm": height, "dimensions_missing": not has_dims,
+            "insurance_cents": sum(int(price) * int(qty) for _, qty, price in items)}
+
+
+def box_product_payload(plan, items: list[tuple]) -> dict:
+    """O box vai para o Melhor Envio como um produto só (a caixa fechada), com o peso somado."""
+    pkg = box_package(plan, items)
+    return {"id": f"BOX-{plan.code}".upper()[:40], "width": pkg["width_cm"], "height": pkg["height_cm"],
+            "length": pkg["length_cm"], "weight": float(Decimal(pkg["total_weight_g"]) / 1000),
+            "insurance_value": me.cents_to_money(pkg["insurance_cents"] or 100), "quantity": 1}
+
+
+def quote(cep: str, items: list[tuple], *, use_cache: bool = True, box=None) -> list[ShippingOption]:
     """items: (sku, quantidade, preço unitário em centavos). Devolve as opções válidas, da mais barata à mais cara.
 
-    Levanta MelhorEnvioError se a API falhar ou se faltar o CEP de origem.
+    box: plano (Plan) quando o envio é um box do Club: os itens vão dentro da caixa, num volume só, com o peso
+    da caixa vazia somado ao dos itens. Levanta MelhorEnvioError se a API falhar ou se faltar o CEP de origem.
     """
     destination = "".join(ch for ch in cep if ch.isdigit())
     origin = origin_cep()
     if len(origin) != 8:
         raise me.MelhorEnvioError("Cadastre o endereço de postagem (CEP de origem) em Configurações › Integrações.")
+    products = ([box_product_payload(box, items)] if box is not None
+                else [product_payload(sku, qty, price) for sku, qty, price in items])
     body = {"from": {"postal_code": origin}, "to": {"postal_code": destination},
-            "products": [product_payload(sku, qty, price) for sku, qty, price in items],
+            "products": products,
             "options": {"receipt": False, "own_hand": False}}
     key = "me-quote:" + hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
     raw = cache.get(key) if use_cache else None
