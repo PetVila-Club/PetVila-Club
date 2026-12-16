@@ -28,6 +28,12 @@ class Plan(TimeStampedModel):
         verbose_name="categorias elegíveis",
         help_text="Categorias que podem compor este box. Uma categoria pertence a um único box, salvo exceção marcada na categoria.",
     )
+    # Caixa do box vazia (embalagem de envio): o peso do envio é esta caixa + o peso com embalagem de cada item.
+    box_weight_g = models.PositiveIntegerField("peso da caixa vazia (g)", null=True, blank=True,
+                                               help_text="Somado ao peso dos itens no frete e na etiqueta.")
+    box_length_cm = models.DecimalField("comprimento da caixa (cm)", max_digits=6, decimal_places=1, null=True, blank=True)
+    box_width_cm = models.DecimalField("largura da caixa (cm)", max_digits=6, decimal_places=1, null=True, blank=True)
+    box_height_cm = models.DecimalField("altura da caixa (cm)", max_digits=6, decimal_places=1, null=True, blank=True)
     highlight = models.BooleanField("destaque", default=False)
     extras = models.JSONField("destaques extras (ex.: Originals)", default=list, blank=True)
     is_active = models.BooleanField("ativo", default=True)

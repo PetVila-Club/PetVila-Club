@@ -321,6 +321,7 @@ export interface OfferRow {
 export interface AdminPlan {
   id: number; code: string; name: string; tagline: string; purpose: string; description: string;
   max_cost_cents: number | null; highlight: boolean; is_active: boolean; base_item_count: number | null;
+  box_weight_g: number | null; box_length_cm: string | null; box_width_cm: string | null; box_height_cm: string | null;
   current_offer_id: number | null; active_subscriptions: number; economics?: PlanEconomics; offers: OfferRow[];
   compositions: { id: number; version: number; status: string; status_label: string; valid_from: string | null; notes: string;
     lines: { label: string; quantity: number }[] }[];
@@ -329,6 +330,7 @@ export interface AdminPlan {
 export interface BoxStockSummary {
   composition_id: number; version: number; boxes_possible: number; bottleneck: string | null;
   estimated_cost_cents: number | null; from_stock: boolean; lines_without_product: string[];
+  items_weight_g: number | null; lines_without_weight: string[];
 }
 export interface BoxStockProduct {
   sku_id: number; code: string; name: string; category: string; available: number; reserved: number;

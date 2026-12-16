@@ -4,7 +4,7 @@ import { BILLING_LABEL, dateTime } from '../../lib/format';
 import { adminApi, useAdminApi } from '../api';
 import { Badge, Btn, Drawer, ErrorBox, Field, fmt, Loading, statusTone, useAction } from '../ui';
 import { DeleteTestDrawer } from './CleanupDrawer';
-import { MelhorEnvioLabel, type LabelInfo } from './MelhorEnvio';
+import { BoxPackageInfo, MelhorEnvioLabel, type LabelInfo } from './MelhorEnvio';
 import { FiscalEditor, IncidentsPanel, ReturnForm, type FiscalRow, type IncidentRow } from './ShipmentExtras';
 
 type Customer = { name: string; email: string; phone: string };
@@ -76,6 +76,7 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
       {s.fiscal_documents.map((d) => <FiscalEditor key={d.id} doc={d} canEdit={s.can_fiscal} canIssue={s.can_issue_fiscal} onChange={onChange} />)}
       {!s.fiscal_ready && !s.can_fiscal && !s.can_issue_fiscal && <p className="adm-muted">O financeiro registra a autorização da nota antes da expedição.</p>}
     </section>
+    {s.label.package && <BoxPackageInfo pkg={s.label.package} />}
     <MelhorEnvioLabel shipmentId={s.id} label={s.label} actions={s.allowed_actions} onChange={onChange} />
     {can('label') && !s.label.pending_purchase && <section className="adm-grid"><h4>{can('buy_label') ? 'Ou registre uma etiqueta feita fora do Melhor Envio' : 'Etiqueta e rastreio'}</h4><div className="adm-form">
       <Field label="Transportadora"><input value={carrier} maxLength={80} onChange={(e) => setCarrier(e.target.value)} /></Field>

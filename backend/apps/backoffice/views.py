@@ -589,13 +589,49 @@ def _plan_payload(plan, econ_by_plan: dict) -> dict:
 
         st = composition_stock(live)
         stock_summary = {k: st[k] for k in ("composition_id", "version", "boxes_possible", "bottleneck",
-                                            "estimated_cost_cents", "from_stock", "lines_without_product")}
+                                            "estimated_cost_cents", "from_stock", "lines_without_product",
+                                            "items_weight_g", "lines_without_weight")}
     return {"id": plan.pk, "code": plan.code, "stock": stock_summary, "name": plan.name, "tagline": plan.tagline, "purpose": plan.purpose,
             "description": plan.description, "max_cost_cents": plan.max_cost_cents, "highlight": plan.highlight,
             "is_active": plan.is_active, "base_item_count": plan.base_item_count,
+            "box_weight_g": plan.box_weight_g,
+            "box_length_cm": str(plan.box_length_cm) if plan.box_length_cm is not None else None,
+            "box_width_cm": str(plan.box_width_cm) if plan.box_width_cm is not None else None,
+            "box_height_cm": str(plan.box_height_cm) if plan.box_height_cm is not None else None,
             "current_offer_id": current.pk if current else None,
             "active_subscriptions": plan.subscriptions.filter(status="active").count(),
             "economics": econ_by_plan.get(plan.pk), "offers": offers, "compositions": comps}
+
+
+_PLAN_FIELD_LABELS = {"max_cost_cents": "teto de custo", "base_item_count": "itens de referência",
+                      "box_weight_g": "peso da caixa vazia", "box_length_cm": "comprimento da caixa",
+                      "box_width_cm": "largura da caixa", "box_height_cm": "altura da caixa"}
+
+
+def _positive_int(value, field):
+    if value in (None, ""):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise DomainError(f"Valor inválido em {_PLAN_FIELD_LABELS[field]}.") from None
+    if number < 0:
+        raise DomainError(f"Valor inválido em {_PLAN_FIELD_LABELS[field]}.")
+    return number
+
+
+def _positive_cm(value, field):
+    from decimal import Decimal, InvalidOperation
+
+    if value in (None, ""):
+        return None
+    try:
+        number = Decimal(str(value).replace(",", ".")).quantize(Decimal("0.1"))
+    except InvalidOperation:
+        raise DomainError(f"Medida inválida em {_PLAN_FIELD_LABELS[field]}.") from None
+    if number <= 0 or number > 1000:
+        raise DomainError(f"Medida inválida em {_PLAN_FIELD_LABELS[field]}.")
+    return number
 
 
 class PlanAdminViewSet(viewsets.ViewSet):
@@ -611,13 +647,16 @@ class PlanAdminViewSet(viewsets.ViewSet):
         from apps.plans.models import Plan
 
         plan = get_object_or_404(Plan, pk=pk)
-        editable = ["name", "tagline", "purpose", "description", "max_cost_cents", "highlight", "is_active", "base_item_count"]
+        editable = ["name", "tagline", "purpose", "description", "max_cost_cents", "highlight", "is_active", "base_item_count",
+                    "box_weight_g", "box_length_cm", "box_width_cm", "box_height_cm"]
         changes = {}
         for field in editable:
             if field in request.data:
                 value = request.data[field]
-                if field in ("max_cost_cents", "base_item_count"):
-                    value = int(value) if value not in (None, "") else None
+                if field in ("max_cost_cents", "base_item_count", "box_weight_g"):
+                    value = _positive_int(value, field)
+                elif field in ("box_length_cm", "box_width_cm", "box_height_cm"):
+                    value = _positive_cm(value, field)
                 changes[field] = [getattr(plan, field), value]
                 setattr(plan, field, value)
         plan.save()

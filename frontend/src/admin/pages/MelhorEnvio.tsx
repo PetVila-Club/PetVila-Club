@@ -8,7 +8,33 @@ export type LabelInfo = {
   cost_cents: number | null; print_url: string; commercial: boolean | null; fiscal_mode: 'invoice' | 'declaration' | 'blocked';
   fiscal_detail: string; pending_purchase: boolean; can_print: boolean;
   last_print: { id: number; status: string; status_label: string; error: string; printed_at: string | null; created_at: string } | null;
+  package: BoxPackage | null;
 };
+export type BoxPackage = {
+  plan: string; box_weight_g: number; box_weight_missing: boolean; items_weight_g: number; total_weight_g: number;
+  items_without_weight: string[]; length_cm: number; width_cm: number; height_cm: number; dimensions_missing: boolean;
+};
+
+export const grams = (g: number | null | undefined) => (g == null ? '—' : g >= 1000
+  ? `${(g / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} kg` : `${g.toLocaleString('pt-BR')} g`);
+const cm = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+
+/** Peso do envio do box: caixa vazia + itens, num volume só. É o que vai para a cotação e para a etiqueta. */
+export function BoxPackageInfo({ pkg }: { pkg: BoxPackage }) {
+  return <section className="adm-grid"><h4>Peso do envio</h4>
+    <div className="adm-list">
+      <div className="adm-list__item"><span>Caixa do {pkg.plan} (vazia)</span><strong className="adm-num">{pkg.box_weight_missing ? <Badge tone="warn">sem peso</Badge> : grams(pkg.box_weight_g)}</strong></div>
+      <div className="adm-list__item"><span>Itens do box</span><strong className="adm-num">{grams(pkg.items_weight_g)}</strong></div>
+      <div className="adm-list__item"><span>Peso real do envio</span><strong className="adm-num">{grams(pkg.total_weight_g)}</strong></div>
+      <div className="adm-list__item"><span>Medidas da caixa</span><span className="adm-num">{cm(pkg.length_cm)} × {cm(pkg.width_cm)} × {cm(pkg.height_cm)} cm{pkg.dimensions_missing ? ' (padrão)' : ''}</span></div>
+    </div>
+    {(pkg.box_weight_missing || pkg.dimensions_missing) && <div className="adm-callout adm-callout--warn">
+      Cadastre {pkg.box_weight_missing ? 'o peso' : ''}{pkg.box_weight_missing && pkg.dimensions_missing ? ' e ' : ''}{pkg.dimensions_missing ? 'as medidas' : ''} da caixa
+      do {pkg.plan} em Boxes e preços › Editar box.{pkg.box_weight_missing ? ' Sem isso o frete sai só com o peso dos itens.' : ''}</div>}
+    {pkg.items_without_weight.length > 0 && <div className="adm-callout adm-callout--warn">
+      Sem peso cadastrado (contados como 300 g cada): {pkg.items_without_weight.join(', ')}. Complete em Produtos.</div>}
+  </section>;
+}
 type Option = { id: number; label: string; price_cents: number; full_price_cents: number; eta_days: number | null };
 
 const STATUS_LABEL: Record<string, string> = {

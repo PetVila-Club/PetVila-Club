@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { adminApi, type AdminPlan, type OfferRow, useAdminApi } from '../api';
 import { boxColor } from '../charts';
 import BoxStockDrawer from './BoxStockDrawer';
+import { grams } from './MelhorEnvio';
 import SlotsDrawer from './SlotsDrawer';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Loading, MarginBar, MoneyInput, PageHeader, statusTone, useAction, useAdmin } from '../ui';
 
@@ -55,6 +56,11 @@ export default function Plans() {
                   <div className="adm-list__item"><span>Teto de custo por box</span><strong className="adm-num">{fmt.money(p.max_cost_cents)}</strong></div>
                   {econ && <div className="adm-list__item"><span>Custo médio real</span><strong className="adm-num">{econ.avg_real_cost_cents !== null ? fmt.money(econ.avg_real_cost_cents) : 'sem kits fechados'}</strong></div>}
                   {p.stock && <div className="adm-list__item"><span>Custo pelo estoque</span><strong className="adm-num">{fmt.money(p.stock.estimated_cost_cents)}</strong></div>}
+                  <div className="adm-list__item"><span>Peso da caixa vazia</span>
+                    <strong className="adm-num">{p.box_weight_g ? grams(p.box_weight_g) : <Badge tone="warn">não cadastrado</Badge>}</strong></div>
+                  {p.stock?.items_weight_g ? <div className="adm-list__item"><span>{p.box_weight_g ? 'Peso estimado do envio' : 'Peso estimado dos itens'}</span>
+                    <strong className="adm-num" title={`Caixa ${grams(p.box_weight_g ?? 0)} + itens ${grams(p.stock.items_weight_g)} (média dos produtos escolhidos)`}>
+                      {grams((p.box_weight_g ?? 0) + p.stock.items_weight_g)}</strong></div> : null}
                   {p.stock && <div className="adm-list__item"><span>Boxes possíveis com o estoque</span>
                     <strong className="adm-num">{p.stock.boxes_possible ? fmt.num(p.stock.boxes_possible) : <Badge tone="danger">0</Badge>}</strong></div>}
                 </div>
@@ -145,7 +151,9 @@ function PlanDrawer({ plan, onClose, onSaved }: { plan: AdminPlan | null; onClos
   const close = () => { setD(null); onClose(); };
   const save = () => run(async () => {
     await adminApi.patch(`/plans/${plan!.id}/`, { name: cur?.name, tagline: cur?.tagline, purpose: cur?.purpose, description: cur?.description,
-      max_cost_cents: cur?.max_cost_cents, highlight: cur?.highlight, is_active: cur?.is_active, base_item_count: cur?.base_item_count });
+      max_cost_cents: cur?.max_cost_cents, highlight: cur?.highlight, is_active: cur?.is_active, base_item_count: cur?.base_item_count,
+      box_weight_g: cur?.box_weight_g ?? null, box_length_cm: cur?.box_length_cm || null, box_width_cm: cur?.box_width_cm || null,
+      box_height_cm: cur?.box_height_cm || null });
     setD(null);
     onSaved();
   }, 'Box atualizado');
@@ -160,6 +168,13 @@ function PlanDrawer({ plan, onClose, onSaved }: { plan: AdminPlan | null; onClos
           <Field label="Descrição" wide><textarea value={cur.description || ''} onChange={(e) => set({ description: e.target.value })} /></Field>
           <Field label="Teto de custo por box" hint="Interno. A curadoria não aprova kit acima disso sem o gestor."><MoneyInput value={cur.max_cost_cents} onChange={(v) => set({ max_cost_cents: v })} /></Field>
           <Field label="Itens de referência (interno)"><input type="number" value={cur.base_item_count ?? ''} onChange={(e) => set({ base_item_count: e.target.value ? Number(e.target.value) : null })} /></Field>
+          <h4 style={{ gridColumn: '1 / -1', margin: '0.5rem 0 0' }}>Caixa do box para envio</h4>
+          <p className="adm-note" style={{ gridColumn: '1 / -1', margin: 0 }}>Na venda do box, o frete e a etiqueta do Melhor Envio usam um volume só: esta caixa vazia + o peso com embalagem de cada item do kit.</p>
+          <Field label="Peso da caixa vazia (g)" hint="Pese a caixa montada, com fita e enchimento, sem os itens.">
+            <input type="number" min="0" step="1" value={cur.box_weight_g ?? ''} onChange={(e) => set({ box_weight_g: e.target.value ? Number(e.target.value) : null })} /></Field>
+          <Field label="Comprimento (cm)"><input inputMode="decimal" value={cur.box_length_cm ?? ''} onChange={(e) => set({ box_length_cm: e.target.value })} /></Field>
+          <Field label="Largura (cm)"><input inputMode="decimal" value={cur.box_width_cm ?? ''} onChange={(e) => set({ box_width_cm: e.target.value })} /></Field>
+          <Field label="Altura (cm)" hint="Sem medidas, o envio usa 30 × 22 × 12 cm."><input inputMode="decimal" value={cur.box_height_cm ?? ''} onChange={(e) => set({ box_height_cm: e.target.value })} /></Field>
           <label className="adm-check"><input type="checkbox" checked={!!cur.highlight} onChange={(e) => set({ highlight: e.target.checked })} /> Destaque na loja</label>
           <label className="adm-check"><input type="checkbox" checked={cur.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} /> Ativo para venda</label>
         </div>
