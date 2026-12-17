@@ -265,6 +265,9 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
         if not sku.is_sellable():
             problems.append(f"{sku.display_name} não está disponível para venda no momento.")
             continue
+        if sku.exclusive == "members" and not member:
+            problems.append(f"{sku.display_name} é exclusivo para membros do Club. Assine o Club para levar.")
+            continue
         if sku.available_quantity() < qty:
             problems.append(f"{sku.display_name}: só {sku.available_quantity()} unidade(s) disponível(is).")
         lines.append(QuoteLine(sku=sku, quantity=qty, list_price_cents=sku.price_cents,

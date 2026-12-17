@@ -29,6 +29,9 @@ export function ProductCard({ product }: { product: ProductSummary }) {
   const shown = promo ? promo.price_cents : product.from_price_cents;
   const memberOffer = !memberApplied && !user?.is_member && product.from_member_price_cents !== null
     && shown !== null && product.from_member_price_cents < shown;
+  const boxOnly = product.exclusive === 'box';
+  const membersOnly = product.exclusive === 'members';
+  const membersLocked = membersOnly && !!product.locked;
 
   return (
     <article className="pcard">
@@ -38,14 +41,27 @@ export function ProductCard({ product }: { product: ProductSummary }) {
           <div className="pcard__flags">
             {promo && <span className="flag flag--promo">Promoção</span>}
             {promo && <PromoTag off={promo.off_pct} />}
+            {boxOnly && <span className="flag flag--excl">Só no box</span>}
+            {membersOnly && <span className="flag flag--excl">Exclusivo para membros</span>}
             {product.is_recurring_food && <span className="flag">Receba todo mês</span>}
-            {!product.sellable && <span className="flag flag--off">Esgotado</span>}
+            {!product.sellable && !boxOnly && <span className="flag flag--off">Esgotado</span>}
           </div>
         </div>
         <div className="pcard__body">
           <p className="pcard__cat">{productLabel(product)}</p>
           <h3 className="pcard__name">{product.name}</h3>
-          {promo ? (
+          {boxOnly ? (
+            <div className="pcard__excl">
+              <p>{boxesLabel(product.boxes)}</p>
+              <span className="pcard__cta">Assine o Club</span>
+            </div>
+          ) : membersLocked ? (
+            <div className="pcard__excl">
+              <div className="pcard__price"><span className="price">{money(product.from_member_price_cents ?? product.from_price_cents)}</span></div>
+              <p>Só para membros do Club</p>
+              <span className="pcard__cta">Torne-se membro</span>
+            </div>
+          ) : promo ? (
             <PromoPrice listCents={promo.list_price_cents} priceCents={promo.price_cents} endsAt={promo.ends_at} tag={false} />
           ) : (
             <div className="pcard__price">
@@ -53,14 +69,22 @@ export function ProductCard({ product }: { product: ProductSummary }) {
               <span className="price">{money(product.from_price_cents)}</span>
             </div>
           )}
-          {memberApplied && <p className="pcard__club">Seu preço de membro</p>}
-          {memberOffer && (
+          {!boxOnly && !membersLocked && memberApplied && <p className="pcard__club">Seu preço de membro</p>}
+          {!boxOnly && !membersLocked && memberOffer && (
             <p className="pcard__club"><b>{money(product.from_member_price_cents)}</b> para membros do Club</p>
           )}
         </div>
       </Link>
     </article>
   );
+}
+
+/** "Vem no Vila Care" / "Vem no Vila Happy e no Vila Care" / "Vem nos boxes do Club". */
+export function boxesLabel(boxes?: { name: string }[]) {
+  const names = (boxes ?? []).map((b) => b.name);
+  if (!names.length) return 'Vem nos boxes do Club';
+  if (names.length === 1) return `Vem no ${names[0]}`;
+  return `Vem no ${names.slice(0, -1).join(', no ')} e no ${names[names.length - 1]}`;
 }
 
 /** Linha de produtos com título e link "Ver tudo"; no celular vira carrossel horizontal. */

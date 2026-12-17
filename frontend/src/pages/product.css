@@ -25,3 +25,15 @@
 .pdp-gallery__thumb.is-active { border-color: var(--ink, currentColor); }
 .pdp-gallery__thumb:focus-visible { outline: 2px solid var(--ink, currentColor); outline-offset: 2px; }
 .pdp__buy { flex: 1 1 9rem; white-space: nowrap; }
+
+/* Exclusividades (17/12/2026) */
+.pdp__excl-flag {
+  justify-self: start; display: inline-block; margin: 0; padding: 0.25rem 0.8rem; border-radius: 999px;
+  background: var(--terra); color: var(--chamego); font-size: 0.85rem; font-weight: 700;
+}
+.pdp__excl {
+  display: grid; gap: 0.6rem; justify-items: start; padding: 1.1rem 1.2rem; border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--patinha) 12%, var(--card-strong)); border: 1px solid color-mix(in srgb, var(--patinha) 35%, transparent);
+}
+.pdp__excl p { margin: 0; }
+.pdp__excl-title { font-family: var(--font-display); font-weight: 800; font-size: var(--step-1); color: var(--terra); }

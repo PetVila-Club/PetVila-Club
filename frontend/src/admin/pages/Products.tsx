@@ -2,6 +2,18 @@ import { useMemo, useRef, useState } from 'react';
 import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type CategoryOption, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
 import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
+// Disponibilidade do produto (17/12/2026): exclusivo do box aparece no catálogo sem venda; exclusivo para membros
+// aparece para todos, mas só o membro do Club compra.
+const PURPOSE_HINT: Record<string, string> = {
+  store_box: 'Vende na loja para todos e pode entrar nos boxes.',
+  store: 'Vende na loja para todos. Não entra nos boxes.',
+  box: 'Aparece no catálogo com o selo “Só no box” e o convite para assinar. Não vende avulso. Entra nos boxes.',
+  members: 'Aparece no catálogo para todos com o selo “Exclusivo para membros”. Só quem é membro do Club compra. Entra nos boxes.',
+  operational: 'Insumo da operação: não aparece na loja nem nos boxes.',
+  promo: 'Brinde: não aparece na loja nem nos boxes.',
+  internal: 'Uso interno: não aparece na loja nem nos boxes.',
+};
+
 type Filter = 'all' | 'active' | 'low' | 'blocked' | 'inactive';
 
 /** Categoria única (14/12/2026): um campo só. Ele decide menu da loja, boxes, margem e prefixo do SKU. */
@@ -387,9 +399,10 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
           <input value={s.cest || ''} inputMode="numeric" maxLength={7} onChange={(e) => set({ cest: e.target.value })} disabled={!canEdit} /></Field>
         <Field label="EAN / GTIN" hint="Código de barras. Usado para reconhecer o produto nas notas de compra.">
           <input value={s.gtin || ''} inputMode="numeric" maxLength={14} onChange={(e) => set({ gtin: e.target.value })} disabled={!canEdit} /></Field>
-        <Field label="Destinação" hint="Só box ou insumo não aparece na loja. Brinde e uso interno nunca são vendidos.">
+        <Field label="Disponibilidade" hint={PURPOSE_HINT[s.purpose || 'store_box']}>
           <select value={s.purpose || 'store_box'} onChange={(e) => set({ purpose: e.target.value })} disabled={!canEdit}>
-            <option value="store_box">Loja e boxes</option><option value="store">Só loja</option><option value="box">Só boxes</option>
+            <option value="store_box">Loja e boxes</option><option value="store">Só loja</option>
+            <option value="box">Exclusivo do box</option><option value="members">Exclusivo para membros</option>
             <option value="operational">Insumo operacional</option><option value="promo">Brinde</option><option value="internal">Uso interno</option></select></Field>
         {!!s.last_cost_cents && <p className="adm-muted" style={{ margin: 0 }}>Custo médio {fmt.money(s.cost_cents)} · última compra {fmt.money(s.last_cost_cents)}</p>}
         <label className="adm-check"><input type="checkbox" checked={s.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} disabled={!canEdit} /> SKU ativo</label>

@@ -10,7 +10,7 @@ from apps.orders.pricing import (
     unit_price,
 )
 
-from .models import SKU, Category, Product, Tag
+from .models import CATALOG_PURPOSES, SKU, STORE_PURPOSES, Category, Product, Tag
 
 
 class TagSerializer(serializers.ModelSerializer):
@@ -45,10 +45,27 @@ class StoreDepartmentSerializer(serializers.ModelSerializer):
         return [{"slug": c.slug, "name": c.name} for c in obj.children.all() if c.show_in_store and not c.is_archived]
 
 
+def product_exclusive(skus) -> str | None:
+    """Exclusividade do produto na loja: None (vende para todos), "members" (só membro compra) ou "box" (só no box).
+
+    Basta um SKU vendido para todos para o produto ser normal; as variantes exclusivas ficam marcadas no SKU.
+    """
+    purposes = {s.purpose for s in skus if s.is_active}
+    if purposes & {"store", "store_box"}:
+        return None
+    if "members" in purposes:
+        return "members"
+    if "box" in purposes:
+        return "box"
+    return None
+
+
 class SKUSerializer(serializers.ModelSerializer):
     price_cents = serializers.SerializerMethodField()
-    list_price_cents = serializers.IntegerField(source="price_cents", read_only=True)
-    member_price_cents = serializers.IntegerField(read_only=True)
+    list_price_cents = serializers.SerializerMethodField()
+    member_price_cents = serializers.SerializerMethodField()
+    exclusive = serializers.SerializerMethodField()
+    locked = serializers.SerializerMethodField()
     available = serializers.SerializerMethodField()
     sellable = serializers.SerializerMethodField()
     contains = TagSerializer(many=True, read_only=True)
@@ -64,7 +81,22 @@ class SKUSerializer(serializers.ModelSerializer):
             "id", "code", "variant_name", "unit_description", "price_cents", "list_price_cents", "member_price_cents",
             "net_weight_g", "weight_g", "available", "sellable", "contains", "suitable_sizes",
             "recurring_price_cents", "recurring_member_price_cents", "promo_active", "promo_applied", "promo_ends_at",
+            "exclusive", "locked",
         ]
+
+    def get_exclusive(self, obj) -> str | None:
+        return obj.exclusive
+
+    def get_locked(self, obj) -> bool:
+        """Quem está vendo não pode comprar por exclusividade (só no box, ou só membro e a pessoa não é)."""
+        return obj.exclusive == "box" or (obj.exclusive == "members" and not self.context.get("is_member", False))
+
+    def get_list_price_cents(self, obj) -> int | None:
+        # Exclusivo do box não tem preço na loja: o valor dele está no box.
+        return None if obj.exclusive == "box" else obj.price_cents
+
+    def get_member_price_cents(self, obj) -> int | None:
+        return None if obj.exclusive == "box" else obj.member_price_cents
 
     def get_promo_active(self, obj) -> bool:
         return obj.promo_active()
@@ -78,17 +110,17 @@ class SKUSerializer(serializers.ModelSerializer):
 
     def get_recurring_price_cents(self, obj) -> int | None:
         """Preço por unidade se a ração virar pedido recorrente mensal (desconto de recorrência do /admin)."""
-        if not recurring_eligible(obj):
+        if not recurring_eligible(obj) or obj.exclusive == "box":
             return None
         return recurring_unit_price(obj, self.context.get("is_member", False))
 
     def get_recurring_member_price_cents(self, obj) -> int | None:
         """O mesmo, com preço de membro: usado quando a ração entra junto com a assinatura do Club."""
-        return recurring_unit_price(obj, True) if recurring_eligible(obj) else None
+        return recurring_unit_price(obj, True) if recurring_eligible(obj) and obj.exclusive != "box" else None
 
     def get_price_cents(self, obj) -> int | None:
         """Preço exibido ao usuário atual; o servidor recalcula tudo de novo no checkout."""
-        if obj.price_cents is None:
+        if obj.price_cents is None or obj.exclusive == "box":
             return None
         return unit_price(obj, self.context.get("is_member", False))
 
@@ -110,17 +142,37 @@ class ProductListSerializer(serializers.ModelSerializer):
     on_promo = serializers.SerializerMethodField()
     promo = serializers.SerializerMethodField()
     sellable = serializers.SerializerMethodField()
+    exclusive = serializers.SerializerMethodField()
+    locked = serializers.SerializerMethodField()
+    boxes = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
         fields = ["id", "slug", "name", "short_description", "category", "store_category", "picture", "is_recurring_food", "is_originals",
-                  "from_price_cents", "from_list_price_cents", "from_member_price_cents", "on_promo", "promo", "sellable"]
+                  "from_price_cents", "from_list_price_cents", "from_member_price_cents", "on_promo", "promo", "sellable",
+                  "exclusive", "locked", "boxes"]
 
     def get_store_category(self, obj):
         return category_ref(obj.category)
 
+    def get_exclusive(self, obj) -> str | None:
+        return product_exclusive(obj.skus.all())
+
+    def get_locked(self, obj) -> bool:
+        """A pessoa vê o produto, mas não compra: só no box, ou exclusivo para membros e ela ainda não é membro."""
+        exclusive = self.get_exclusive(obj)
+        return exclusive == "box" or (exclusive == "members" and not self.context.get("is_member", False))
+
+    def get_boxes(self, obj) -> list[dict]:
+        """Boxes do Club em que o produto pode vir (pela categoria). Só para os exclusivos: alimenta o "Vem no box"."""
+        if not self.get_exclusive(obj):
+            return []
+        plans = [p for p in obj.category.box_plans_effective() if p.is_active]
+        return [{"code": p.code, "name": p.name} for p in sorted(plans, key=lambda p: (p.sort, p.name))]
+
     def _skus(self, obj):
-        return [s for s in obj.skus.all() if s.is_active and s.price_cents]
+        # Preço exibido só de SKU vendido na loja (exclusivo do box não tem preço na vitrine).
+        return [s for s in obj.skus.all() if s.is_active and s.price_cents and s.purpose in STORE_PURPOSES]
 
     def get_from_price_cents(self, obj):
         prices = [unit_price(s, self.context.get("is_member", False)) for s in self._skus(obj)]
@@ -175,5 +227,5 @@ class ProductDetailSerializer(ProductListSerializer):
         return recurring_discount_rate() if obj.is_recurring_food else None
 
     def get_skus(self, obj):
-        skus = [s for s in obj.skus.all() if s.is_active]
+        skus = [s for s in obj.skus.all() if s.is_active and s.purpose in CATALOG_PURPOSES]
         return SKUSerializer(skus, many=True, context=self.context).data

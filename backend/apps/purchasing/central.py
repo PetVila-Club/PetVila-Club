@@ -38,7 +38,7 @@ CENTRAL_ROLES = (Roles.GESTOR, Roles.FINANCEIRO)
 CONSUME_ROLES = (Roles.GESTOR, Roles.OPERACAO)
 ACQUIRED = ("approved", "partial", "received")
 OPERATIONAL = ("operational", "promo", "internal")
-DEST_OPERATION = {"store": "store", "box": "subscriptions", "store_box": "all", "operational": "all", "promo": "all",
+DEST_OPERATION = {"store": "store", "box": "subscriptions", "store_box": "all", "members": "all", "operational": "all", "promo": "all",
                   "internal": "corporate"}
 
 
@@ -86,7 +86,7 @@ def _items_qs(params, start=None, end=None):
         plan = Plan.objects.filter(pk=params["plan"]).first()
         comp = plan.current_composition() if plan else None
         cats = {pk for line in comp.ordered_lines() for pk in line.matching_category_ids()} if comp else set()
-        qs = qs.filter(destination__in=("box", "store_box"), sku__product__category_id__in=cats)
+        qs = qs.filter(destination__in=("box", "store_box", "members"), sku__product__category_id__in=cats)
     return qs
 
 
@@ -190,7 +190,7 @@ DIMENSIONS = {
     "invoice": ("Nota fiscal", lambda i: (i.invoice_id, f"NF-e {i.invoice.number} · {i.invoice.supplier}")),
     "destination": ("Destinação", lambda i: (i.destination, i.get_destination_display())),
     "channel": ("Canal de venda", lambda i: (
-        {"store": "loja", "box": "boxes", "store_box": "loja e boxes"}.get(i.destination, "não vendável"),) * 2),
+        {"store": "loja", "box": "boxes", "store_box": "loja e boxes", "members": "loja e boxes"}.get(i.destination, "não vendável"),) * 2),
     "operation": ("Centro de custo", lambda i: (DEST_OPERATION.get(i.destination, "all"),
                                                {"store": "Loja", "subscriptions": "Assinaturas", "all": "Compartilhado",
                                                 "corporate": "Corporativo"}[DEST_OPERATION.get(i.destination, "all")])),
@@ -499,7 +499,7 @@ def alerts_data() -> list[dict]:
         out.append({"kind": "no_cost", "level": "warn", "sku_id": lvl.sku_id,
                     "text": f"{lvl.sku.code}: em estoque sem custo cadastrado."})
     no_member = [c for c in Category.objects.select_related("parent").filter(
-        member_discount_bp__isnull=True, products__skus__purpose__in=("store", "store_box"),
+        member_discount_bp__isnull=True, products__skus__purpose__in=("store", "store_box", "members"),
         products__skus__is_active=True).distinct() if c.effective("member_discount_bp") is None]
     for cat in no_member:
         out.append({"kind": "no_pricing_rule", "level": "info", "category_id": cat.pk,

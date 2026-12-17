@@ -51,8 +51,8 @@ class Supplier(TimeStampedModel):
 # Destinação da mercadoria: a mesma escolha que fica gravada no SKU (catalog.Purpose).
 Destination = Purpose
 
-SELLABLE_DESTINATIONS = (Destination.STORE, Destination.STORE_BOX)
-BOX_DESTINATIONS = (Destination.BOX, Destination.STORE_BOX)
+SELLABLE_DESTINATIONS = (Destination.STORE, Destination.STORE_BOX, Destination.MEMBERS)
+BOX_DESTINATIONS = (Destination.BOX, Destination.STORE_BOX, Destination.MEMBERS)
 NON_COMMERCIAL_DESTINATIONS = (Destination.OPERATIONAL, Destination.PROMO, Destination.INTERNAL)
 
 

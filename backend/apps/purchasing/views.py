@@ -91,8 +91,8 @@ def _summary(inv: PurchaseInvoice, items: list[PurchaseInvoiceItem]) -> dict:
         "existing": sum(i.action == "link" for i in items), "ignored": sum(i.action == "ignore" for i in items),
         "with_issues": sum(any(x["level"] in ("danger", "warn") for x in i.issues) for i in active),
         "blocking": sum(any(x["level"] == "danger" for x in i.issues) for i in active),
-        "to_boxes": sum(i.destination in ("box", "store_box") for i in active),
-        "to_store": sum(i.destination in ("store", "store_box") for i in active),
+        "to_boxes": sum(i.destination in ("box", "store_box", "members") for i in active),
+        "to_store": sum(i.destination in ("store", "store_box", "members") for i in active),
         "operational": sum(i.destination in ("operational", "promo", "internal") for i in active),
         "fiscal_pending": sum(any(x["key"] in ("no_ncm", "ncm_divergent", "cest_divergent") for x in i.issues)
                               for i in active),
