@@ -21,7 +21,7 @@ from apps.catalog.models import SKU, LabelDraft, Product
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, require_role
 
-from .photo_import import image_payload
+from .photo_import import image_payload, vision_fallback_args
 
 log = logging.getLogger(__name__)
 
@@ -77,8 +77,7 @@ def ai_call(product: Product, images: list) -> dict:
     response = client.beta.messages.create(
         model=settings.PHOTO_VISION_MODEL,
         max_tokens=4000,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
+        **vision_fallback_args(settings.PHOTO_VISION_MODEL),
         output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
         system=[{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": content}],

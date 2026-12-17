@@ -28,7 +28,7 @@ Sem a chave, o importador funciona com nome do arquivo e código de barras, e as
    (separado da assinatura do Claude).
 2. Na VPS, em `/opt/petvila/.env`, adicione `ANTHROPIC_API_KEY=sk-ant-...` e recrie o backend
    (`docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d backend`).
-3. Opcional: `PHOTO_VISION_MODEL` troca o modelo (padrão `claude-opus-5-5`).
+3. Opcional: `PHOTO_VISION_MODEL` troca o modelo (padrão `claude-haiku-5-5`, o mais barato; `claude-opus-5-5` lê melhor rótulos pequenos ou tortos e custa umas 40 vezes mais).
 
 A foto vai reduzida (1280 px) junto com a lista de produtos ativos (nome, marca, variantes e EAN).
 

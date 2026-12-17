@@ -165,3 +165,8 @@ def test_roles(auth, staff, media):
     assert auth(staff["financeiro"]).post(f"{URL}publish/", {"ids": [1]}, format="json").status_code == 403
     assert auth(staff["operacao"]).get(URL).status_code == 200
     assert auth(staff["curador"]).get(f"{URL}catalog/").status_code == 200
+
+
+def test_fallback_only_for_models_that_accept_it():
+    assert photo_import.vision_fallback_args("claude-haiku-5-5") == {}
+    assert photo_import.vision_fallback_args("claude-opus-5-5")["fallbacks"] == "default"

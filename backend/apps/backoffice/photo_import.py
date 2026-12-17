@@ -326,6 +326,16 @@ def image_payload(field_file, side: int = 1280) -> tuple[str, str]:
     return "image/jpeg", base64.standard_b64encode(buf.getvalue()).decode()
 
 
+# Modelos que aceitam o fallback do servidor (outro modelo assume se a leitura for recusada). O Haiku não aceita.
+FALLBACK_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1", "claude-opus-5")
+
+
+def vision_fallback_args(model: str) -> dict:
+    if model in FALLBACK_MODELS:
+        return {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+    return {}
+
+
 def vision_call(photo: PhotoImport, cands: list[Candidate]) -> dict:
     """Chama o Claude com a foto e o catálogo. Separado para os testes trocarem por uma resposta fixa."""
     import anthropic
@@ -335,8 +345,7 @@ def vision_call(photo: PhotoImport, cands: list[Candidate]) -> dict:
     response = client.beta.messages.create(
         model=settings.PHOTO_VISION_MODEL,
         max_tokens=2000,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
+        **vision_fallback_args(settings.PHOTO_VISION_MODEL),
         output_config={"effort": "low", "format": {"type": "json_schema", "schema": VISION_SCHEMA}},
         system=[{"type": "text", "text": VISION_SYSTEM + _catalog_text(cands), "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": [
