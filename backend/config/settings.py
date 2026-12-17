@@ -261,7 +261,7 @@ PASSWORD_RESET_TIMEOUT = int(env("PASSWORD_RESET_TIMEOUT", str(2 * 60 * 60)))  #
 # Com ANTHROPIC_API_KEY, o importador de fotos do /admin lê o rótulo da foto para sugerir o produto.
 # Sem a chave, as sugestões vêm só do nome do arquivo e do código de barras.
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
-PHOTO_VISION_MODEL = env("PHOTO_VISION_MODEL", "claude-opus-5-5")
+PHOTO_VISION_MODEL = env("PHOTO_VISION_MODEL", "claude-haiku-5-5")
 
 # ---------- Segurança em produção ----------
 SESSION_COOKIE_SECURE = not DEBUG
