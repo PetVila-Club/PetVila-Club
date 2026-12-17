@@ -217,13 +217,13 @@ export const form = {
     })),
     { value: 'undecided', label: 'Ainda não sei', copy: 'Quero conhecer melhor antes de escolher.', description: undefined, originals: undefined },
   ],
+  // Passeios e Viagens saíram das opções em 16/12/2026 (Felipe); o schema ainda aceita esses valores
+  // para os cadastros antigos e o CRM continuar mostrando o que já foi marcado.
   interests: [
     { value: 'alimentacao', label: 'Alimentação' },
     { value: 'brinquedos', label: 'Brinquedos' },
     { value: 'higiene', label: 'Higiene e cuidado' },
-    { value: 'passeios', label: 'Passeios' },
     { value: 'organizacao', label: 'Organização' },
-    { value: 'viagens', label: 'Viagens' },
   ],
   // Versão do texto de consentimento: grave junto do lead para auditoria LGPD.
   // 2026-10-07: o WhatsApp saiu deste texto e ganhou opt-in próprio (abaixo).
