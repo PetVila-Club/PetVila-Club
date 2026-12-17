@@ -3,7 +3,7 @@ import { BoxArt, DogArt } from './Brand';
 import { CategoryArt } from './CategoryArt';
 
 type Tone = 'patinha' | 'terra' | 'chamego';
-type Art = 'dog' | 'boxes' | { category: string } | null;
+type Art = 'dog' | 'boxes' | { category: string; icon?: string | null } | null;
 
 /**
  * Cabeçalho das páginas internas no mesmo visual da home: faixa de cor da paleta que passa por baixo do
@@ -45,7 +45,7 @@ function HeroArt({ art }: { art: Exclude<Art, null> }) {
       <span className="vhero__orbit" />
       {art === 'boxes' ? <div className="vhero__boxes"><BoxArt sizes="(min-width: 56rem) 30vw, 70vw" eager /></div>
         : art === 'dog' ? <div className="vhero__dog"><DogArt /></div>
-          : <div className="vhero__icon"><CategoryArt slug={art.category} /></div>}
+          : <div className="vhero__icon"><CategoryArt slug={art.category} icon={art.icon} /></div>}
     </div>
   );
 }

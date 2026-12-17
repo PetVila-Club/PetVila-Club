@@ -1,0 +1,4 @@
+.adm-shortcuts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:1rem; }
+.adm-shortcut-preview { display:grid; place-items:center; height:10rem; background:#fcdfb7; border-radius:1rem; margin-bottom:1rem; }
+.adm-shortcuts > :nth-child(even) .adm-shortcut-preview { background:#f6d8c5; }
+.adm-shortcut-preview img { width:6rem; height:6rem; object-fit:contain; }

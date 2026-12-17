@@ -11,7 +11,7 @@ export interface SKU {
 }
 
 export interface StoreCategoryRef { slug: string; name: string; parent: { slug: string; name: string } | null }
-export interface Department { slug: string; name: string; children: { slug: string; name: string }[] }
+export interface Department { shortcut_icon?: string | null; slug: string; name: string; children: { slug: string; name: string }[] }
 
 export interface ProductSummary {
   id: number; slug: string; name: string; short_description: string; category: Category; store_category: StoreCategoryRef | null; picture: string;

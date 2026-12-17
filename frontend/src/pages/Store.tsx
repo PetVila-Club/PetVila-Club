@@ -72,7 +72,7 @@ export default function Store() {
         label={q ? 'Busca na loja' : department ? 'A loja da sua Vila' : 'Cada momento tem seu cuidado'}
         title={q ? <>Resultados para “{q}”</> : title}
         emphasis={!q && !department ? 'da Vila.' : undefined}
-        art={department ? { category: department.slug } : 'boxes'}
+        art={department ? { category: department.slug, icon: department.shortcut_icon } : 'boxes'}
         compact={Boolean(q || sub)}
         crumbs={crumbs}
       >

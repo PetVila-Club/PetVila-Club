@@ -9,6 +9,7 @@ import AgentApprovals from './pages/AgentApprovals';
 import Alerts from './pages/Alerts';
 import Audit from './pages/Audit';
 import Boards from './pages/Boards';
+import ShortcutIcons from './pages/ShortcutIcons';
 import Banners, { BANNER_SECTIONS } from './pages/Banners';
 import Campaigns from './pages/Campaigns';
 import Centers from './pages/Centers';
@@ -102,7 +103,7 @@ const SECTIONS: Record<string, SectionTab[]> = {
     { path: 'aprovar', label: 'Para aprovar', element: <CommunityReview /> },
   ],
   // Banners da store: uma aba por seção da loja (a Home continua em /admin/banners).
-  banners: BANNER_SECTIONS.map((s) => ({ path: s.path, label: s.label, element: <Banners key={s.value} section={s.value} /> })),
+  banners: [...BANNER_SECTIONS.map((s) => ({ path: s.path, label: s.label, element: <Banners key={s.value} section={s.value} /> })), { path: 'icones', label: 'Ícones dos atalhos', element: <ShortcutIcons /> }],
   equipe: [
     { path: '', label: 'Equipe e acessos', element: <Team /> },
     { path: 'aprovacoes', label: 'Aprovações dos agentes', element: <AgentApprovals /> },
