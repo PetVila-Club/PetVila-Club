@@ -17,7 +17,7 @@ interface Supplies {
 interface Rules { rules: { id: number; per: string; per_label: string; plan: string; sku: string; name: string; quantity: number; cost_cents: number; is_active: boolean }[]; enabled: boolean; can_edit: boolean }
 interface Moves { movements: { id: number; sku: string; name: string; units: number; unit_cost_cents: number | null; value_cents: number; category_label: string; operation: string; reason: string; created_at: string; actor: string }[]; categories: { value: string; label: string }[] }
 
-const PURPOSE: Record<string, string> = { store: 'Loja', box: 'Boxes', store_box: 'Loja e boxes', operational: 'Insumo', promo: 'Brinde', internal: 'Uso interno' };
+const PURPOSE: Record<string, string> = { store: 'Loja', box: 'Só no box', store_box: 'Loja e boxes', members: 'Só membros', operational: 'Insumo', promo: 'Brinde', internal: 'Uso interno' };
 
 /** Compras › Estoque valorizado: valor do estoque por situação, insumos operacionais e baixas (consumo, brinde, perda). */
 export default function StockValuation() {

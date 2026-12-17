@@ -89,3 +89,12 @@
 .table th, .table td { padding: 0.7rem 0.85rem; text-align: right; border-bottom: 1px solid var(--line); }
 .table th:first-child { text-align: left; }
 .table thead th { font-size: var(--step--1); font-weight: 700; opacity: 0.8; }
+
+/* Exclusividades (17/12/2026): só no box e exclusivo para membros. */
+.flag--excl { background: var(--terra); color: var(--chamego); }
+.pcard__excl { display: grid; gap: 0.3rem; justify-items: start; margin-top: 0.2rem; }
+.pcard__excl p { margin: 0; font-size: 0.85rem; color: var(--terra); font-weight: 600; }
+.pcard__cta {
+  display: inline-block; padding: 0.3rem 0.8rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700;
+  background: var(--patinha); color: var(--chamego);
+}

@@ -330,15 +330,19 @@ class FiscalStatus(models.TextChoices):
 
 class Purpose(models.TextChoices):
     STORE = "store", "Venda avulsa na PetVila Store"
-    BOX = "box", "Composição dos boxes"
+    BOX = "box", "Exclusivo do box (aparece no catálogo, não vende avulso)"
     STORE_BOX = "store_box", "Venda avulsa e boxes"
+    MEMBERS = "members", "Exclusivo para membros do Club (loja e boxes)"
     OPERATIONAL = "operational", "Insumo operacional"
     PROMO = "promo", "Brinde ou material promocional"
     INTERNAL = "internal", "Uso interno"
 
 
-BOX_PURPOSES = ("box", "store_box")
-STORE_PURPOSES = ("store", "store_box")
+# Exclusividades (Felipe, 17/12/2026): "box" volta a existir como "Exclusivo do box" (mostra no catálogo com selo e
+# não vende avulso) e "members" é exclusivo para membros (todo mundo vê; só membro do Club compra).
+BOX_PURPOSES = ("box", "store_box", "members")
+STORE_PURPOSES = ("store", "store_box", "members")
+CATALOG_PURPOSES = ("store", "store_box", "members", "box")
 
 
 class SKU(TimeStampedModel):
@@ -396,7 +400,8 @@ class SKU(TimeStampedModel):
     is_active = models.BooleanField("ativo", default=True)
     sellable_in_store = models.BooleanField("vendável na loja avulsa", default=True)
     purpose = models.CharField("destinação", max_length=12, choices=Purpose.choices, default=Purpose.STORE_BOX,
-                               help_text="Insumo, brinde e uso interno nunca aparecem na loja nem nos boxes.")
+                               help_text="Insumo, brinde e uso interno nunca aparecem na loja nem nos boxes. Exclusivo do box aparece no "
+                               "catálogo sem venda; exclusivo para membros só o membro do Club compra.")
     last_cost_cents = models.PositiveIntegerField("último custo de aquisição (centavos)", null=True, blank=True)
 
     class Meta:
@@ -446,6 +451,11 @@ class SKU(TimeStampedModel):
         if self.promo_ends_at and now >= self.promo_ends_at:
             return False
         return True
+
+    @property
+    def exclusive(self) -> str | None:
+        """"box" (só no box), "members" (só membro compra) ou None (venda normal)."""
+        return self.purpose if self.purpose in (Purpose.BOX, Purpose.MEMBERS) else None
 
     def available_quantity(self) -> int:
         level = getattr(self, "stock", None)

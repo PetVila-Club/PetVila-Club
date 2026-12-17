@@ -108,3 +108,17 @@ Simular nunca muda preço, custo ou assinatura.
 - Frete das etiquetas do box só entra no DRE como custo por envio cadastrado; a loja usa o frete real.
 - Cupom continua somando com promoção na loja avulsa (regra de cupom não mudou).
 - Todas as modalidades cobram mês a mês no Asaas; antecipação e parcelamento são só hipóteses do simulador.
+
+## Valor do box na loja e exclusividades (17/12/2026)
+
+- **Regra**: a soma, na loja, dos produtos de um box (no preço que o assinante vê: preço de membro, sem promoção) tem que
+  ficar pelo menos X% acima do preço mensal do box. X fica em Financeiro › Preço dos boxes › "Valor na loja" (padrão 30%,
+  `box_value_premium_bp`). Código em `apps/backoffice/box_value.py`.
+- Produtos de cada vaga: os mesmos do custo do box (escolhidos com estoque > em estoque > cadastro). Valor da vaga = média
+  dos preços × quantidade. Exclusivo do box não tem preço na loja e fica fora da soma.
+- Preço dos boxes mostra o card "Valor do box na loja" e alerta; Preço dos produtos marca os produtos dos boxes, tem o
+  filtro "Produtos dos boxes fora da regra" e, na simulação, mostra como o box fica e o preço mínimo ("Usar no preço").
+  A sugestão é subir todos os produtos do box na mesma proporção. Nada muda sozinho: o preço muda por proposta.
+- **Disponibilidade do SKU** (Produtos › SKU): Loja e boxes, Só loja, Exclusivo do box (aparece no catálogo com selo
+  "Só no box" e "Assine o Club", sem preço e sem venda) e Exclusivo para membros (todos veem com selo; quem não é membro
+  vê "Torne-se membro"; o checkout recusa para não membro). Exclusivo para membros também entra nos boxes.

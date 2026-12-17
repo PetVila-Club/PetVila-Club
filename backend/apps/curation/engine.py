@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from apps.catalog.models import SKU, life_stage_for
+from apps.catalog.models import BOX_PURPOSES, SKU, life_stage_for
 
 ENGINE_VERSION = "regras-2.1"
 WEIGHTS = {"chosen": 10, "preference": 3, "temperament": 2, "repeat_dog": -6, "repeat_household": -2}
@@ -181,7 +181,7 @@ def suggest(*, profile: dict, composition, kit_models: list, history_dog: set[in
         for line in lines:
             candidates = list(
                 SKU.objects.filter(product__category__in=line.matching_category_ids(), is_active=True,
-                                   purpose__in=("box", "store_box"))
+                                   purpose__in=BOX_PURPOSES)
                 .select_related("product").prefetch_related("contains")
             )
             in_pool = [s for s in candidates if s.pk in pool]

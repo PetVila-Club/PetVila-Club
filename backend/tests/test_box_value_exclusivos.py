@@ -1,0 +1,171 @@
+"""Valor do box na loja e exclusividades de produto (Felipe, 17/12/2026).
+
+- A soma na loja dos produtos de um box tem que ficar acima do preço do box pela meta (padrão 30%).
+- Produto pode ser exclusivo do box (aparece no catálogo, não vende) ou exclusivo para membros (só membro compra).
+"""
+
+from apps.backoffice import box_value
+from apps.catalog.models import SKU
+from apps.plans.models import Plan
+from apps.subscriptions.models import Subscription
+
+
+def _care():
+    return Plan.objects.get(code="care")
+
+
+def _sku(slug):
+    return SKU.objects.select_related("product").get(product__slug=slug)
+
+
+def _items(data):
+    return data["results"] if isinstance(data, dict) else data
+
+
+def _make_member(user):
+    Subscription.objects.create(user=user, kind="kit", status="active", price_cents=20990, billing_type="PIX",
+                                shipping_address={}, dog=user.dogs.first())
+
+
+# ---------------------------------------------------------------- valor do box na loja
+
+
+def test_box_value_compares_store_sum_with_box_price(seeded):
+    care = _care()
+    v = box_value.box_value(care)
+    assert v["box_price_cents"] == care.current_offer().price_for(1)
+    assert v["required_cents"] == box_value.round_up_10(v["box_price_cents"] * 1.3)
+    assert v["store_total_cents"] == sum(line["store_cents"] or 0 for line in v["lines"])
+    # No seed a soma na loja fica abaixo do box: a regra acusa e diz quanto os produtos precisam subir.
+    assert v["ok"] is False and v["raise_pct"] > 0
+    assert round(v["store_total_cents"] * (1 + v["raise_pct"])) == v["required_cents"]
+
+
+def test_box_value_uses_price_subscriber_sees_and_ignores_box_only(seeded):
+    care = _care()
+    stock = box_value.box_value(care)["skus"]
+    sku_id = next(iter(stock))
+    sku = SKU.objects.get(pk=sku_id)
+    # Preço de membro menor que o público: é ele que o assinante vê na loja.
+    sku.member_price_cents = sku.price_cents - 500
+    sku.save()
+    assert box_value.box_value(care)["skus"][sku_id]["store_cents"] == sku.price_cents - 500
+    # Exclusivo do box não tem preço na loja: sai da soma.
+    sku.purpose = "box"
+    sku.save()
+    assert sku_id not in box_value.box_value(care)["skus"]
+
+
+def test_meeting_the_goal_turns_the_rule_ok(seeded, settings):
+    care = _care()
+    v = box_value.box_value(care)
+    factor = 1 + v["raise_pct"] + 0.01
+    for sku_id in v["skus"]:
+        s = SKU.objects.get(pk=sku_id)
+        s.price_cents = round(s.price_cents * factor)
+        if s.member_price_cents:
+            s.member_price_cents = round(s.member_price_cents * factor)
+        s.save()
+    after = box_value.box_value(care)
+    assert after["ok"] is True and after["raise_pct"] is None and after["value_pct"] >= 0.3
+
+
+def test_premium_goal_is_editable_and_audited(auth, staff):
+    client = auth(staff["financeiro"])
+    r = client.post("/api/v1/admin/pricing/plans/", {"box_value_premium_bp": 5000, "reason": "teste"}, format="json")
+    assert r.status_code == 200, r.content
+    assert r.json()["box_value_premium_bp"] == 5000 and box_value.premium_bp() == 5000
+    assert "target_margin_bp" in r.json()  # meta de margem segue igual
+    assert client.post("/api/v1/admin/pricing/plans/", {"box_value_premium_bp": -1}, format="json").status_code == 400
+    assert auth(staff["atendimento"]).post("/api/v1/admin/pricing/plans/", {"box_value_premium_bp": 1},
+                                           format="json").status_code == 403
+
+
+def test_plan_pricing_shows_store_value_and_alerts(auth, staff):
+    care = _care()
+    client = auth(staff["financeiro"])
+    data = client.post(f"/api/v1/admin/pricing/plans/{care.pk}/", {}, format="json").json()
+    sv = data["store_value"]
+    assert sv["box_price_cents"] == data["params"]["price_cents"] and sv["ok"] is False
+    assert any("Valor do box na loja" in a["text"] for a in data["alerts"])
+    # Simular um preço de box bem menor faz o valor na loja passar da meta.
+    cheap = data["store_value"]["store_total_cents"] // 2
+    sim = client.post(f"/api/v1/admin/pricing/plans/{care.pk}/", {"price_cents": cheap}, format="json").json()
+    assert sim["store_value"]["box_price_cents"] == cheap and sim["store_value"]["ok"] is True
+    overview = client.get("/api/v1/admin/pricing/plans/").json()
+    row = next(p for p in overview["plans"] if p["code"] == "care")
+    assert row["store_value_ok"] is False and row["store_total_cents"] == sv["store_total_cents"]
+
+
+def test_product_pricing_flags_box_products_and_simulates(auth, staff):
+    client = auth(staff["financeiro"])
+    data = client.get("/api/v1/admin/pricing/products/", {"box": "below"}).json()
+    assert data["box_premium_bp"] == 3000 and data["summary"]["box_below"] > 0
+    row = data["rows"][0]
+    assert row["box"]["ok"] is False and row["box"]["min_store_cents"] > 0
+    assert any(a.get("kind") == "box_value" for a in row["alerts"])
+    assert row["level"] in ("warn", "danger")
+    # Simular o preço mínimo sugerido para o box: a soma sobe e aparece na simulação.
+    sku = SKU.objects.get(pk=row["id"])
+    sim = client.post(f"/api/v1/admin/pricing/products/{sku.pk}/simulate/",
+                      {"price_cents": row["box"]["min_store_cents"], "member_price_cents": None}, format="json").json()
+    box = sim["boxes"][0]
+    assert box["plan"] in row["box"]["plans"]
+    assert box["value_pct"] > box["current_value_pct"] and box["min_store_cents"] == row["box"]["min_store_cents"]
+
+
+# ---------------------------------------------------------------- exclusividades
+
+
+def test_box_only_product_shows_in_catalog_without_price(seeded, api):
+    s = _sku("escova-pelos")
+    s.purpose = "box"
+    s.save()
+    data = api.get(f"/api/v1/catalog/products/{s.product.slug}/").json()
+    assert data["exclusive"] == "box" and data["locked"] is True and data["sellable"] is False
+    assert data["from_price_cents"] is None and data["from_member_price_cents"] is None
+    assert any(b["code"] == "care" for b in data["boxes"])
+    sku = data["skus"][0]
+    assert sku["price_cents"] is None and sku["list_price_cents"] is None and sku["exclusive"] == "box"
+    listing = _items(api.get("/api/v1/catalog/products/", {"q": s.product.name}).json())
+    assert any(p["slug"] == s.product.slug and p["exclusive"] == "box" for p in listing)
+    q = api.post("/api/v1/checkout/quote/", {"items": [{"sku_id": s.pk, "quantity": 1}], "cep": "01310100"}, format="json")
+    assert q.json()["can_checkout"] is False
+
+
+def test_members_only_product_visible_to_all_but_only_members_buy(seeded, api, auth, tutor):
+    s = _sku("bolinha-vila")
+    s.purpose = "members"
+    s.save()
+    data = api.get(f"/api/v1/catalog/products/{s.product.slug}/").json()
+    assert data["exclusive"] == "members" and data["locked"] is True and data["sellable"] is True
+    assert data["from_price_cents"] == s.price_cents  # o visitante vê o produto e o preço
+    item = {"items": [{"sku_id": s.pk, "quantity": 1}], "cep": "01310100"}
+    q = api.post("/api/v1/checkout/quote/", item, format="json").json()
+    assert q["can_checkout"] is False and any("exclusivo para membros" in p for p in q["problems"])
+
+    client = auth(tutor)
+    assert client.post("/api/v1/checkout/quote/", item, format="json").json()["can_checkout"] is False
+    _make_member(tutor)
+    assert client.get(f"/api/v1/catalog/products/{s.product.slug}/").json()["locked"] is False
+    q = client.post("/api/v1/checkout/quote/", item, format="json").json()
+    assert not any("exclusivo" in p for p in q["problems"]) and q["lines"][0]["sku_id"] == s.pk
+
+
+def test_members_only_product_still_goes_into_boxes(seeded):
+    s = _sku("escova-pelos")
+    s.purpose = "members"
+    s.save()
+    from apps.plans.box_stock import composition_stock
+
+    comp = _care().current_composition()
+    names = {p["name"] for line in composition_stock(comp)["lines"] for p in line["products"]}
+    assert s.display_name in names
+
+
+def test_admin_saves_exclusivity_on_sku(auth, staff):
+    s = _sku("bolinha-vila")
+    r = auth(staff["gestor"]).patch(f"/api/v1/admin/skus/{s.pk}/", {"purpose": "members"}, format="json")
+    assert r.status_code == 200, r.content
+    s.refresh_from_db()
+    assert s.purpose == "members" and s.exclusive == "members"

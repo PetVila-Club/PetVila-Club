@@ -5,7 +5,7 @@ from rest_framework import permissions, viewsets
 from apps.core.jwt import ScopedJWTAuthentication
 from apps.orders.pricing import is_member
 
-from .models import SKU, STORE_PURPOSES, Category, Product, Tag
+from .models import CATALOG_PURPOSES, SKU, STORE_PURPOSES, Category, Product, Tag
 from .originals import hide_categories, hide_products
 from .serializers import (CategorySerializer, ProductDetailSerializer, ProductListSerializer, StoreDepartmentSerializer,
                           TagSerializer)
@@ -56,11 +56,12 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         qs = (
             Product.objects.filter(Category.store_visible_q("category__"), is_active=True)
-            # Produto só de box, insumo, brinde ou uso interno não aparece na loja.
-            .filter(Exists(SKU.objects.filter(product=OuterRef("pk"), purpose__in=STORE_PURPOSES)))
+            # Insumo, brinde ou uso interno não aparece. Exclusivo do box e exclusivo para membros aparecem no catálogo
+            # com selo (Felipe, 17/12/2026): o primeiro não vende avulso; o segundo só o membro do Club compra.
+            .filter(Exists(SKU.objects.filter(product=OuterRef("pk"), purpose__in=CATALOG_PURPOSES)))
             .select_related("category__parent")
             .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product").prefetch_related("contains")),
-                              "images")
+                              "images", "category__box_plans", "category__parent__box_plans")
         )
         qs = hide_products(qs)
         category = self.request.query_params.get("category")

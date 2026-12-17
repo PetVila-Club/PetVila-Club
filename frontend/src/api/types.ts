@@ -10,7 +10,10 @@ export interface SKU {
   recurring_price_cents?: number | null; recurring_member_price_cents?: number | null; promo_active?: boolean;
   /** A promoção é o preço que vale para quem está vendo: a loja mostra o preço cheio riscado. */
   promo_applied?: boolean; promo_ends_at?: string | null;
+  /** "box": só vem no box (sem preço na loja); "members": só membro do Club compra. */
+  exclusive?: Exclusive; locked?: boolean;
 }
+export type Exclusive = 'box' | 'members' | null;
 
 export interface StoreCategoryRef { slug: string; name: string; parent: { slug: string; name: string } | null }
 export interface Department { shortcut_icon?: string | null; slug: string; name: string; children: { slug: string; name: string }[] }
@@ -23,6 +26,12 @@ export interface ProductSummary {
   /** Promoção que vale para quem está vendo ("de/por"); null sem promoção ou quando o preço de membro é menor. */
   promo?: ProductPromo | null;
   sellable: boolean;
+  /** Exclusividade: "box" (só no box, aparece no catálogo sem venda) ou "members" (todo mundo vê, só membro compra). */
+  exclusive?: Exclusive;
+  /** Quem está vendo não pode comprar por causa da exclusividade. */
+  locked?: boolean;
+  /** Boxes em que o produto exclusivo pode vir. */
+  boxes?: { code: string; name: string }[];
 }
 export interface Product extends ProductSummary {
   description: string; conservation: string; skus: SKU[]; images?: string[];

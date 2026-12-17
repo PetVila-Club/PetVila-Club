@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { Product, ProductSummary } from '../api/types';
-import { ProductPicture, ProductRow } from '../components/Cards';
+import { boxesLabel, ProductPicture, ProductRow } from '../components/Cards';
 import { ClubNote } from '../components/Club';
 import { Alert, Spinner } from '../components/common';
 import { SectionBanners } from '../components/CampaignCarousel';
@@ -39,10 +39,15 @@ export default function ProductPage() {
   const promo = !!(sku?.promo_applied && sku.price_cents !== null && sku.list_price_cents !== null && sku.price_cents < sku.list_price_cents);
   const member = !promo && sku && sku.price_cents !== null && sku.list_price_cents !== null && sku.price_cents < sku.list_price_cents;
 
+  // Exclusividades: só no box (não vende avulso) e só membros (quem não é membro vê o convite).
+  const boxOnly = sku?.exclusive === 'box';
+  const membersOnly = sku?.exclusive === 'members';
+  const membersLocked = membersOnly && !!sku?.locked;
+
   const itemName = `${product.name}${sku?.variant_name ? ' · ' + sku.variant_name : ''}`;
   const rate = product.recurring_discount_rate ?? 0;
   // Ração: antes de ir ao carrinho, pergunta se é para receber todo mês.
-  const canRecur = Boolean(product.is_recurring_food && sku?.recurring_price_cents);
+  const canRecur = Boolean(product.is_recurring_food && sku?.recurring_price_cents && !membersLocked);
   // "Comprar" leva direto ao checkout; "Adicionar ao carrinho" deixa a pessoa seguir comprando.
   const put = (recurring: boolean, mode: 'cart' | 'buy' = choosing ?? 'cart') => {
     if (!sku) return;
@@ -67,17 +72,31 @@ export default function ProductPage() {
         <div className="pdp__info">
           <p className="pdp__cat vila-label">{sc?.name ?? product.category.name}</p>
           <h1 className="pdp__name">{product.name}</h1>
-          {sku && promo && (
+          {(boxOnly || membersOnly) && <p className="pdp__excl-flag">{boxOnly ? 'Só no box' : 'Exclusivo para membros'}</p>}
+          {boxOnly && (
+            <div className="pdp__excl">
+              <p className="pdp__excl-title">{boxesLabel(product.boxes)}</p>
+              <p>Este produto não é vendido avulso na loja. Ele chega para quem é membro do Club, dentro do box, junto com outros produtos escolhidos para o seu cão.</p>
+              <Link to="/planos" className="btn vila-button">Assine o Club</Link>
+            </div>
+          )}
+          {sku && !boxOnly && !membersLocked && promo && (
             <PromoPrice listCents={sku.list_price_cents as number} priceCents={sku.price_cents as number} endsAt={sku.promo_ends_at} size="lg" />
           )}
-          {sku && !promo && (
+          {sku && membersLocked && (
+            <p className="pdp__price">
+              <span className="price">{money(sku.member_price_cents ?? sku.list_price_cents)}</span>
+              <span className="badge badge--brand">Preço de membro</span>
+            </p>
+          )}
+          {sku && !boxOnly && !membersLocked && !promo && (
             <p className="pdp__price">
               {member && <span className="price--old">{money(sku.list_price_cents)}</span>}
               <span className="price">{money(sku.price_cents)}</span>
               {member && <span className="badge badge--brand">Preço de membro</span>}
             </p>
           )}
-          {sku && <ClubNote listCents={promo ? sku.price_cents : sku.list_price_cents} memberCents={sku.member_price_cents} promo={promo} />}
+          {sku && !boxOnly && !membersLocked && <ClubNote listCents={promo ? sku.price_cents : sku.list_price_cents} memberCents={sku.member_price_cents} promo={promo} />}
           {product.skus.length > 1 && (
             <fieldset>
               <legend>Variante</legend>
@@ -101,7 +120,16 @@ export default function ProductPage() {
               {sku.net_weight_g ? ` · ${sku.net_weight_g} g` : ''}
             </p>
           )}
-          {sku?.sellable ? (
+          {membersLocked ? (
+            <div className="pdp__excl">
+              <p className="pdp__excl-title">Exclusivo para membros do Club</p>
+              <p>Só quem é membro do Club leva este produto. Assine um box e ele fica liberado para você, com preço de membro na loja toda.</p>
+              <div className="btn-row">
+                <Link to="/planos" className="btn vila-button">Torne-se membro</Link>
+                {!user && <Link to={`/entrar?next=${encodeURIComponent(`/loja/${product.slug}`)}`} className="btn btn--ghost">Já sou membro</Link>}
+              </div>
+            </div>
+          ) : boxOnly ? null : sku?.sellable ? (
             <div className="btn-row">
               <div className="qty" aria-label="Quantidade">
                 <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Diminuir">−</button>

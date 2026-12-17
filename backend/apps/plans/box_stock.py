@@ -39,6 +39,7 @@ def line_stock(line) -> dict:
             "sku_id": sku.pk, "code": sku.code, "name": sku.display_name, "category": sku.product.category.name,
             "available": level.available if level else 0, "reserved": level.reserved if level else 0,
             "cost_cents": sku.cost_cents, "price_cents": sku.price_cents, "weight_g": sku.weight_g,
+            "member_price_cents": sku.member_price_cents, "purpose": sku.purpose,
             "chosen": sku.pk in chosen,
             "profile_ready": bool(sku.attributes_complete and sku.suitable_sizes),
         })
@@ -60,7 +61,7 @@ def line_stock(line) -> dict:
     pool = chosen_in_stock or in_stock
     units = sum(r["available"] for r in pool)
     return {
-        "line_id": line.pk, "label": line.display_name, "quantity": qty,
+        "line_id": line.pk, "label": line.display_name, "quantity": qty, "basis_sku_ids": [r["sku_id"] for r in basis_rows],
         "categories": [c.name for c in line.categories()],
         "products": rows, "chosen": sorted(chosen),
         "in_stock": len(in_stock), "units_available": units,
