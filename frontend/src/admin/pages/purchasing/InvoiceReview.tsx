@@ -27,10 +27,14 @@ export default function InvoiceReview({ id, onClose }: { id: number; onClose: ()
     <>
       {inv.has_xml && <Btn size="sm" variant="ghost" onClick={() => downloadAdminFile(`/purchasing/invoices/${id}/xml/?format=xml`, 'nfe.xml')}>Baixar XML</Btn>}
       {inv.has_pdf && <Btn size="sm" variant="ghost" onClick={() => downloadAdminFile(`/purchasing/invoices/${id}/xml/?format=pdf`, 'danfe.pdf')}>Baixar PDF</Btn>}
-      {inv.can.edit && !inv.is_locked && inv.status !== 'canceled' && (cancelText === null
-        ? <Btn size="sm" variant="ghost" onClick={() => setCancelText('')}>Cancelar importação</Btn>
-        : <span className="adm-row"><input placeholder="Motivo" value={cancelText} onChange={(e) => setCancelText(e.target.value)} />
-          <Btn size="sm" variant="danger" busy={busy} disabled={cancelText.trim().length < 3} onClick={() => act('cancel', { reason: cancelText }, 'Importação cancelada')}>Confirmar</Btn></span>)}
+      {inv.can.cancel && cancelText === null && (
+        <Btn size="sm" variant="ghost" disabled={!!inv.can.cancel_blocker} title={inv.can.cancel_blocker || undefined}
+          onClick={() => setCancelText('')}>{inv.is_locked ? 'Cancelar nota' : 'Cancelar importação'}</Btn>)}
+      {inv.can.cancel && cancelText === null && inv.can.cancel_blocker && <span className="adm-muted">{inv.can.cancel_blocker}</span>}
+      {inv.can.cancel && cancelText !== null && (
+        <span className="adm-row"><input placeholder="Motivo" value={cancelText} onChange={(e) => setCancelText(e.target.value)} />
+          <Btn size="sm" variant="danger" busy={busy} disabled={cancelText.trim().length < 3}
+            onClick={() => act('cancel', { reason: cancelText }, inv.is_locked ? 'Nota cancelada' : 'Importação cancelada')}>Confirmar</Btn></span>)}
       <span className="adm-spacer" />
       {inv.can.edit && !inv.is_locked && <Btn size="sm" busy={busy} onClick={() => act('reprocess', {}, 'Nota reprocessada')}>Reprocessar</Btn>}
       {inv.can.approve && ['approved', 'partial', 'received'].includes(inv.status) && (
