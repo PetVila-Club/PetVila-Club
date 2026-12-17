@@ -151,3 +151,7 @@
   .hdr__in { gap: .25rem; }
   .ftr__signature { padding-top: 2rem; }
 }
+
+/* Link da vitrine de Promoções (só aparece com promoção no ar) */
+.depts__link--promo { color: var(--patinha); }
+.mmenu__promo { color: var(--patinha); }

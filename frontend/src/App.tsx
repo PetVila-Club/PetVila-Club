@@ -15,6 +15,7 @@ import Plans from './pages/Plans';
 import ProductPage from './pages/ProductPage';
 import { Help, NotFound, Privacy, SimulatedPayment, Terms } from './pages/Static';
 import Store from './pages/Store';
+import Promotions from './pages/Promotions';
 import SubscribePlan from './pages/SubscribePlan';
 import SubscriptionConfirmation from './pages/SubscriptionConfirmation';
 import { Addresses, Orders, Payments, Profile, Support } from './pages/vila/Account';
@@ -42,6 +43,7 @@ export default function App() {
               <Route path="planos" element={<Plans />} />
               <Route path="loja" element={<Store />} />
               <Route path="loja/:slug" element={<ProductPage />} />
+              <Route path="promocoes" element={<Promotions />} />
               <Route path="carrinho" element={<Cart />} />
               <Route path="checkout" element={<Checkout />} />
               <Route path="pedido/:id" element={guard(<OrderConfirmation />)} />

@@ -1,4 +1,5 @@
-from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.db.models import Exists, F, OuterRef, Prefetch, Q
+from django.utils import timezone
 from rest_framework import permissions, viewsets
 
 from apps.core.jwt import ScopedJWTAuthentication
@@ -68,6 +69,15 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
         section = self.request.query_params.get("section")
         if section:
             qs = qs.filter(Q(category__slug=section) | Q(category__parent__slug=section))
+        if self.request.query_params.get("promo") == "1":
+            # Vitrine de Promoções: produto com algum SKU da loja em promoção vigente (mesma regra de SKU.promo_active).
+            now = timezone.now()
+            promo_skus = (SKU.objects.filter(product=OuterRef("pk"), purpose__in=STORE_PURPOSES,
+                                             promo_price_cents__isnull=False, price_cents__isnull=False,
+                                             promo_price_cents__lt=F("price_cents"))
+                          .filter(Q(promo_starts_at__isnull=True) | Q(promo_starts_at__lte=now))
+                          .filter(Q(promo_ends_at__isnull=True) | Q(promo_ends_at__gt=now)))
+            qs = qs.filter(Exists(promo_skus))
         if self.request.query_params.get("food") == "1":
             qs = qs.filter(is_recurring_food=True)
         search = self.request.query_params.get("q")

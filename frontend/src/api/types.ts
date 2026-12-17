@@ -194,7 +194,7 @@ export interface HomeBanner {
 }
 
 /** Seções da loja que têm banners próprios no /admin (Banners da store). */
-export type StoreSection = 'home' | 'loja' | 'club' | 'produto' | 'carrinho' | 'ajuda' | 'minha_vila';
+export type StoreSection = 'home' | 'loja' | 'club' | 'produto' | 'carrinho' | 'ajuda' | 'minha_vila' | 'promocoes';
 
 export interface HomeBannersResponse {
   section?: StoreSection;
