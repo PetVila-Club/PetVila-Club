@@ -61,7 +61,7 @@ function General({ q }: { q: string }) {
     <div className="adm-grid">
       <div className="adm-grid adm-grid--kpi">
         <Kpi label="Adquirido no período" value={fmt.money(k.acquired_period_cents)} hint={`${fmt.money(k.acquired_total_cents)} desde o início`} />
-        <Kpi label="Pago no período" value={fmt.money(k.paid_period_cents)} hint={`${fmt.money(k.pending_payment_cents)} em aberto`} />
+        <Kpi label="Pago no período" value={fmt.money(k.paid_period_cents)} hint={`${fmt.money(k.pending_payment_cents)} a pagar hoje, de qualquer data`} />
         <Kpi label="Capital em estoque" value={fmt.money(k.stock_capital_cents)} hint={`${fmt.num(k.stock_units)} un. em ${k.skus_in_stock} SKUs`} />
         <Kpi label="Comprado e não recebido" value={fmt.money(k.pending_receipt_cents)} />
         <Kpi label="CMV no período" value={fmt.money(k.cogs.total_cents)} hint={`loja ${fmt.moneyShort(k.cogs.store_cents)} · ração ${fmt.moneyShort(k.cogs.food_cents)} · boxes ${fmt.moneyShort(k.cogs.boxes_cents)}`} />
