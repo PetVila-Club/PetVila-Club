@@ -132,12 +132,12 @@ export default function Finance() {
                   <tr key={e.code}>
                     <td><div className="adm-cell-title"><span className="adm-box-dot" style={{ background: boxColor(e.code, i) }} />{e.name}</div>
                       <div className="adm-cell-sub">teto {fmt.money(e.max_cost_cents)} · taxa {fmt.pct(e.fee_rate)} · impostos {fmt.pct(e.tax_rate)}</div></td>
-                    <td className="r">{fmt.money(e.reference_cost_cents)}<div className="adm-cell-sub">{e.avg_real_cost_cents !== null ? 'média real' : 'teto (sem histórico)'}</div>
+                    <td className="r">{fmt.money(e.reference_cost_cents)}<div className="adm-cell-sub">{e.reference_cost_basis === 'real' ? 'média real' : e.reference_cost_basis === 'stock' ? 'produtos em estoque' : 'teto (sem histórico)'}</div>
                       {e.per_box_costs_cents > 0 && <div className="adm-cell-sub">+ {fmt.money(e.per_box_costs_cents)} por box</div>}</td>
                     {[1, 3, 6, 12].map((m) => {
                       const p = e.prices.find((x) => x.commitment_months === m);
                       return (
-                        <td key={m}>{p ? <><div className="adm-num">{fmt.money(p.price_cents)}</div><MarginBar value={p.margin} />
+                        <td key={m}>{p ? <><div className="adm-num">{fmt.money(p.price_cents)}</div><MarginBar value={p.margin} target={(e.target_margin_bp ?? 3000) / 10000} />
                           <div className="adm-cell-sub">{fmt.money(p.contribution_cents)} por box</div></> : <span className="adm-muted">—</span>}</td>
                       );
                     })}

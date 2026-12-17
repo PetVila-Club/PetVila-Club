@@ -85,6 +85,10 @@ def test_pricing_api_modalities_alerts_and_simulation(auth, staff):
     assert care.current_offer().price_for(12) == offer.price_for(12)  # nada publicado muda
     target = client.post("/api/v1/admin/pricing/plans/", {"target_margin_bp": 4000}, format="json").json()
     assert target["target_margin_bp"] == 4000
+    # A meta nova chega na tela Boxes e preços (barra de margem da nova tabela de preços)
+    from apps.backoffice import finance
+
+    assert all(e["target_margin_bp"] == 4000 for e in finance.plan_economics())
 
 
 def test_finance_proposes_offer_and_manager_approves(auth, staff):
