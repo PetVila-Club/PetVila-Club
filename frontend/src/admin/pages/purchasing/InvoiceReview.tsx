@@ -15,6 +15,7 @@ export default function InvoiceReview({ id, onClose }: { id: number; onClose: ()
   const [tab, setTab] = useState<Tab>('itens');
   const { busy, run } = useAction();
   const [cancelText, setCancelText] = useState<string | null>(null);
+  const [issued, setIssued] = useState<string | null>(null);
   useEffect(() => { if (loaded) setInv(loaded); }, [loaded]);
 
   const act = (verb: string, body: unknown = {}, ok?: string) =>
@@ -56,7 +57,15 @@ export default function InvoiceReview({ id, onClose }: { id: number; onClose: ()
             {inv.environment === '2' && <Badge tone="danger">Homologação</Badge>}
             {inv.source === 'pdf' && <Badge tone="warn">Lida do PDF</Badge>}
             <span className="adm-muted">Emissão {fmt.date(inv.issued_at)} · {fmt.money(inv.total_cents)} · chave <span className="adm-code">{inv.access_key}</span></span>
+            {inv.can.edit_issued_at && (issued === null
+              ? <Btn size="sm" variant="ghost" onClick={() => setIssued(inv.issued_at ? String(inv.issued_at).slice(0, 10) : '')}>
+                {inv.issued_at ? 'Corrigir data de emissão' : 'Informar data de emissão'}</Btn>
+              : <span className="adm-row"><input type="date" aria-label="Data de emissão" value={issued} onChange={(e) => setIssued(e.target.value)} />
+                <Btn size="sm" busy={busy} disabled={!issued}
+                  onClick={() => run(async () => { setInv(await adminApi.patch<InvoiceDetail>(`/purchasing/invoices/${inv.id}/`, { issued_at: issued })); setIssued(null); }, 'Data de emissão salva')}>Salvar</Btn>
+                <Btn size="sm" variant="ghost" onClick={() => setIssued(null)}>Voltar</Btn></span>)}
           </div>
+          {!inv.issued_at && inv.status !== 'error' && <div className="adm-callout adm-callout--warn">Nota sem data de emissão: ela entra no total "desde o início" da Central de Custos, mas em nenhum período. Informe a data acima.</div>}
           {inv.status === 'error' && <div className="adm-callout adm-callout--danger">{inv.error} {inv.can.edit && 'Corrija o que for preciso e clique em Reprocessar.'}</div>}
           {inv.warnings.length > 0 && <div className="adm-callout adm-callout--warn">{inv.warnings.map((w) => <div key={w}>{w}</div>)}</div>}
           {!inv.supplier_id && inv.status !== 'error' && (

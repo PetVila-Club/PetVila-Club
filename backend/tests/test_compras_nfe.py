@@ -645,3 +645,22 @@ def test_new_products_go_live_when_bulk_approved_and_published(ready, staff, aut
         assert s.price_cents and s.product.is_active and s.is_active and s.sellable_in_store
         assert s.missing_sale_data() == [] and "peso" in s.recommended_data()
     assert PriceProposal.objects.filter(pk__in=ids, status="published").count() == 2
+
+
+def test_issued_at_can_be_filled_when_missing(ready, auth, staff):
+    inv = _import(staff["financeiro"], build([{"name": "Bola"}]))
+    services.approve(inv, staff["financeiro"])
+    client = auth(staff["gestor"])
+    # Nota com data vinda do XML: não editável
+    assert client.get(f"{URL}/invoices/{inv.pk}/").json()["can"]["edit_issued_at"] is False
+    assert client.patch(f"{URL}/invoices/{inv.pk}/", {"issued_at": "2026-12-01"}, format="json").status_code == 400
+    PurchaseInvoice.objects.filter(pk=inv.pk).update(issued_at=None)
+    assert client.get(f"{URL}/invoices/{inv.pk}/").json()["can"]["edit_issued_at"] is True
+    r = client.patch(f"{URL}/invoices/{inv.pk}/", {"issued_at": "2026-12-01"}, format="json")
+    assert r.status_code == 200 and r.json()["issued_at"].startswith("2026-12-01")
+    inv.refresh_from_db()
+    assert inv.status == "approved" and timezone.localtime(inv.issued_at).date().isoformat() == "2026-12-01"
+    assert client.patch(f"{URL}/invoices/{inv.pk}/", {"issued_at": "2999-01-01"}, format="json").status_code == 400
+    # Entra no período da Central
+    k = client.get(f"{URL}/central/?from=2026-12-01&to=2026-12-01").json()["kpis"]
+    assert k["acquired_period_cents"] > 0

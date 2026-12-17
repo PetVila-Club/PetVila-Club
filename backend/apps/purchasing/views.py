@@ -143,6 +143,7 @@ def _invoice_detail(inv: PurchaseInvoice, user) -> dict:
                 "approve": has_role(user, *services.IMPORT_ROLES),
                 "receive": has_role(user, *services.RECEIVE_ROLES),
                 # Nota aprovada também pode ser cancelada, depois de estornar recebimentos e reabrir contas pagas.
+                "edit_issued_at": has_role(user, *services.IMPORT_ROLES) and services.can_edit_issued_at(inv),
                 "cancel": has_role(user, *services.IMPORT_ROLES) and inv.status != PurchaseInvoice.Status.CANCELED,
                 "cancel_blocker": _cancel_blocker(inv)},
     }
