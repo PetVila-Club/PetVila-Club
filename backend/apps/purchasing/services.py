@@ -812,9 +812,40 @@ def bulk_update(invoice: PurchaseInvoice, item_ids: list[int], data: dict, user)
     return invoice
 
 
-def update_invoice(invoice: PurchaseInvoice, data: dict, user) -> PurchaseInvoice:
-    """Rateio e custos de aquisição fora da nota (frete do CT-e etc.)."""
+def can_edit_issued_at(invoice: PurchaseInvoice) -> bool:
+    """Data de emissão editável quando a leitura não trouxe a data ou veio do PDF (o XML é a fonte oficial)."""
+    return invoice.status != PurchaseInvoice.Status.CANCELED and (invoice.issued_at is None or invoice.source == "pdf")
+
+
+def update_issued_at(invoice: PurchaseInvoice, value, user) -> PurchaseInvoice:
+    """Corrige a data de emissão. Só muda relatórios por período (Central de Custos); estoque, custo e contas não mudam."""
+    from datetime import datetime, time
+
+    from django.utils.dateparse import parse_date
+
     require_role(user, *IMPORT_ROLES)
+    if not can_edit_issued_at(invoice):
+        raise DomainError("A data de emissão desta nota veio do XML e não pode ser alterada.")
+    day = parse_date(str(value or ""))
+    if not day:
+        raise DomainError("Informe a data de emissão no formato AAAA-MM-DD.")
+    if day > timezone.localdate():
+        raise DomainError("A data de emissão não pode ser no futuro.")
+    before = invoice.issued_at
+    invoice.issued_at = timezone.make_aware(datetime.combine(day, time(12)))
+    invoice.save(update_fields=["issued_at", "updated_at"])
+    audit(user, "purchase_invoice_issued_at_changed", invoice,
+          changes={"antes": before.isoformat() if before else None, "depois": day.isoformat()})
+    return invoice
+
+
+def update_invoice(invoice: PurchaseInvoice, data: dict, user) -> PurchaseInvoice:
+    """Rateio e custos de aquisição fora da nota (frete do CT-e etc.). A data de emissão tem regra própria."""
+    require_role(user, *IMPORT_ROLES)
+    if "issued_at" in data:
+        update_issued_at(invoice, data["issued_at"], user)
+        if set(data) == {"issued_at"}:
+            return invoice
     if invoice.is_locked:
         raise DomainError("Nota aprovada: o custo só muda por estorno.")
     fields = []
