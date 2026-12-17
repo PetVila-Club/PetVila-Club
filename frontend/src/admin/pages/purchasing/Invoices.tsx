@@ -93,7 +93,8 @@ export default function Invoices() {
       <div className="adm-row adm-section" style={{ flexWrap: 'wrap' }}>
         <input className="adm-search" type="search" placeholder="Número, chave ou fornecedor" value={q} onChange={(e) => setQ(e.target.value)} />
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Situação">
-          <option value="">Todas as situações</option>
+          <option value="">Todas, menos canceladas</option>
+          <option value="all">Todas, com canceladas</option>
           {data?.statuses.map((s) => <option key={s.value} value={s.value}>{s.label}{data.status_counts[s.value] ? ` (${data.status_counts[s.value]})` : ''}</option>)}
         </select>
         <select value={supplier} onChange={(e) => setSupplier(e.target.value)} aria-label="Fornecedor">

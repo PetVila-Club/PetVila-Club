@@ -187,8 +187,13 @@ def invoices(request):
     qs = (PurchaseInvoice.objects.select_related("supplier", "imported_by").defer("xml_content", "pdf_content")
           .annotate(n_items=Count("items")))
     p = request.query_params
-    if p.get("status"):
+    if p.get("status") == "all":
+        pass
+    elif p.get("status"):
         qs = qs.filter(status=p["status"])
+    else:
+        # Lista padrão: nota cancelada sai da vista (continua guardada; filtro "Cancelada" ou "Todas, com canceladas").
+        qs = qs.exclude(status=PurchaseInvoice.Status.CANCELED)
     if p.get("supplier"):
         qs = qs.filter(supplier_id=p["supplier"])
     if p.get("q"):

@@ -523,14 +523,24 @@ def test_payables_from_duplicates_dedupe_and_manual_payment(ready, staff, auth):
     assert listed["summary"]["open_cents"] == 1000
 
 
-def test_cancel_invoice_cancels_open_payables(ready, staff):
+def test_cancel_invoice_cancels_open_payables(ready, auth, staff):
     inv = _import(staff["financeiro"], build([{"name": "Bola"}]))
     services.approve(inv, staff["financeiro"])
     # Nota aprovada mostra o botão de cancelar na tela (antes só aparecia em conferência)
     can = auth(staff["gestor"]).get(f"{URL}/invoices/{inv.pk}/").json()["can"]
+    before = auth(staff["gestor"]).get(f"{URL}/central/").json()["kpis"]
+    total = Payable.objects.get(invoice=inv).amount_cents
+    acquired = sum(i.effective_total_cents for i in inv.items.exclude(action="ignore"))
+    assert total > 0 and acquired > 0
     assert can["cancel"] is True and can["cancel_blocker"] == ""
     services.cancel(inv, staff["gestor"], "Nota devolvida")
     assert auth(staff["gestor"]).get(f"{URL}/invoices/{inv.pk}/").json()["can"]["cancel"] is False
+    # Cancelada sai da lista padrão e dos totais da Central; continua no filtro próprio
+    ids = lambda q: [r["id"] for r in auth(staff["gestor"]).get(f"{URL}/invoices/{q}").json()["invoices"]]
+    assert inv.pk not in ids("") and inv.pk in ids("?status=canceled") and inv.pk in ids("?status=all")
+    after = auth(staff["gestor"]).get(f"{URL}/central/").json()["kpis"]
+    assert after["acquired_total_cents"] == before["acquired_total_cents"] - acquired
+    assert after["pending_payment_cents"] == before["pending_payment_cents"] - total
     assert Payable.objects.get(invoice=inv).status == "canceled"
     assert PurchaseInvoice.objects.get(pk=inv.pk).status == "canceled"
 
