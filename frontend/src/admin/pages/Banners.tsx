@@ -30,7 +30,7 @@ export const BANNER_SECTIONS: { value: StoreSection; path: string; label: string
   { value: 'produto', path: 'produto', label: 'Produto', where: 'Em todas as páginas de produto, numa faixa abaixo do produto, antes de “Você também pode gostar”.', empty: 'Sem banner no ar, a faixa não aparece.' },
   { value: 'carrinho', path: 'carrinho', label: 'Carrinho', where: 'No carrinho, numa faixa abaixo dos itens (e abaixo do aviso de carrinho vazio).', empty: 'Sem banner no ar, a faixa não aparece.' },
   { value: 'ajuda', path: 'ajuda', label: 'Ajuda', where: 'No topo da página de Ajuda, no lugar do cabeçalho.', empty: 'Sem banner no ar, a página mostra o cabeçalho padrão “Como podemos ajudar?”.' },
-  { value: 'promocoes', path: 'promocoes', label: 'Promoções', where: 'No topo da vitrine de Promoções (/promocoes), a página que junta sozinha todos os produtos com preço promocional vigente.', empty: 'Sem banner no ar, a vitrine mostra o cabeçalho padrão “Promoções da Vila”.' },
+  { value: 'promocoes', path: 'promocoes', label: 'Promoções', where: 'No topo da vitrine de Promoções (/promocoes), a página que junta sozinha todos os produtos com preço promocional vigente.', empty: 'Sem banner no ar, a vitrine mostra o cabeçalho padrão “Promoções da Vila”. Para usar o mesmo banner da Home, abra a aba Home e use “Copiar para… Promoções”.' },
   { value: 'minha_vila', path: 'minha-vila', label: 'Minha Vila', where: 'Na área do cliente, numa faixa logo abaixo do “Oi, nome”. Bom para recados aos assinantes.', empty: 'Sem banner no ar, a faixa não aparece.' },
 ];
 type ColorField = 'bg_color' | 'text_color' | 'emphasis_color' | 'button_color' | 'button_text_color';
@@ -135,6 +135,15 @@ export default function Banners({ section = 'home' }: { section?: StoreSection }
   };
   const setAutoplay = (seconds: number) => run(async () => list.setData(await adminApi.post<AdminHomeBanners>('/home-banners/autoplay/', { ...scope, seconds })),
     seconds ? `Os banners passam sozinhos a cada ${seconds} segundos` : 'Passagem automática desligada');
+  // Copiar para…: cria um banner igual (textos, cores, fotos, período) em outra aba, editável à parte.
+  const copyTo = (b: AdminHomeBanner, target: string) => {
+    const [to, dept = ''] = target.split(':');
+    const where = BANNER_SECTIONS.find((s) => s.value === to)?.label ?? to;
+    run(async () => {
+      await adminApi.post(`/home-banners/${b.id}/copy/`, { section: to, department: dept });
+      await list.reload();
+    }, to === section && dept === scope.department ? 'Banner duplicado nesta aba' : `Banner copiado para ${where}. Edite a cópia lá, se quiser.`);
+  };
   const toggle = (b: AdminHomeBanner) => run(async () => { await adminApi.patch(`/home-banners/${b.id}/`, { is_active: !b.is_active }); await list.reload(); },
     b.is_active ? 'Banner desativado' : 'Banner ativado');
   const newBanner = () => setDraft({ name: '', section: scope.section, department: scope.department, is_active: true, theme: 'patinha', visual: 'boxes', title: '', emphasis: '', intro: '', description: '', cta_label: '', cta_url: '/loja', secondary_label: '', secondary_url: '', image_alt: '', product: null, campaign: null, starts_at: null, ends_at: null });
@@ -206,6 +215,14 @@ export default function Banners({ section = 'home' }: { section?: StoreSection }
                           <Btn size="sm" onClick={() => toggle(b)} disabled={busy}>{b.is_active ? 'Desativar' : 'Ativar'}</Btn>
                           <Btn size="sm" variant="ghost" disabled={busy || i === 0} onClick={() => move(i, i - 1)} aria-label={`Subir ${b.name}`} title="Mostrar antes">↑</Btn>
                           <Btn size="sm" variant="ghost" disabled={busy || i === banners.length - 1} onClick={() => move(i, i + 1)} aria-label={`Descer ${b.name}`} title="Mostrar depois">↓</Btn>
+                          <select className="adm-btn adm-btn--default adm-btn--sm adm-banner-copy" value="" disabled={busy}
+                            aria-label={`Copiar ${b.name} para outra aba`} onChange={(e) => e.target.value && copyTo(b, e.target.value)}>
+                            <option value="">Copiar para…</option>
+                            {BANNER_SECTIONS.map((s) => (
+                              <option key={s.value} value={s.value}>{s.value === section && !scope.department ? `${s.label} (duplicar aqui)` : s.label}</option>
+                            ))}
+                            {(list.data?.departments || []).map((d) => <option key={d.slug} value={`loja:${d.slug}`}>Loja · {d.name}</option>)}
+                          </select>
                         </div>
                       )}
                     </div>
