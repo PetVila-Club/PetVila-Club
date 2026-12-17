@@ -41,7 +41,8 @@ export default function Plans() {
 
 /** Preço mensal de cada box por modalidade. Quanto maior a fidelidade, menor a mensalidade. */
 function PriceTable({ plans }: { plans: Plan[] }) {
-  const months = [1, 3, 6, 12];
+  // Só as modalidades que algum box vende na loja (as desligadas no /admin não vêm na API).
+  const months = [1, 3, 6, 12].filter((m) => plans.some((p) => p.offer?.prices.some((x) => x.commitment_months === m)));
   return (
     <section className="price-table card" aria-labelledby="price-table-title">
       <h2 id="price-table-title">Mensalidade por modalidade</h2>

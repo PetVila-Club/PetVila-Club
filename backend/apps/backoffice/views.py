@@ -594,6 +594,7 @@ def _plan_payload(plan, econ_by_plan: dict) -> dict:
     return {"id": plan.pk, "code": plan.code, "stock": stock_summary, "name": plan.name, "tagline": plan.tagline, "purpose": plan.purpose,
             "description": plan.description, "max_cost_cents": plan.max_cost_cents, "highlight": plan.highlight,
             "is_active": plan.is_active, "base_item_count": plan.base_item_count,
+            "hidden_commitments": sorted(plan.hidden_commitments or []),
             "box_weight_g": plan.box_weight_g,
             "box_length_cm": str(plan.box_length_cm) if plan.box_length_cm is not None else None,
             "box_width_cm": str(plan.box_width_cm) if plan.box_width_cm is not None else None,
@@ -634,6 +635,23 @@ def _positive_cm(value, field):
     return number
 
 
+def _hidden_commitments(plan, value) -> list[int]:
+    """Modalidades fora da loja. Pelo menos uma modalidade da oferta publicada precisa continuar à venda."""
+    from apps.plans.models import COMMITMENT_LABELS
+
+    try:
+        hidden = sorted({int(m) for m in (value or [])})
+    except (TypeError, ValueError):
+        raise DomainError("Modalidade inválida.") from None
+    if any(m not in COMMITMENT_LABELS for m in hidden):
+        raise DomainError("Modalidade inválida.")
+    offer = plan.current_offer()
+    options = [row["commitment_months"] for row in offer.price_table()] if offer else list(COMMITMENT_LABELS)
+    if options and all(m in hidden for m in options):
+        raise DomainError("Deixe pelo menos uma modalidade à venda. Para tirar o box da loja, desmarque \"Ativo para venda\".")
+    return hidden
+
+
 class PlanAdminViewSet(viewsets.ViewSet):
     def list(self, request):
         require_role(request.user, *ALL_STAFF)
@@ -650,6 +668,10 @@ class PlanAdminViewSet(viewsets.ViewSet):
         editable = ["name", "tagline", "purpose", "description", "max_cost_cents", "highlight", "is_active", "base_item_count",
                     "box_weight_g", "box_length_cm", "box_width_cm", "box_height_cm"]
         changes = {}
+        if "hidden_commitments" in request.data:
+            hidden = _hidden_commitments(plan, request.data["hidden_commitments"])
+            changes["hidden_commitments"] = [sorted(plan.hidden_commitments or []), hidden]
+            plan.hidden_commitments = hidden
         for field in editable:
             if field in request.data:
                 value = request.data[field]

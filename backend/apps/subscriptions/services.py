@@ -125,6 +125,9 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
         raise ConflictError("As condições do plano foram atualizadas. Revise antes de confirmar.", code="offer_changed")
     if offer.commitment_options and commitment_months not in offer.commitment_options:
         raise DomainError("Escolha um ciclo de permanência válido.")
+    if not plan.sells_commitment(commitment_months):
+        raise DomainError("Esta modalidade não está disponível para novas assinaturas. Escolha outra.",
+                          code="commitment_unavailable")
     if not dog_ids:
         raise DomainError("Selecione ao menos um cão.")
     dogs = list(user.dogs.filter(pk__in=dog_ids, is_active=True))

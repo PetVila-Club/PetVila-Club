@@ -288,6 +288,10 @@ line.adm-axis-zero { stroke: #cfc3b5; stroke-width: 1; }
 .adm-price-cell { background: var(--a-surface-2); border: 1px solid var(--a-line); border-radius: 10px; padding: 0.55rem 0.65rem; display: grid; gap: 0.15rem; }
 .adm-price-cell span { font-size: 0.75rem; color: var(--a-ink-3); }
 .adm-price-cell strong { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.adm-price-cell--off { opacity: 0.55; border-style: dashed; }
+.adm-price-cell--off strong { text-decoration: line-through; }
+.adm-price-cell__toggle { font-size: 0.75rem; margin-top: 0.2rem; }
+.adm-price-cell--off .adm-price-cell__toggle { opacity: 1; }
 .adm-box-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 0.45rem; vertical-align: baseline; }
 @media (max-width: 600px) {
   .adm-grid--kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }

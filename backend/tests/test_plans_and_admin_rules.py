@@ -44,7 +44,8 @@ def test_public_plan_api_shows_three_boxes_with_price_table_and_no_internal_cost
     assert data["care"]["offer"]["from_price_cents"] == 19990
     assert data["care"]["offer"]["shipping_cents"] == 0
     raw = api.get("/api/v1/plans/").content.decode()
-    for internal in ("max_cost", "cost_cents", "base_item_count", "total_items", "quantity", "internal_notes"):
+    # Desde 17/12/2026 (Felipe) a loja mostra a quantidade de cada vaga; custo, teto e produtos seguem internos.
+    for internal in ("max_cost", "cost_cents", "base_item_count", "internal_notes", "skus"):
         assert internal not in raw
     assert data["happy"]["composition"]["categories"] == ["Brinquedos", "Mordedor resistente"]
     assert data["essential"]["composition"]["categories"] == ["Higiene", "Complemento alimentar", "Mordedor"]

@@ -34,6 +34,11 @@ class Plan(TimeStampedModel):
     box_length_cm = models.DecimalField("comprimento da caixa (cm)", max_digits=6, decimal_places=1, null=True, blank=True)
     box_width_cm = models.DecimalField("largura da caixa (cm)", max_digits=6, decimal_places=1, null=True, blank=True)
     box_height_cm = models.DecimalField("altura da caixa (cm)", max_digits=6, decimal_places=1, null=True, blank=True)
+    hidden_commitments = models.JSONField(
+        "modalidades fora da loja", default=list, blank=True,
+        help_text="Meses das modalidades (1, 3, 6, 12) que não aparecem na loja nem no checkout. "
+                  "Assinaturas já contratadas nessas modalidades não mudam.",
+    )
     highlight = models.BooleanField("destaque", default=False)
     extras = models.JSONField("destaques extras (ex.: Originals)", default=list, blank=True)
     is_active = models.BooleanField("ativo", default=True)
@@ -55,6 +60,14 @@ class Plan(TimeStampedModel):
             .order_by("-valid_from", "-version")
             .first()
         )
+
+    def sells_commitment(self, commitment_months: int | None) -> bool:
+        """A modalidade está à venda na loja? Sem modalidade informada vale o Mensal (1)."""
+        return (commitment_months or 1) not in (self.hidden_commitments or [])
+
+    def store_price_table(self, offer: "OfferVersion") -> list[dict]:
+        """Tabela de preços da oferta só com as modalidades ligadas para a loja."""
+        return [row for row in offer.price_table() if self.sells_commitment(row["commitment_months"])]
 
     def current_composition(self, at=None) -> "CompositionVersion | None":
         at = at or timezone.now()

@@ -32,6 +32,12 @@ export default function Plans() {
       verb === 'approve' ? 'Oferta aprovada' : verb === 'publish' ? 'Oferta publicada' : 'Oferta arquivada');
   };
 
+  const toggleModality = (p: AdminPlan, m: number) => {
+    const hidden = p.hidden_commitments.includes(m) ? p.hidden_commitments.filter((x) => x !== m) : [...p.hidden_commitments, m];
+    run(async () => { await adminApi.patch(`/plans/${p.id}/`, { hidden_commitments: hidden }); reload(); },
+      p.hidden_commitments.includes(m) ? `${LABEL[m]} de volta na loja` : `${LABEL[m]} fora da loja`);
+  };
+
   const compAction = (id: number, verb: 'submit' | 'approve' | 'publish' | 'clone') =>
     run(async () => { await adminApi.post(`/compositions/${id}/${verb}/`); reload(); },
       { submit: 'Enviada para revisão', approve: 'Composição aprovada', publish: 'Composição publicada', clone: 'Rascunho criado' }[verb]);
@@ -74,17 +80,25 @@ export default function Plans() {
                   {MODALITIES.map((m) => {
                     const price = current?.prices.find((x) => x.commitment_months === m)?.price_cents;
                     const e = econ?.prices.find((x) => x.commitment_months === m);
+                    const off = p.hidden_commitments.includes(m);
                     return (
-                      <div key={m} className="adm-price-cell">
+                      <div key={m} className={`adm-price-cell${off ? ' adm-price-cell--off' : ''}`}>
                         <span>{LABEL[m]}</span>
                         <strong>{price ? fmt.money(price) : '—'}</strong>
                         {e && <MarginBar value={e.margin} target={boxTarget(econ)} />}
+                        {price ? (
+                          <label className="adm-check adm-price-cell__toggle" title="Mostrar esta modalidade na página do box e no checkout">
+                            <input type="checkbox" checked={!off} disabled={!gestor || busy} onChange={() => toggleModality(p, m)} />
+                            {off ? 'Fora da loja' : 'Na loja'}
+                          </label>
+                        ) : null}
                       </div>
                     );
                   })}
                 </div>
                 <p className="adm-note" style={{ margin: '0.5rem 0 0.75rem' }}>
                   {current ? `Oferta v${current.version} publicada em ${fmt.date(current.valid_from)}.` : 'Sem oferta publicada.'} Margem de contribuição teórica por box.
+                  {' '}Desmarque “Na loja” para tirar a modalidade da página do box e do checkout; quem já assinou nela não muda.
                 </p>
 
                 {pending.length > 0 && (

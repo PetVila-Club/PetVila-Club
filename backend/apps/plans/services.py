@@ -282,7 +282,7 @@ def recommend_plan_for_cart(lines) -> dict | None:
         "tagline": plan.tagline,
         "highlight": plan.highlight,
         "price_cents": offer.price_cents,
-        "from_price_cents": min(row["price_cents"] for row in offer.price_table()) if offer.price_table() else offer.price_cents,
+        "from_price_cents": min((row["price_cents"] for row in plan.store_price_table(offer)), default=offer.price_cents),
         "matches_cart": score > 0,
         "top_item": top.sku.product.name,
         "department_slug": dept_slug,
