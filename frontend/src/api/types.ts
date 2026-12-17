@@ -8,14 +8,20 @@ export interface SKU {
   contains: Tag[]; suitable_sizes: string[];
   /** Ração que pode virar pedido recorrente mensal: preço por unidade com o desconto de recorrência. */
   recurring_price_cents?: number | null; recurring_member_price_cents?: number | null; promo_active?: boolean;
+  /** A promoção é o preço que vale para quem está vendo: a loja mostra o preço cheio riscado. */
+  promo_applied?: boolean; promo_ends_at?: string | null;
 }
 
 export interface StoreCategoryRef { slug: string; name: string; parent: { slug: string; name: string } | null }
 export interface Department { shortcut_icon?: string | null; slug: string; name: string; children: { slug: string; name: string }[] }
 
+export interface ProductPromo { list_price_cents: number; price_cents: number; off_pct: number; ends_at: string | null }
+
 export interface ProductSummary {
   id: number; slug: string; name: string; short_description: string; category: Category; store_category: StoreCategoryRef | null; picture: string;
   is_recurring_food: boolean; is_originals: boolean; from_price_cents: number | null; from_list_price_cents: number | null; from_member_price_cents: number | null; on_promo?: boolean;
+  /** Promoção que vale para quem está vendo ("de/por"); null sem promoção ou quando o preço de membro é menor. */
+  promo?: ProductPromo | null;
   sellable: boolean;
 }
 export interface Product extends ProductSummary {
@@ -69,6 +75,7 @@ export interface Payment {
 export interface QuoteLine {
   sku_id: number; sku_code: string; name: string; quantity: number; list_price_cents: number; unit_price_cents: number;
   total_cents: number; member_unit_price_cents: number; available: number; promo_active?: boolean;
+  promo_applied?: boolean; promo_ends_at?: string | null;
   /** Preço por unidade se o item virar pedido recorrente mensal; null quando o produto não permite. */
   recurring_unit_price_cents?: number | null;
 }

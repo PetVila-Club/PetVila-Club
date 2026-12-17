@@ -4,6 +4,7 @@ import { useAuth } from '../lib/auth';
 import { departmentOf, hueFor, productLabel } from '../lib/departments';
 import { money } from '../lib/format';
 import { DogArt } from './Brand';
+import { PromoPrice, PromoTag } from './PromoPrice';
 import './cards.css';
 
 
@@ -21,9 +22,13 @@ export function ProductPicture({ product, large = false }: { product: ProductSum
 /** Preço da vitrine: quem é membro vê o preço de membro aplicado; quem não é vê quanto pagaria no Club. */
 export function ProductCard({ product }: { product: ProductSummary }) {
   const { user } = useAuth();
-  const memberApplied = product.from_price_cents !== null && product.from_list_price_cents !== null
+  const promo = product.promo ?? null;
+  // Preço de membro valendo (sem promoção, ou com promoção pior que o preço de membro).
+  const memberApplied = !promo && product.from_price_cents !== null && product.from_list_price_cents !== null
     && product.from_price_cents < product.from_list_price_cents;
-  const memberOffer = !memberApplied && !user?.is_member && product.from_member_price_cents !== null;
+  const shown = promo ? promo.price_cents : product.from_price_cents;
+  const memberOffer = !memberApplied && !user?.is_member && product.from_member_price_cents !== null
+    && shown !== null && product.from_member_price_cents < shown;
 
   return (
     <article className="pcard">
@@ -31,7 +36,8 @@ export function ProductCard({ product }: { product: ProductSummary }) {
         <div className="pcard__media">
           <ProductPicture product={product} />
           <div className="pcard__flags">
-            {product.on_promo && <span className="flag">Promoção</span>}
+            {promo && <span className="flag flag--promo">Promoção</span>}
+            {promo && <PromoTag off={promo.off_pct} />}
             {product.is_recurring_food && <span className="flag">Receba todo mês</span>}
             {!product.sellable && <span className="flag flag--off">Esgotado</span>}
           </div>
@@ -39,11 +45,15 @@ export function ProductCard({ product }: { product: ProductSummary }) {
         <div className="pcard__body">
           <p className="pcard__cat">{productLabel(product)}</p>
           <h3 className="pcard__name">{product.name}</h3>
-          <div className="pcard__price">
-            {memberApplied && <span className="price--old">{money(product.from_list_price_cents)}</span>}
-            <span className="price">{money(product.from_price_cents)}</span>
-          </div>
-          {memberApplied && <p className="pcard__club">{product.on_promo ? 'Preço promocional' : 'Seu preço de membro'}</p>}
+          {promo ? (
+            <PromoPrice listCents={promo.list_price_cents} priceCents={promo.price_cents} endsAt={promo.ends_at} tag={false} />
+          ) : (
+            <div className="pcard__price">
+              {memberApplied && <span className="price--old">{money(product.from_list_price_cents)}</span>}
+              <span className="price">{money(product.from_price_cents)}</span>
+            </div>
+          )}
+          {memberApplied && <p className="pcard__club">Seu preço de membro</p>}
           {memberOffer && (
             <p className="pcard__club"><b>{money(product.from_member_price_cents)}</b> para membros do Club</p>
           )}

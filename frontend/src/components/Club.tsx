@@ -43,9 +43,10 @@ export function ClubBand() {
 }
 
 /** Caixa compacta na página de produto: quanto o membro paga e como virar membro. */
-export function ClubNote({ listCents, memberCents }: { listCents: number | null; memberCents: number | null }) {
+export function ClubNote({ listCents, memberCents, promo = false }: { listCents: number | null; memberCents: number | null; promo?: boolean }) {
   const { user } = useAuth();
   if (user?.is_member) {
+    if (promo) return null; // a promoção ficou abaixo do preço de membro: é ela que está valendo
     return memberCents ? <p className="club-note club-note--on">Você é membro: o preço de membro já está aplicado.</p> : null;
   }
   if (!memberCents || listCents === null || memberCents >= listCents) {

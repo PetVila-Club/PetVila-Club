@@ -1,0 +1,24 @@
+/* Preço promocional no estilo campanha: preço cheio riscado, preço novo em laranja patinha e selo de desconto. */
+.promo-price { display: grid; gap: 0.1rem; justify-items: start; }
+.promo-price__from { font-size: var(--step--1); color: var(--ink-soft); }
+.promo-price__from s { text-decoration-thickness: 2px; text-decoration-color: var(--patinha); }
+.promo-price__row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.15rem 0.45rem; }
+.promo-price__by { font-size: var(--step--1); font-weight: 700; color: var(--patinha); }
+.promo-price__now { color: var(--patinha); font-weight: 800; letter-spacing: -0.02em; line-height: 1.05; font-size: 1.4rem; }
+.promo-price__note { font-size: 0.72rem; font-weight: 600; color: var(--terra); }
+.promo-price--lg .promo-price__now { font-size: clamp(2.2rem, 3.4vw, 2.9rem); }
+.promo-price--lg .promo-price__from { font-size: var(--step-0); }
+.promo-price--lg .promo-price__note { font-size: var(--step--1); }
+.promo-price--sm .promo-price__now { font-size: var(--step-0); }
+.promo-price--sm .promo-price__note { display: none; }
+
+.promo-tag {
+  display: inline-flex; align-items: center; padding: 0.18rem 0.5rem; border-radius: 999px;
+  background: var(--patinha); color: #fff; font-weight: 800; font-size: 0.78rem; letter-spacing: 0.02em; line-height: 1.2;
+}
+.flag--promo { background: var(--patinha); color: #fff; font-size: 0.78rem; }
+
+/* Linhas do carrinho/checkout */
+.promo-line:not(.summary__row) { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.4rem; }
+.promo-line s { color: var(--ink-soft); text-decoration-color: var(--patinha); }
+.promo-line strong { color: var(--patinha); }

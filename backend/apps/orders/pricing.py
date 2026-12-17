@@ -76,6 +76,20 @@ def unit_price(sku: SKU, member: bool, promo: bool = True) -> int:
     return price
 
 
+def promo_applied(sku: SKU, member: bool) -> bool:
+    """A promoção é o que está valendo para esta pessoa (e não o preço de membro, quando ele é menor)."""
+    if sku.price_cents is None or not sku.promo_active():
+        return False
+    return unit_price(sku, member) == sku.promo_price_cents
+
+
+def promo_off_pct(list_cents: int, price_cents: int) -> int:
+    """Desconto em % arredondado para baixo: nunca anuncia mais do que dá."""
+    if not list_cents or price_cents >= list_cents:
+        return 0
+    return (list_cents - price_cents) * 100 // list_cents
+
+
 def recurring_discount_rate() -> float:
     """Desconto de recorrência da ração, configurado no /admin (Campanhas e cupons > Recorrência)."""
     try:
@@ -135,6 +149,8 @@ class QuoteLine:
             "total_cents": self.total_cents,
             "member_unit_price_cents": self.member_unit_price_cents,
             "promo_active": self.sku.promo_active(),
+            "promo_applied": self.sku.promo_active() and self.unit_price_cents == self.sku.promo_price_cents,
+            "promo_ends_at": self.sku.promo_ends_at.isoformat() if self.sku.promo_active() and self.sku.promo_ends_at else None,
             "available": self.sku.available_quantity(),
             # Ração que pode virar pedido recorrente mensal: preço por unidade com o desconto de recorrência.
             "recurring_unit_price_cents": recurring_unit_price(self.sku, self.member) if recurring_eligible(self.sku) else None,

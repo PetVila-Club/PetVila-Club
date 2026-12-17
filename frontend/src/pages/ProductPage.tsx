@@ -11,6 +11,7 @@ import { pct, RecurringChoiceDialog } from '../components/Recurring';
 import { useCart } from '../lib/cart';
 import { money, SIZE_LABEL } from '../lib/format';
 import { useApi } from '../lib/useApi';
+import { offPct, PromoPrice } from '../components/PromoPrice';
 import './product.css';
 
 export default function ProductPage() {
@@ -34,9 +35,9 @@ export default function ProductPage() {
   if (error || !product) return <div className="wrap page"><Alert tone="error">{error?.message || 'Produto não encontrado.'}</Alert></div>;
 
   const sku = product.skus.find((s) => s.id === skuId) || product.skus[0];
-  const member = sku && sku.price_cents !== null && sku.list_price_cents !== null && sku.price_cents < sku.list_price_cents;
-  // Promoção vigente: a etiqueta diz "Promoção", a menos que o preço de membro seja o que está valendo.
-  const promo = !!(member && sku?.promo_active && sku.price_cents !== sku.member_price_cents);
+  // Promoção vigente e é ela que vale para quem está vendo: "de R$ X por R$ Y", como campanha.
+  const promo = !!(sku?.promo_applied && sku.price_cents !== null && sku.list_price_cents !== null && sku.price_cents < sku.list_price_cents);
+  const member = !promo && sku && sku.price_cents !== null && sku.list_price_cents !== null && sku.price_cents < sku.list_price_cents;
 
   const itemName = `${product.name}${sku?.variant_name ? ' · ' + sku.variant_name : ''}`;
   const rate = product.recurring_discount_rate ?? 0;
@@ -66,14 +67,17 @@ export default function ProductPage() {
         <div className="pdp__info">
           <p className="pdp__cat vila-label">{sc?.name ?? product.category.name}</p>
           <h1 className="pdp__name">{product.name}</h1>
-          {sku && (
+          {sku && promo && (
+            <PromoPrice listCents={sku.list_price_cents as number} priceCents={sku.price_cents as number} endsAt={sku.promo_ends_at} size="lg" />
+          )}
+          {sku && !promo && (
             <p className="pdp__price">
               {member && <span className="price--old">{money(sku.list_price_cents)}</span>}
               <span className="price">{money(sku.price_cents)}</span>
-              {member && <span className="badge badge--brand">{promo ? 'Promoção' : 'Preço de membro'}</span>}
+              {member && <span className="badge badge--brand">Preço de membro</span>}
             </p>
           )}
-          {sku && <ClubNote listCents={sku.list_price_cents} memberCents={sku.member_price_cents} />}
+          {sku && <ClubNote listCents={promo ? sku.price_cents : sku.list_price_cents} memberCents={sku.member_price_cents} promo={promo} />}
           {product.skus.length > 1 && (
             <fieldset>
               <legend>Variante</legend>
@@ -82,7 +86,10 @@ export default function ProductPage() {
                   <label className="choice" key={s.id}>
                     <input type="radio" name="sku" checked={s.id === sku?.id} onChange={() => setSkuId(s.id)} disabled={!s.sellable} />
                     <strong>{s.variant_name || s.unit_description}</strong>
-                    <span className="small">{money(s.price_cents)}{!s.sellable ? ' · indisponível' : ''}</span>
+                    <span className="small">
+                      {s.promo_applied && <><s className="muted">{money(s.list_price_cents)}</s> </>}
+                      {money(s.price_cents)}{s.promo_applied ? ` · -${offPct(s.list_price_cents, s.price_cents)}%` : ''}{!s.sellable ? ' · indisponível' : ''}
+                    </span>
                   </label>
                 ))}
               </div>
