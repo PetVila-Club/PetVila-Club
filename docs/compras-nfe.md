@@ -24,7 +24,7 @@ O pedido veio em 13/12/2026, no PDR "Automação de cadastro, estoque e precific
    Uma nota que falha no meio fica com a situação "Erro" e pode ser reprocessada. O XML fica guardado no banco, nunca em /media.
 2. **Conferir.** Cada item é identificado nesta ordem: EAN, código do fornecedor, EAN da unidade tributável (com fator) e vínculo anterior. Nome parecido aparece só como sugestão. Para cada item a tela mostra:
    - as pendências;
-   - o fator de conversão (a caixa vira unidades);
+   - o fator de conversão (a caixa vira unidades). Quando a descrição diz quantas vêm na caixa ("Caixa com 10 Un", "CX 12UN", "Display 24 un"), o fator é sugerido sozinho e o nome sugerido fica sem a caixa: loja e box vendem unidade, nunca a caixa. O fator digitado na conferência é respeitado. Produto já cadastrado como caixa ganha um aviso para ser corrigido;
    - a destinação;
    - a categoria e o nome sugeridos (a marca só é preenchida quando já existe no cadastro);
    - o custo efetivo;
@@ -75,8 +75,9 @@ Peças comuns em `frontend/src/admin/ui.tsx`: `useSelection`, `SelectAllBox`, `S
 
 ## Regras de custo
 
-- O custo efetivo do item soma produtos, frete, seguro, outras despesas, IPI, ICMS ST, FCP ST e II, menos o desconto.
-- O que a nota não distribuiu entre os itens, mais o frete e outros custos de fora da nota (CT-e), é rateado. O rateio padrão é por valor e pode ser por quantidade, peso ou manual (D3).
+- O custo efetivo do item soma produtos, frete, seguro, outras despesas, IPI, IPI devolvido, ICMS ST, FCP ST e II, menos o desconto e o ICMS desonerado que a nota abateu do total.
+- ICMS, PIS e COFINS destacados já estão dentro do preço do produto (não somam de novo).
+- O que a nota não distribuiu entre os itens, incluindo **impostos que só aparecem no total** (comum em nota lida do PDF), mais o frete e outros custos de fora da nota (CT-e), é rateado. A aba Custos mostra, valor por valor, quanto veio na nota, quanto já estava nos itens e quanto foi rateado (17/12/2026). O rateio padrão é por valor e pode ser por quantidade, peso ou manual (D3).
 - No Simples Nacional não há crédito (D2). Se o regime mudar, a configuração `purchase_tax_credits` (por exemplo `["ipi"]`) tira esses impostos do custo.
 - A tela mostra se o custo dos itens fecha com o total da nota mais os extras.
 - O custo médio ponderado móvel vira `SKU.cost_cents` (D1). O histórico fica em SkuCostChange.

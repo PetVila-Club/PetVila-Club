@@ -350,8 +350,11 @@ def parse_pdf(data: bytes) -> ParsedInvoice:
         "freight_cents": money("VALOR DO FRETE"), "insurance_cents": money("VALOR DO SEGURO"),
         "other_cents": money("OUTRAS DESPESAS ACESSÓRIAS") or money("OUTRAS DESPESAS"),
         "ipi_cents": money("VALOR DO IPI") or money("VALOR TOTAL DO IPI"),
-        "icms_st_cents": money("VALOR DO ICMS ST") or money("VALOR DO ICMS SUBSTITUIÇÃO"), "fcp_st_cents": 0,
-        "icms_cents": money("VALOR DO ICMS"), "pis_cents": 0, "cofins_cents": 0, "ii_cents": 0,
+        "icms_st_cents": money("VALOR DO ICMS ST") or money("VALOR DO ICMS SUBSTITUIÇÃO") or money("V. ICMS SUBST."),
+        "fcp_st_cents": money("VALOR DO FCP ST") or money("VALOR TOTAL DO FCP ST") or money("V. FCP ST"),
+        "icms_cents": money("VALOR DO ICMS"), "pis_cents": money("VALOR DO PIS") or money("V. PIS"),
+        "cofins_cents": money("VALOR DA COFINS") or money("V. COFINS"),
+        "ii_cents": money("VALOR DO II") or money("V. IMP. IMPORTAÇÃO"),
         "ipi_devol_cents": 0, "total_cents": money("VALOR TOTAL DA NOTA"),
     }
 

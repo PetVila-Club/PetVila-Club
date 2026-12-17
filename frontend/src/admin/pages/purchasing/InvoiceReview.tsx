@@ -243,8 +243,12 @@ function ItemEditor({ inv, item, onChange }: { inv: InvoiceDetail; item: ItemRow
           {t.insurance_cents > 0 && <><span>Seguro</span><span>{fmt.money(t.insurance_cents)}</span></>}
           {t.other_cents > 0 && <><span>Outras despesas</span><span>{fmt.money(t.other_cents)}</span></>}
           {t.ipi_cents > 0 && <><span>IPI</span><span>{fmt.money(t.ipi_cents)}</span></>}
-          {t.icms_st_cents + t.fcp_st_cents > 0 && <><span>ICMS ST + FCP ST</span><span>{fmt.money(t.icms_st_cents + t.fcp_st_cents)}</span></>}
-          {t.allocated_cents !== 0 && <><span>Rateio (frete/extras)</span><span>{fmt.money(t.allocated_cents)}</span></>}
+          {t.ipi_devol_cents > 0 && <><span>IPI devolvido</span><span>{fmt.money(t.ipi_devol_cents)}</span></>}
+          {t.icms_st_cents > 0 && <><span>ICMS ST</span><span>{fmt.money(t.icms_st_cents)}</span></>}
+          {t.fcp_st_cents > 0 && <><span>FCP ST</span><span>{fmt.money(t.fcp_st_cents)}</span></>}
+          {t.ii_cents > 0 && <><span>Imposto de importação</span><span>{fmt.money(t.ii_cents)}</span></>}
+          {t.icms_deson_cents > 0 && <><span>(−) ICMS desonerado</span><span>{fmt.money(-t.icms_deson_cents)}</span></>}
+          {t.allocated_cents !== 0 && <><span>Rateio da nota (frete, despesas e impostos fora dos itens)</span><span>{fmt.money(t.allocated_cents)}</span></>}
           {t.credit_cents > 0 && <><span>(−) Créditos recuperáveis</span><span>{fmt.money(-t.credit_cents)}</span></>}
           <strong>Custo efetivo</strong><strong>{fmt.money(t.effective_total_cents)} · {fmt.money(t.effective_unit_cents)}/un.</strong>
         </div>
@@ -282,15 +286,31 @@ function CostsTab({ inv, onChange }: { inv: InvoiceDetail; onChange: (d: Invoice
           <span>Frete</span><span>{fmt.money(inv.freight_cents)}</span>
           <span>Seguro + outras</span><span>{fmt.money(inv.insurance_cents + inv.other_cents)}</span>
           <span>IPI</span><span>{fmt.money(inv.ipi_cents)}</span>
-          <span>ICMS ST + FCP ST</span><span>{fmt.money(inv.icms_st_cents + inv.fcp_st_cents)}</span>
-          <span>ICMS / PIS / COFINS destacados</span><span>{fmt.money(inv.icms_cents)} / {fmt.money(inv.pis_cents)} / {fmt.money(inv.cofins_cents)}</span>
+          {inv.ipi_devol_cents > 0 && <><span>IPI devolvido</span><span>{fmt.money(inv.ipi_devol_cents)}</span></>}
+          <span>ICMS ST</span><span>{fmt.money(inv.icms_st_cents)}</span>
+          <span>FCP ST</span><span>{fmt.money(inv.fcp_st_cents)}</span>
+          {inv.ii_cents > 0 && <><span>Imposto de importação</span><span>{fmt.money(inv.ii_cents)}</span></>}
+          {inv.icms_deson_cents > 0 && <><span>(−) ICMS desonerado</span><span>{fmt.money(-inv.icms_deson_cents)}</span></>}
+          <span>ICMS / PIS / COFINS destacados (já dentro do preço)</span><span>{fmt.money(inv.icms_cents)} / {fmt.money(inv.pis_cents)} / {fmt.money(inv.cofins_cents)}</span>
           <strong>Total da nota</strong><strong>{fmt.money(inv.total_cents)}</strong>
         </div>
       </div>
+      {(c.components || []).length > 0 && <div className="adm-sub-card">
+        <strong>O que entra no custo</strong>
+        <table className="adm-table">
+          <thead><tr><th>Valor da nota</th><th className="r">Na nota</th><th className="r">Já nos itens</th><th className="r">Rateado</th></tr></thead>
+          <tbody>{(c.components || []).map((x) => (
+            <tr key={x.key}><td>{x.sign < 0 ? '(−) ' : ''}{x.label}{x.credit ? ' · crédito, fora do custo' : ''}</td>
+              <td className="r">{fmt.money(x.invoice_cents)}</td><td className="r">{fmt.money(x.items_cents)}</td>
+              <td className="r">{fmt.money(x.allocated_cents)}</td></tr>))}</tbody>
+        </table>
+        <span className="adm-muted">Tudo o que a nota discrimina entra no custo do item: o que já veio no item fica nele, e o que veio só no total é rateado pela regra escolhida.</span>
+      </div>}
       <div className="adm-sub-card">
         <strong>Conciliação</strong>
         <div className="adm-cost-grid">
           <span>Rateado entre os itens</span><span>{fmt.money(c.shared_cents)}</span>
+          {(c.taxes_shared_cents || 0) !== 0 && <><span>… dos quais impostos da nota</span><span>{fmt.money(c.taxes_shared_cents)}</span></>}
           <span>Créditos fiscais ({(c.credits || []).join(', ').toUpperCase() || 'nenhum: Simples Nacional'})</span><span>{fmt.money(c.credits_cents)}</span>
           <span>Custo efetivo dos itens</span><span>{fmt.money(c.effective_cents)}</span>
           <span>Esperado (nota + custos fora dela)</span><span>{fmt.money(c.expected_cents)}</span>

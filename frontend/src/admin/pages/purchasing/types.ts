@@ -34,7 +34,7 @@ export interface ItemRow {
   ncm: string; cest: string; cfop: string; origin: string; commercial_unit: string; quantity: string; unit_value: string;
   tax_unit: string; tax_quantity: string | null; total_cents: number; discount_cents: number; freight_cents: number;
   insurance_cents: number; other_cents: number; ipi_cents: number; icms_st_cents: number; fcp_st_cents: number;
-  icms_cents: number; pis_cents: number; cofins_cents: number; allocated_cents: number; credit_cents: number;
+  ipi_devol_cents: number; ii_cents: number; icms_deson_cents: number; icms_cents: number; pis_cents: number; cofins_cents: number; allocated_cents: number; credit_cents: number;
   effective_total_cents: number; effective_unit_cents: number; original_unit_cents: number;
   lots: { code: string; quantity: string; manufactured_on: string | null; expires_on: string | null }[];
   action: 'link' | 'create' | 'ignore'; match_method: string; match_label: string;
@@ -64,11 +64,13 @@ export interface InvoiceDetail extends Omit<InvoiceRow, 'warnings'> {
   supplier_data: Record<string, string>; recipient_document: string;
   products_cents: number; discount_cents: number; freight_cents: number; insurance_cents: number; other_cents: number;
   ipi_cents: number; icms_st_cents: number; fcp_st_cents: number; icms_cents: number; pis_cents: number;
-  cofins_cents: number; ii_cents: number; extra_freight_cents: number; extra_other_cents: number;
+  cofins_cents: number; ii_cents: number; ipi_devol_cents: number; icms_deson_cents: number; extra_freight_cents: number; extra_other_cents: number;
   payment: { duplicates?: { number: string; due_date: string; amount_cents: number }[]; methods?: { method: string; amount_cents: number }[] };
   additional_info: string; allocation_method: string;
   costing: {
-    method?: string; shared_cents?: number; residual_cents?: number; credits?: string[]; credits_cents?: number;
+    method?: string; shared_cents?: number; residual_cents?: number; taxes_shared_cents?: number;
+    components?: { key: string; label: string; sign: number; invoice_cents: number; items_cents: number; allocated_cents: number; credit: boolean }[];
+    credits?: string[]; credits_cents?: number;
     effective_cents?: number; expected_cents?: number; reconciles?: boolean; difference_cents?: number; warnings?: string[];
     boxes?: BoxImpact[]; pricing_rule?: { id: string; label?: string }; analyzed_at?: string;
   };
