@@ -209,3 +209,30 @@ def test_shortcut_icons(api, auth, staff, seeded, settings, tmp_path):
     assert g.post(path, {"image": png()}, format="multipart").json()["shortcut_icon"] != icon
     assert g.delete(path).status_code == 200
     assert api.get(public_path).json()["shortcut_icon"] is None
+
+
+def test_copy_banner_to_other_section(auth, staff, seeded, api):
+    """Copiar para…: o banner da home vira um igual na aba Promoções, com foto própria e editável à parte."""
+    g = auth(staff["gestor"])
+    body = {"name": "Ofertas", "title": "Ofertas", "emphasis": "da Vila.", "intro": "Por tempo limitado",
+            "cta_label": "Ver ofertas", "cta_url": "/promocoes", "visual": "photo"}
+    src = g.post("/api/v1/admin/home-banners/", body, format="json").json()
+    g.post(f"/api/v1/admin/home-banners/{src['id']}/image/", {"image": png()}, format="multipart")
+    assert auth(staff["operacao"]).post(f"/api/v1/admin/home-banners/{src['id']}/copy/", {"section": "promocoes"},
+                                        format="json").status_code == 403
+    assert g.post(f"/api/v1/admin/home-banners/{src['id']}/copy/", {"section": "xyz"}, format="json").status_code == 400
+
+    res = g.post(f"/api/v1/admin/home-banners/{src['id']}/copy/", {"section": "promocoes"}, format="json").json()
+    assert [b["title"] for b in res["banners"]] == ["Ofertas"]
+    copy = HomeBanner.objects.get(pk=res["banners"][0]["id"])
+    orig = HomeBanner.objects.get(pk=src["id"])
+    assert copy.section == "promocoes" and copy.intro == "Por tempo limitado" and copy.cta_url == "/promocoes"
+    assert copy.image and copy.image.name != orig.image.name
+    pub = api.get("/api/v1/store/banners/?section=promocoes").json()["banners"]
+    assert [b["title"] for b in pub] == ["Ofertas"]
+
+    # Apagar a cópia não leva a foto do original.
+    g.delete(f"/api/v1/admin/home-banners/{copy.pk}/")
+    orig.refresh_from_db()
+    assert orig.image.storage.exists(orig.image.name)
+    assert HomeBanner.objects.filter(section="home", name="Ofertas").count() == 1

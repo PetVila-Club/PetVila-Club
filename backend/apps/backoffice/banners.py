@@ -6,6 +6,7 @@ O modelo ainda se chama HomeBanner porque nasceu só para a home; hoje cada bann
 
 from __future__ import annotations
 
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import parsers, permissions, serializers, viewsets
@@ -273,6 +274,39 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
         audit(request.user, "home_banner_image_changed", banner,
               changes={"field": field, "removed": request.method == "DELETE"})
         return self._fresh(banner.pk)
+
+    @action(detail=True, methods=["post"], url_path="copy")
+    def copy(self, request, pk=None):
+        """Cópia igual do banner em outra seção (ou na mesma): {"section", "department"}. Textos, cores, período e
+        imagens vão juntos; cada imagem vira um arquivo próprio, para apagar um banner não levar a foto do outro.
+        A cópia entra no fim do carrossel da seção de destino e responde com a listagem dela."""
+        source = self.get_object()
+        section = request.data.get("section") or ""
+        if section not in SECTIONS:
+            raise DomainError("Escolha para qual seção copiar.")
+        department = (request.data.get("department") or "") if section == HomeBanner.Section.LOJA else ""
+        last = (HomeBanner.objects.filter(section=section, department=department)
+                .order_by("-position").values_list("position", flat=True).first())
+        copy = HomeBanner.objects.get(pk=source.pk)
+        copy.pk = copy.id = None
+        copy._state.adding = True
+        copy.section, copy.department = section, department
+        copy.position = (last + 1) if last is not None else 0
+        files = {}
+        for field in self.IMAGE_SLOTS.values():
+            f = getattr(source, field)
+            setattr(copy, field, None)
+            if f:
+                with f.open("rb") as fh:
+                    files[field] = (f.name.rsplit("/", 1)[-1], fh.read())
+        copy.save()
+        for field, (name, data) in files.items():
+            getattr(copy, field).save(name, ContentFile(data), save=False)
+        if files:
+            copy.save(update_fields=list(files))
+        audit(request.user, "home_banner_copied", copy, changes={"from": source.pk, "section": section,
+                                                                 "department": department})
+        return self._listing(section, department)
 
     @action(detail=False, methods=["post"], url_path="order")
     def order(self, request):
