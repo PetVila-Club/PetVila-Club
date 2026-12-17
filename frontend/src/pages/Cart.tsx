@@ -10,6 +10,7 @@ import { money } from '../lib/format';
 import { errorMessage } from '../lib/useApi';
 import { SectionBanners } from '../components/CampaignCarousel';
 import { PageHero } from '../components/PageHero';
+import { offPct, promoSavings, PromoTag } from '../components/PromoPrice';
 import '../components/recurring.css';
 
 export default function Cart() {
@@ -67,7 +68,9 @@ export default function Cart() {
                     <strong>{line?.name || fline?.name || item.name}</strong>
                     <p className="small muted">
                       {fline ? <>{money(fline.unit_price_cents)} cada entrega mensal{fline.discount_cents > 0 ? ` · economia de ${money(fline.discount_cents)}/mês` : ''}</>
-                        : line ? <>{money(line.unit_price_cents)} cada{line.unit_price_cents < line.list_price_cents ? (line.promo_active && line.unit_price_cents !== line.member_unit_price_cents ? ' · promoção' : ' · preço de membro') : ''}</>
+                        : line ? (line.promo_applied && line.unit_price_cents < line.list_price_cents
+                          ? <span className="promo-line"><s>{money(line.list_price_cents)}</s> <strong>{money(line.unit_price_cents)}</strong> cada <PromoTag off={offPct(line.list_price_cents, line.unit_price_cents)} /></span>
+                          : <>{money(line.unit_price_cents)} cada{line.unit_price_cents < line.list_price_cents ? ' · preço de membro' : ''}</>)
                           : 'Indisponível'}
                     </p>
                     {eligible && (
@@ -98,7 +101,8 @@ export default function Cart() {
               <div className="summary">
                 {food && <p className="small"><strong>Compra única</strong></p>}
                 <div className="summary__row"><span>Subtotal</span><span>{money(quote.subtotal_cents)}</span></div>
-                {quote.discount_cents > 0 && <div className="summary__row"><span>Preço de membro</span><span>− {money(quote.discount_cents)}</span></div>}
+                {promoSavings(quote.lines) > 0 && <div className="summary__row promo-line"><span>Promoção</span><strong>− {money(promoSavings(quote.lines))}</strong></div>}
+                {quote.discount_cents - promoSavings(quote.lines) > 0 && <div className="summary__row"><span>Preço de membro</span><span>− {money(quote.discount_cents - promoSavings(quote.lines))}</span></div>}
                 <div className="summary__row"><span>Frete</span><span className="muted">calculado no checkout</span></div>
               </div>
             )}

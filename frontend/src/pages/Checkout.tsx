@@ -10,6 +10,7 @@ import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
 import { money } from '../lib/format';
 import { PageHero } from '../components/PageHero';
+import { offPct, promoSavings, PromoTag } from '../components/PromoPrice';
 import { errorMessage } from '../lib/useApi';
 
 export default function Checkout() {
@@ -193,14 +194,18 @@ export default function Checkout() {
               <ul className="list">
                 {quote.lines.map((l) => (
                   <li className="list__item small" key={l.sku_id}>
-                    <span>{l.quantity} × {l.name}</span>
-                    <span>{money(l.total_cents)}</span>
+                    <span>{l.quantity} × {l.name}{l.promo_applied && <> <PromoTag off={offPct(l.list_price_cents, l.unit_price_cents)} /></>}</span>
+                    <span className={l.promo_applied ? 'promo-line' : undefined}>
+                      {l.promo_applied && <s>{money(l.list_price_cents * l.quantity)}</s>}
+                      {l.promo_applied ? <strong>{money(l.total_cents)}</strong> : money(l.total_cents)}
+                    </span>
                   </li>
                 ))}
               </ul>
               <div className="summary">
                 <div className="summary__row"><span>Produtos</span><span>{money(quote.subtotal_cents)}</span></div>
-                {(quote.member_discount_cents ?? quote.discount_cents) > 0 && <div className="summary__row"><span>Preço de membro</span><span>− {money(quote.member_discount_cents ?? quote.discount_cents)}</span></div>}
+                {promoSavings(quote.lines) > 0 && <div className="summary__row promo-line"><span>Promoção</span><strong>− {money(promoSavings(quote.lines))}</strong></div>}
+                {(quote.member_discount_cents ?? quote.discount_cents) - promoSavings(quote.lines) > 0 && <div className="summary__row"><span>Preço de membro</span><span>− {money((quote.member_discount_cents ?? quote.discount_cents) - promoSavings(quote.lines))}</span></div>}
                 {quote.coupon?.valid && (quote.coupon_discount_cents ?? 0) > 0 && <div className="summary__row"><span>Cupom {quote.coupon.code}</span><span>− {money(quote.coupon_discount_cents ?? 0)}</span></div>}
                 {(quote.shipping_options?.length ?? 0) > 0 && (
                   <ShippingOptions options={quote.shipping_options!} value={quote.shipping_service_id ?? null}
