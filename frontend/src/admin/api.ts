@@ -233,6 +233,8 @@ export interface PlanEconomics {
   plan_id: number; code: string; name: string; tagline: string; max_cost_cents: number | null;
   avg_real_cost_cents: number | null; reference_cost_cents: number; per_box_costs_cents: number; fee_rate: number;
   tax_rate: number; offer_version: number | null; reference_cost_basis?: 'real' | 'stock' | 'budget';
+  /** Meta de margem dos boxes (Financeiro › Preço dos boxes), em bp. */
+  target_margin_bp?: number;
   prices: { commitment_months: number; label: string; price_cents: number; contribution_cents: number; margin: number | null }[];
 }
 

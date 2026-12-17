@@ -601,6 +601,10 @@ def plan_economics() -> list[dict]:
     from apps.plans.box_stock import estimated_box_cost
     from apps.plans.models import COMMITMENT_LABELS, Plan
 
+    from .plan_pricing import target_margin_bp
+
+    target_bp = target_margin_bp()
+
     rate_fee = fee_rate()
     month = month_start(timezone.localdate())
     items = cost_items_for(month)
@@ -630,6 +634,7 @@ def plan_economics() -> list[dict]:
                     "max_cost_cents": plan.max_cost_cents, "avg_real_cost_cents": avg, "reference_cost_cents": ref_cost,
                     "reference_cost_basis": ref_basis,
                     "per_box_costs_cents": per_box, "fee_rate": round(rate_fee, 4), "tax_rate": tax_bp / 10000,
+                    "target_margin_bp": target_bp,
                     "offer_version": offer.version if offer else None, "prices": rows})
     return out
 

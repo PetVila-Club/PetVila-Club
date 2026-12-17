@@ -78,6 +78,8 @@ function PlanDetail({ planId, target, onChanged }: { planId: number; target: num
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<'price' | 'margin'>('price');
   const [wantedMargin, setWantedMargin] = useState<number>(target / 100);
+  // Meta nova salva: o campo "margem desejada" acompanha (antes ficava com a meta antiga até recarregar a página).
+  useEffect(() => { setWantedMargin(target / 100); }, [target]);
   const [simOpen, setSimOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
 

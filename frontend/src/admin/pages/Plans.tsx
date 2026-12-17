@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
-import { adminApi, type AdminPlan, type OfferRow, useAdminApi } from '../api';
+import { adminApi, type AdminPlan, type OfferRow, type PlanEconomics, useAdminApi } from '../api';
 import { boxColor } from '../charts';
 import BoxStockDrawer from './BoxStockDrawer';
 import { grams } from './MelhorEnvio';
@@ -78,7 +78,7 @@ export default function Plans() {
                       <div key={m} className="adm-price-cell">
                         <span>{LABEL[m]}</span>
                         <strong>{price ? fmt.money(price) : '—'}</strong>
-                        {e && <MarginBar value={e.margin} />}
+                        {e && <MarginBar value={e.margin} target={boxTarget(econ)} />}
                       </div>
                     );
                   })}
@@ -183,6 +183,11 @@ function PlanDrawer({ plan, onClose, onSaved }: { plan: AdminPlan | null; onClos
   );
 }
 
+/** Meta de margem dos boxes, a mesma de Financeiro › Preço dos boxes (antes a barra usava 30% fixo). */
+function boxTarget(e?: PlanEconomics | null): number {
+  return (e?.target_margin_bp ?? 3000) / 10000;
+}
+
 function PriceDrawer({ plan, onClose, onSaved }: { plan: AdminPlan | null; onClose: () => void; onSaved: () => void }) {
   const current = plan?.offers.find((o) => o.id === plan.current_offer_id);
   const [prices, setPrices] = useState<Record<number, number | null> | null>(null);
@@ -216,14 +221,15 @@ function PriceDrawer({ plan, onClose, onSaved }: { plan: AdminPlan | null; onClo
                       <td>{LABEL[m]}</td>
                       <td className="adm-num">{fmt.money(base[m])}</td>
                       <td style={{ minWidth: 150 }}><MoneyInput value={v} onChange={(x) => setPrices({ ...cur, [m]: x })} /></td>
-                      <td><MarginBar value={margin} /></td>
+                      <td><MarginBar value={margin} target={boxTarget(plan.economics)} /></td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-          <p className="adm-note">Custo considerado: {fmt.money(cost)} por box (produtos + custos por box), taxa de pagamento e impostos {fmt.pct(fee)}.</p>
+          <p className="adm-note">Custo considerado: {fmt.money(cost)} por box (produtos + custos por box), taxa de pagamento e impostos {fmt.pct(fee)}.
+            Meta de margem: {fmt.pct(boxTarget(plan.economics), 0)} (muda em Financeiro › Preço dos boxes).</p>
           <Field label="Observação interna"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Por que o preço mudou" /></Field>
         </>
       )}
