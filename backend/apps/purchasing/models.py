@@ -104,6 +104,9 @@ class PurchaseInvoice(TimeStampedModel):
     pis_cents = models.BigIntegerField("PIS", default=0)
     cofins_cents = models.BigIntegerField("COFINS", default=0)
     ii_cents = models.BigIntegerField("imposto de importação", default=0)
+    ipi_devol_cents = models.BigIntegerField("IPI devolvido", default=0)
+    icms_deson_cents = models.BigIntegerField("ICMS desonerado deduzido", default=0,
+                                              help_text="Só o desonerado que a nota abateu do total (vICMSDeson).")
     total_cents = models.BigIntegerField("valor total da nota", default=0)
     payment = models.JSONField("pagamento e duplicatas", default=dict, blank=True)
     additional_info = models.TextField("informações complementares", blank=True)
@@ -188,6 +191,8 @@ class PurchaseInvoiceItem(models.Model):
     pis_cents = models.BigIntegerField("PIS", default=0)
     cofins_cents = models.BigIntegerField("COFINS", default=0)
     ii_cents = models.BigIntegerField("II", default=0)
+    ipi_devol_cents = models.BigIntegerField("IPI devolvido", default=0)
+    icms_deson_cents = models.BigIntegerField("ICMS desonerado deduzido", default=0)
     taxes = models.JSONField("tributação da aquisição", default=dict, blank=True)
     weight_kg = models.DecimalField("peso (kg)", max_digits=12, decimal_places=3, null=True, blank=True)
     lots = models.JSONField("lotes no XML", default=list, blank=True)

@@ -664,3 +664,74 @@ def test_issued_at_can_be_filled_when_missing(ready, auth, staff):
     # Entra no período da Central
     k = client.get(f"{URL}/central/?from=2026-12-01&to=2026-12-01").json()["kpis"]
     assert k["acquired_period_cents"] > 0
+
+
+# ---------------------------------------------------------------- 17/12/2026: tudo da nota no custo e caixa → unidade
+
+
+def test_taxes_only_on_invoice_total_are_allocated_and_reconcile(ready, staff):
+    """Nota lida do PDF (ou XML sem imposto por item): IPI, ICMS ST, FCP ST e II do total entram no custo pelo rateio."""
+    inv = _import(staff["financeiro"], build([{"name": "Bola A", "qty": 10, "unit": "10.00"},
+                                              {"name": "Bola B", "qty": 10, "unit": "30.00"}]))
+    PurchaseInvoice.objects.filter(pk=inv.pk).update(ipi_cents=2000, icms_st_cents=1200, fcp_st_cents=400,
+                                                    ii_cents=0, total_cents=40000 + 3600)
+    inv.refresh_from_db()
+    services.analyze(inv, keep_choices=True)
+    inv.refresh_from_db()
+    a, b = _item(inv, 1), _item(inv, 2)
+    assert inv.costing["reconciles"] is True, inv.costing["warnings"]
+    assert inv.costing["taxes_shared_cents"] == 3600
+    # rateio por valor: 1/4 e 3/4
+    assert a.allocated_cents == 900 and b.allocated_cents == 2700
+    assert a.effective_unit_cents == 1090 and b.effective_unit_cents == 3270
+    keys = {c["key"]: c for c in inv.costing["components"]}
+    assert keys["fcp_st_cents"]["allocated_cents"] == 400 and keys["ipi_cents"]["items_cents"] == 0
+    # IPI como crédito: o do total também sai do custo e a nota continua fechando
+    OperationalSetting.objects.update_or_create(key="purchase_tax_credits", defaults={"value": ["ipi"]})
+    services.analyze(inv, keep_choices=True)
+    inv.refresh_from_db()
+    assert inv.costing["reconciles"] is True and inv.costing["shared_cents"] == 1600
+
+
+def test_fcp_st_and_icms_desonerado_per_item_from_xml(ready, staff):
+    xml = build([{"name": "Petisco", "qty": 4, "unit": "25.00", "st": "8.00"}]).decode()
+    # FCP ST e desoneração no item; o total da nota soma o FCP e abate o desonerado.
+    xml = xml.replace("<vICMSST>8.00</vICMSST>", "<vICMSST>8.00</vICMSST><vFCPST>2.00</vFCPST>"
+                      "<vICMSDeson>5.00</vICMSDeson><motDesICMS>9</motDesICMS><indDeduzDeson>1</indDeduzDeson>")
+    xml = xml.replace("<vNF>108.00</vNF>", "<vICMSDeson>5.00</vICMSDeson><vFCPST>2.00</vFCPST><vNF>105.00</vNF>")
+    inv = _import(staff["financeiro"], xml.encode())
+    it = _item(inv, 1)
+    assert it.fcp_st_cents == 200 and it.icms_deson_cents == 500 and inv.icms_deson_cents == 500
+    assert it.effective_total_cents == 10000 + 800 + 200 - 500
+    assert inv.costing["reconciles"] is True, inv.costing["warnings"]
+
+
+def test_box_in_description_becomes_units(ready, staff):
+    """Felipe, 17/12/2026: "2 UN" de "(Caixa Com 10 Un)" são 20 unidades; loja e box nunca vendem a caixa."""
+    inv = _import(staff["financeiro"], build([{"name": "YOWUP Natural Dog 115g - (Caixa Com 10 Un)", "qty": 2,
+                                               "unit": "135.94"}], number=990))
+    it = _item(inv, 1)
+    assert it.conversion_factor == 10 and services.whole_units(it) == 20
+    assert it.effective_unit_cents == 1359 and it.commercial_name == "Yowup Natural Dog 115g"
+    assert any(i["key"] == "factor" and i["level"] == "warn" for i in it.issues)
+    # Produto já cadastrado como caixa: escolher na conferência mantém as 20 unidades e avisa do cadastro.
+    sku = SKU.objects.filter(product__is_originals=False).first()
+    sku.product.name = "Yowup Natural Dog 115g - (caixa com 10 Un)"
+    sku.product.save()
+    services.update_item(it, {"conversion_factor": "1"}, staff["financeiro"])
+    services.analyze(inv, keep_choices=True)
+    it.refresh_from_db()
+    assert any(i["key"] == "pack" for i in it.issues)
+    services.update_item(it, {"sku": sku.pk, "conversion_factor": "10"}, staff["financeiro"])
+    services.analyze(inv, keep_choices=True)
+    it.refresh_from_db()
+    assert it.conversion_factor == 10 and any(i["key"] == "sku_is_pack" for i in it.issues)
+
+
+def test_pack_size_reading():
+    assert services.pack_size("YOWUP Natural Dog 115g - (Caixa Com 10 Un)") == 10
+    assert services.pack_size("SACHE 85G CX 12UN") == 12
+    assert services.pack_size("Palito couro cx c/10") == 10
+    assert services.pack_size("Petisco 115g") is None
+    assert services.pack_size("Bola tam 3") is None
+    assert services.strip_pack("SACHE 85G CX 12UN") == "SACHE 85G"

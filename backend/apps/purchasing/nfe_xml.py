@@ -118,6 +118,8 @@ class ParsedItem:
     pis_cents: int = 0
     cofins_cents: int = 0
     ii_cents: int = 0
+    ipi_devol_cents: int = 0
+    icms_deson_cents: int = 0
     taxes: dict = field(default_factory=dict)
     lots: list = field(default_factory=list)
     additional_info: str = ""
@@ -151,7 +153,7 @@ class ParsedInvoice:
 def _tax_block(imposto) -> tuple[dict, dict]:
     """Extrai a tributação do item. Devolve (valores em centavos, detalhes brutos para conferência)."""
     out = {"ipi_cents": 0, "icms_st_cents": 0, "fcp_st_cents": 0, "icms_cents": 0, "pis_cents": 0, "cofins_cents": 0,
-           "ii_cents": 0, "origin": None}
+           "ii_cents": 0, "icms_deson_cents": 0, "origin": None}
     raw: dict = {}
     if imposto is None:
         return out, raw
@@ -168,6 +170,13 @@ def _tax_block(imposto) -> tuple[dict, dict]:
         out["icms_cents"] = to_cents(_text(group, "vICMS"))
         out["icms_st_cents"] = to_cents(_text(group, "vICMSST"))
         out["fcp_st_cents"] = to_cents(_text(group, "vFCPST"))
+        deson = to_cents(_text(group, "vICMSDeson"))
+        if deson:
+            # Desoneração: abate do total da nota, salvo quando indDeduzDeson = 0 (NT 2023.004).
+            raw["vICMSDeson_cents"] = deson
+            raw["indDeduzDeson"] = _text(group, "indDeduzDeson")
+            if raw["indDeduzDeson"] != "0":
+                out["icms_deson_cents"] = deson
         cred = _text(group, "vCredICMSSN")
         if cred:
             raw["vCredICMSSN_cents"] = to_cents(cred)
@@ -257,7 +266,8 @@ def parse(data: bytes) -> ParsedInvoice:
         "icms_st_cents": to_cents(_text(tot, "vST")), "fcp_st_cents": to_cents(_text(tot, "vFCPST")),
         "icms_cents": to_cents(_text(tot, "vICMS")), "pis_cents": to_cents(_text(tot, "vPIS")),
         "cofins_cents": to_cents(_text(tot, "vCOFINS")), "ii_cents": to_cents(_text(tot, "vII")),
-        "ipi_devol_cents": to_cents(_text(tot, "vIPIDevol")), "total_cents": to_cents(_text(tot, "vNF")),
+        "ipi_devol_cents": to_cents(_text(tot, "vIPIDevol")), "icms_deson_cents": to_cents(_text(tot, "vICMSDeson")),
+        "total_cents": to_cents(_text(tot, "vNF")),
     }
 
     items: list[ParsedItem] = []
@@ -269,6 +279,8 @@ def parse(data: bytes) -> ParsedInvoice:
         if not n.isdigit():
             raise NFeXMLError("Item sem número (nItem).")
         taxes, raw = _tax_block(det.find(_q("imposto")))
+        devol = det.find(_q("impostoDevol/IPI"))
+        taxes["ipi_devol_cents"] = to_cents(_text(devol, "vIPIDevol")) if devol is not None else 0
         lots = []
         for rastro in prod.findall(_q("rastro")):
             lots.append({"code": _text(rastro, "nLote"), "quantity": _text(rastro, "qLote"),
@@ -291,6 +303,9 @@ def parse(data: bytes) -> ParsedInvoice:
         ))
     if not items:
         raise NFeXMLError("A nota não tem itens.")
+    if any("vICMSDeson_cents" in i.taxes for i in items):
+        # O total do cabeçalho soma todo desonerado; só conta o que a nota de fato abateu do valor.
+        totals["icms_deson_cents"] = sum(i.icms_deson_cents for i in items)
 
     cobr = inf.find(_q("cobr"))
     duplicates = []

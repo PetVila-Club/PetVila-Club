@@ -175,7 +175,8 @@ def _create_item(invoice, p) -> Item:
         total_cents=p.total_cents, discount_cents=p.discount_cents, freight_cents=p.freight_cents,
         insurance_cents=p.insurance_cents, other_cents=p.other_cents, ipi_cents=p.ipi_cents,
         icms_st_cents=p.icms_st_cents, fcp_st_cents=p.fcp_st_cents, icms_cents=p.icms_cents, pis_cents=p.pis_cents,
-        cofins_cents=p.cofins_cents, ii_cents=p.ii_cents,
+        cofins_cents=p.cofins_cents, ii_cents=p.ii_cents, ipi_devol_cents=p.ipi_devol_cents,
+        icms_deson_cents=p.icms_deson_cents,
         taxes={**p.taxes, "gtin_raw": p.gtin_raw, "in_total": p.in_total}, lots=p.lots,
         additional_info=p.additional_info,
     )
@@ -286,9 +287,46 @@ def default_destination(category: Category | None, sku: SKU | None) -> str:
     return Destination.STORE_BOX
 
 
+# Embalagem de compra na descrição: "(Caixa com 10 Un)", "CX C/12", "Display 24 un", "Pct c/ 6 unid".
+_PACK_WORDS = r"(?:caixa|cx|display|disp|dp|pacote|pct|pc|fardo|embalagem|emb|master)"
+_UNIT_WORDS = r"(?:un|und|unid|unids|unidade|unidades|pcs|pecas|itens|x)"
+_PACK_RES = (
+    re.compile(rf"\b{_PACK_WORDS}\.?\s*(?:com|c/|c\.|contendo|de|-)?\s*(\d{{1,4}})\s*{_UNIT_WORDS}?\b"),
+    re.compile(rf"\b(?:com|c/|contendo)\s*(\d{{1,4}})\s*{_UNIT_WORDS}\b"),
+)
+_PACK_PHRASE = re.compile(rf"[\s\-–(]*\b(?:{_PACK_WORDS}\.?\s*)?(?:com|c/|c\.|contendo)\s*\d{{1,4}}\s*{_UNIT_WORDS}\b\.?\)?"
+                          rf"|[\s\-–(]*\b{_PACK_WORDS}\.?\s*(?:com|c/|c\.|contendo)?\s*\d{{1,4}}\s*{_UNIT_WORDS}?\b\.?\)?",
+                          re.I)
+_PACK_ANY = re.compile(rf"\b{_PACK_WORDS}\b")
+_COUNT = re.compile(r"\b(\d{1,4})\s*(?:un|und|unid|unids|unidade|unidades)\b")
+
+
+def pack_size(description: str) -> int | None:
+    """Quantas unidades vêm em cada unidade da nota, quando a descrição diz (caixa, display, pacote). Nunca adivinha."""
+    text = (description or "").lower().replace("º", "").replace("°", "")
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    for rx in _PACK_RES:
+        m = rx.search(text)
+        if m:
+            n = int(m.group(1))
+            if 1 < n <= 1000:
+                return n
+    # "Caixa sachê 12un": palavra de embalagem em um lugar e a contagem em outro.
+    m = _COUNT.search(text)
+    if m and _PACK_ANY.search(text) and 1 < int(m.group(1)) <= 1000:
+        return int(m.group(1))
+    return None
+
+
+def strip_pack(text: str) -> str:
+    """Tira "(Caixa com 10 Un)" do nome: o produto da PetVila é a unidade, não a caixa."""
+    out = _PACK_PHRASE.sub("", text or "")
+    return re.sub(r"\s+", " ", out).strip(" -–")
+
+
 def suggest_name(description: str) -> str:
     """Nome comercial sugerido: a descrição do fornecedor arrumada (sem inventar nada além do que está nela)."""
-    text = re.sub(r"\s+", " ", description or "").strip()
+    text = re.sub(r"\s+", " ", strip_pack(description) or description or "").strip()
     small = {"de", "da", "do", "das", "dos", "e", "com", "para", "p/", "c/"}
     words = []
     for i, w in enumerate(text.split(" ")):
@@ -356,6 +394,7 @@ def match_item(invoice, item) -> None:
     if item.match_method == Item.Match.MANUAL and item.sku_id:
         return
     sku, method, factor = None, "", None
+    by_user = bool((item.taxes or {}).get("factor_by_user"))
     link = _link_for(invoice, item)
     if item.gtin:
         found = list(SKU.objects.filter(gtin=item.gtin)[:2])
@@ -376,7 +415,8 @@ def match_item(invoice, item) -> None:
             sku, method, factor = prev.sku, Item.Match.PREVIOUS, prev.conversion_factor
     if sku is not None:
         item.sku, item.match_method, item.action = sku, method, Item.Action.LINK
-        item.conversion_factor = factor or Decimal(1)
+        if not by_user:
+            item.conversion_factor = factor or Decimal(1)
         item.category_id = sku.product.category_id
         item.destination = store_first(sku.purpose)
         item.commercial_name = sku.display_name
@@ -387,11 +427,16 @@ def match_item(invoice, item) -> None:
         item.sku, item.match_method = None, ""
         item.suggestions = similar_skus(item.description)
         # Caixa na nota e unidade na tributação (ex.: 10 CX e 100 UN): sugere o fator, sempre para conferir.
-        if (item.conversion_factor == 1 and item.tax_quantity and item.quantity and item.tax_unit
+        if (item.conversion_factor == 1 and not by_user and item.tax_quantity and item.quantity and item.tax_unit
                 and _norm(item.tax_unit) != _norm(item.commercial_unit)):
             ratio = item.tax_quantity / item.quantity
             if ratio > 1 and ratio == ratio.to_integral_value():
                 item.conversion_factor = ratio
+    # Felipe, 17/12/2026: loja e box vendem unidade, nunca a caixa. Se a descrição diz quantas vêm na caixa e
+    # nada mais definiu o fator, ele vira esse número (sempre para conferir).
+    pack = pack_size(item.description)
+    if pack and item.conversion_factor == 1 and not by_user:
+        item.conversion_factor = Decimal(pack)
 
 
 def _issues(invoice, item) -> list[dict]:
@@ -418,12 +463,27 @@ def _issues(invoice, item) -> list[dict]:
     if whole_units(item) is None:
         out.append({"level": "danger", "key": "fraction",
                     "text": f"{_units(item)} unidades vendáveis: ajuste o fator de conversão para um número inteiro."})
+    pack = pack_size(item.description)
+    if pack and item.conversion_factor == 1:
+        out.append({"level": "warn", "key": "pack",
+                    "text": f"A nota diz que cada {item.commercial_unit or 'unidade'} traz {pack} unidades, mas está contando "
+                            f"1. Loja e box vendem unidade: ajuste o fator para {pack} (ou confirme se não é caixa)."})
     if item.conversion_factor != 1 and item.action != Item.Action.IGNORE:
         suggested = not item.sku_id and item.tax_quantity and item.quantity and \
             item.conversion_factor == item.tax_quantity / item.quantity
-        out.append({"level": "warn" if suggested else "info", "key": "factor",
-                    "text": f"1 {item.commercial_unit or 'un'} da nota = {dec(item.conversion_factor)} unidades"
-                            + (f" (sugerido pela unidade tributável {item.tax_unit}: confira)." if suggested else ".")})
+        from_pack = not suggested and pack and item.conversion_factor == pack
+        note = "."
+        if suggested:
+            note = f" (sugerido pela unidade tributável {item.tax_unit}: confira)."
+        elif from_pack:
+            note = " (lido da descrição da nota: confira)."
+        out.append({"level": "warn" if suggested or from_pack else "info", "key": "factor",
+                    "text": f"1 {item.commercial_unit or 'un'} da nota = {dec(item.conversion_factor)} unidades · "
+                            f"{dec(_units(item))} unidades no estoque" + note})
+    if item.sku is not None and pack_size(item.sku.display_name):
+        out.append({"level": "warn", "key": "sku_is_pack",
+                    "text": f"O produto {item.sku.code} está cadastrado como caixa ({item.sku.display_name}). Loja e box "
+                            "vendem unidade: renomeie o produto para a unidade e corrija preço e estoque dele."})
     sku = item.sku
     if not item.ncm:
         out.append({"level": "warn", "key": "no_ncm", "text": "Nota sem NCM para este item."})
@@ -441,19 +501,46 @@ def _issues(invoice, item) -> list[dict]:
 # ---------------------------------------------------------------- custo efetivo
 
 
+# Cada valor discriminado na NF-e e como ele mexe no custo (sinal). Ordem = ordem da tela.
+COST_COMPONENTS = (
+    ("discount_cents", "Descontos", -1),
+    ("freight_cents", "Frete", 1),
+    ("insurance_cents", "Seguro", 1),
+    ("other_cents", "Outras despesas acessórias", 1),
+    ("ipi_cents", "IPI", 1),
+    ("ipi_devol_cents", "IPI devolvido", 1),
+    ("icms_st_cents", "ICMS ST", 1),
+    ("fcp_st_cents", "FCP ST", 1),
+    ("ii_cents", "Imposto de importação", 1),
+    ("icms_deson_cents", "ICMS desonerado (abatido da nota)", -1),
+)
+
+
 def compute_costs(invoice) -> dict:
     """Custo efetivo de cada item. A soma fecha com o total da nota mais os custos de aquisição fora dela.
 
-    Base do item = produtos − desconto + frete + seguro + outras + IPI + ICMS ST + FCP ST + II (o que já veio no item).
-    O que a nota tem no total e não distribuiu nos itens, mais o frete/custos fora da nota, é rateado pela regra
-    escolhida. Impostos marcados como crédito (D2) saem do custo.
+    Base do item = produtos − desconto + frete + seguro + outras + IPI + IPI devolvido + ICMS ST + FCP ST + II
+    − ICMS desonerado (tudo o que já veio no item). O que a nota tem no total e não distribuiu nos itens (frete,
+    despesas, descontos E impostos: nota lida do PDF não traz imposto por item), mais o frete/custos fora da nota,
+    é rateado pela regra escolhida. Impostos marcados como crédito (D2) saem do custo.
     """
     items = list(invoice.items.all().order_by("line"))
     credits = tax_credits()
-    sums = {k: sum(getattr(i, k) for i in items) for k in ("discount_cents", "freight_cents", "insurance_cents",
-                                                            "other_cents")}
-    residual = ((invoice.freight_cents - sums["freight_cents"]) + (invoice.insurance_cents - sums["insurance_cents"])
-                + (invoice.other_cents - sums["other_cents"]) - (invoice.discount_cents - sums["discount_cents"]))
+    components = []
+    residual = 0
+    for key, label, sign in COST_COMPONENTS:
+        in_items = sum(getattr(i, key) for i in items)
+        on_invoice = getattr(invoice, key)
+        credited = key in ("ipi_cents", "ipi_devol_cents") and "ipi" in credits
+        rest = on_invoice - in_items
+        # Valor por item maior que o do cabeçalho: cabeçalho não lido (PDF). Fica o dos itens.
+        if rest < 0 and key not in ("freight_cents", "insurance_cents", "other_cents", "discount_cents"):
+            rest = 0
+        if not credited:
+            residual += sign * rest
+        if on_invoice or in_items:
+            components.append({"key": key, "label": label, "sign": sign, "invoice_cents": on_invoice,
+                               "items_cents": in_items, "allocated_cents": rest, "credit": credited})
     shared = residual + invoice.extra_freight_cents + invoice.extra_other_cents
     method = invoice.allocation_method
     warnings = []
@@ -479,14 +566,17 @@ def compute_costs(invoice) -> dict:
         parts = {int(k): v for k, v in parts.items()}
     total_effective = 0
     total_credits = 0
+    header_ipi_credit = sum(c["allocated_cents"] for c in components if c["credit"])
     for i in items:
-        base = (i.total_cents - i.discount_cents + i.freight_cents + i.insurance_cents + i.other_cents
-                + i.icms_st_cents + i.fcp_st_cents + i.ii_cents)
+        # indTot = 0: o valor do produto não compõe o total da nota (não foi cobrado), só os acréscimos.
+        products = i.total_cents if (i.taxes or {}).get("in_total", True) is not False else 0
+        base = (products - i.discount_cents + i.freight_cents + i.insurance_cents + i.other_cents
+                + i.icms_st_cents + i.fcp_st_cents + i.ii_cents - i.icms_deson_cents)
         # IPI vem por fora do valor dos produtos: como crédito, simplesmente não entra no custo.
         # ICMS/PIS/COFINS vêm embutidos no valor: como crédito, saem do custo.
-        ipi_credit = i.ipi_cents if "ipi" in credits else 0
+        ipi_credit = (i.ipi_cents + i.ipi_devol_cents) if "ipi" in credits else 0
         if not ipi_credit:
-            base += i.ipi_cents
+            base += i.ipi_cents + i.ipi_devol_cents
         embedded = sum(getattr(i, f"{key}_cents") for key in ("icms", "pis", "cofins") if key in credits)
         credit = ipi_credit + embedded
         i.allocated_cents = parts.get(i.pk, 0)
@@ -499,14 +589,20 @@ def compute_costs(invoice) -> dict:
         total_credits += credit
         i.save(update_fields=["allocated_cents", "credit_cents", "effective_total_cents", "effective_unit_cents",
                               "original_unit_cents"])
+    total_credits += header_ipi_credit
     expected = invoice.total_cents + invoice.extra_freight_cents + invoice.extra_other_cents
     computed = total_effective + total_credits
     reconciles = computed == expected
     if not reconciles:
         warnings.append(f"O custo rateado ({computed / 100:.2f}) não fecha com a nota mais os custos extras "
-                        f"({expected / 100:.2f}). Diferença de {(expected - computed) / 100:.2f} (ex.: serviços, "
-                        "IPI devolvido ou desconto fora dos itens).")
-    return {"method": method, "shared_cents": shared, "residual_cents": residual, "credits": sorted(credits),
+                        f"({expected / 100:.2f}). Diferença de {(expected - computed) / 100:.2f}: algum valor da nota "
+                        "não foi lido (ex.: serviços com ISS na mesma nota) ou foi lido errado do PDF. Confira os "
+                        "totais com o DANFE ou envie o XML.")
+    taxes_shared = sum(c["sign"] * c["allocated_cents"] for c in components
+                       if c["key"] not in ("discount_cents", "freight_cents", "insurance_cents", "other_cents")
+                       and not c["credit"])
+    return {"method": method, "shared_cents": shared, "residual_cents": residual, "taxes_shared_cents": taxes_shared,
+            "components": components, "credits": sorted(credits),
             "credits_cents": total_credits, "effective_cents": total_effective, "expected_cents": expected,
             "reconciles": reconciles, "difference_cents": expected - computed, "warnings": warnings}
 
@@ -765,6 +861,10 @@ def _apply_item_changes(item, data: dict, user):
                 raise DomainError("Produto não encontrado.")
             item.sku, item.match_method, item.action = sku, Item.Match.MANUAL, Item.Action.LINK
             item.category_id = sku.product.category_id
+            pack = pack_size(item.description)
+            if pack and item.conversion_factor == 1 and "conversion_factor" not in data \
+                    and not (item.taxes or {}).get("factor_by_user"):
+                item.conversion_factor = Decimal(pack)
             if "destination" not in data:
                 item.destination = store_first(sku.purpose)
         changes["sku"] = data["sku"]
@@ -776,6 +876,8 @@ def _apply_item_changes(item, data: dict, user):
         if factor <= 0 or factor > 100000:
             raise DomainError("O fator de conversão precisa ser maior que zero.")
         item.conversion_factor = factor
+        # Escolha de quem conferiu: a análise não sugere outro fator por cima dela.
+        item.taxes = {**(item.taxes or {}), "factor_by_user": True}
         changes["conversion_factor"] = str(factor)
     if "destination" in data:
         if data["destination"] not in Destination.values:
