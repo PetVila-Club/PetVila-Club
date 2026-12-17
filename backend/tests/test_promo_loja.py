@@ -61,3 +61,29 @@ def test_quote_line_marks_promo(seeded, api):
     line = r.json()["lines"][0]
     assert line["promo_applied"] and line["unit_price_cents"] == sku.promo_price_cents
     assert line["list_price_cents"] == sku.price_cents and line["promo_ends_at"]
+
+
+def test_promo_showcase_lists_only_products_on_promo(seeded, api):
+    """Vitrine de Promoções (/promocoes): a loja pede ?promo=1 e só vêm produtos com promoção vigente."""
+    assert api.get("/api/v1/catalog/products/?promo=1").json() == []
+    sku = _promo_sku()
+    slugs = [p["slug"] for p in api.get("/api/v1/catalog/products/?promo=1").json()]
+    assert slugs == [sku.product.slug]
+
+    # Promoção que já acabou ou ainda não começou sai da vitrine sozinha.
+    sku.promo_ends_at = timezone.now() - timedelta(minutes=1)
+    sku.save()
+    assert api.get("/api/v1/catalog/products/?promo=1").json() == []
+    sku.promo_starts_at = timezone.now() + timedelta(days=1)
+    sku.promo_ends_at = timezone.now() + timedelta(days=3)
+    sku.save()
+    assert api.get("/api/v1/catalog/products/?promo=1").json() == []
+
+
+def test_promo_banner_section(seeded, api):
+    from apps.backoffice.models import HomeBanner
+
+    HomeBanner.objects.create(name="Promo", section="promocoes", title="Promoções da Vila", cta_label="Ver", cta_url="/promocoes",
+                              visual="none")
+    res = api.get("/api/v1/store/banners/?section=promocoes").json()
+    assert [b["title"] for b in res["banners"]] == ["Promoções da Vila"]

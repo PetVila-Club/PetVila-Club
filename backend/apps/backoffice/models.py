@@ -499,6 +499,7 @@ class HomeBanner(TimeStampedModel):
         CARRINHO = "carrinho", "Carrinho"
         AJUDA = "ajuda", "Ajuda"
         MINHA_VILA = "minha_vila", "Minha Vila"
+        PROMOCOES = "promocoes", "Promoções"
 
     class Theme(models.TextChoices):
         PATINHA = "patinha", "Patinha (laranja)"

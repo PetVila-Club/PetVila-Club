@@ -30,6 +30,7 @@ export const BANNER_SECTIONS: { value: StoreSection; path: string; label: string
   { value: 'produto', path: 'produto', label: 'Produto', where: 'Em todas as páginas de produto, numa faixa abaixo do produto, antes de “Você também pode gostar”.', empty: 'Sem banner no ar, a faixa não aparece.' },
   { value: 'carrinho', path: 'carrinho', label: 'Carrinho', where: 'No carrinho, numa faixa abaixo dos itens (e abaixo do aviso de carrinho vazio).', empty: 'Sem banner no ar, a faixa não aparece.' },
   { value: 'ajuda', path: 'ajuda', label: 'Ajuda', where: 'No topo da página de Ajuda, no lugar do cabeçalho.', empty: 'Sem banner no ar, a página mostra o cabeçalho padrão “Como podemos ajudar?”.' },
+  { value: 'promocoes', path: 'promocoes', label: 'Promoções', where: 'No topo da vitrine de Promoções (/promocoes), a página que junta sozinha todos os produtos com preço promocional vigente.', empty: 'Sem banner no ar, a vitrine mostra o cabeçalho padrão “Promoções da Vila”.' },
   { value: 'minha_vila', path: 'minha-vila', label: 'Minha Vila', where: 'Na área do cliente, numa faixa logo abaixo do “Oi, nome”. Bom para recados aos assinantes.', empty: 'Sem banner no ar, a faixa não aparece.' },
 ];
 type ColorField = 'bg_color' | 'text_color' | 'emphasis_color' | 'button_color' | 'button_text_color';
@@ -137,12 +138,17 @@ export default function Banners({ section = 'home' }: { section?: StoreSection }
   const toggle = (b: AdminHomeBanner) => run(async () => { await adminApi.patch(`/home-banners/${b.id}/`, { is_active: !b.is_active }); await list.reload(); },
     b.is_active ? 'Banner desativado' : 'Banner ativado');
   const newBanner = () => setDraft({ name: '', section: scope.section, department: scope.department, is_active: true, theme: 'patinha', visual: 'boxes', title: '', emphasis: '', intro: '', description: '', cta_label: '', cta_url: '/loja', secondary_label: '', secondary_url: '', image_alt: '', product: null, campaign: null, starts_at: null, ends_at: null });
+  // Atalho: banner já preenchido que leva à vitrine de Promoções (ela se monta sozinha com os preços promocionais vigentes).
+  const promoBanner = () => setDraft({ name: 'Promoções', section: scope.section, department: scope.department, is_active: true, theme: 'patinha', visual: 'boxes', title: 'Promoções', emphasis: 'da Vila.', intro: 'Por tempo limitado', description: 'Preços especiais em produtos escolhidos pela curadoria PetVila, enquanto durar a promoção.', cta_label: 'Ver promoções', cta_url: '/promocoes', secondary_label: '', secondary_url: '', image_alt: '', product: null, campaign: null, starts_at: null, ends_at: null });
 
   return (
     <div>
       <PageHeader title={`Banners da store · ${info.label}`}
         subtitle={`${info.where} Crie um banner para cada campanha, escolha a ordem, as cores, a foto e o período em que ele aparece. ${info.empty}`}
-        actions={canEdit && <Btn variant="primary" onClick={newBanner}>Novo banner{section === 'loja' ? ` (${scopeName})` : ''}</Btn>} />
+        actions={canEdit && <>
+          {section !== 'promocoes' && <Btn onClick={promoBanner}>Banner de Promoções</Btn>}
+          <Btn variant="primary" onClick={newBanner}>Novo banner{section === 'loja' ? ` (${scopeName})` : ''}</Btn>
+        </>} />
 
       {list.error ? <ErrorBox error={list.error} retry={list.reload} /> : !list.data ? <Loading /> : (
         <>
@@ -323,7 +329,7 @@ function BannerDrawer({ draft, canEdit, departments, onClose, onSaved }: {
             <Field label="Texto" wide hint={`${(cur.description || '').length}/240`}><textarea value={cur.description || ''} onChange={(e) => set({ description: e.target.value })} disabled={!canEdit} maxLength={240} rows={3} /></Field>
 
             <Field label="Texto do botão"><input value={cur.cta_label || ''} onChange={(e) => set({ cta_label: e.target.value })} disabled={!canEdit} maxLength={40} placeholder="Ex.: Ver presentes" /></Field>
-            <Field label="Link do botão" hint="Página da loja (/loja, /planos, /loja?section=mordedores, /produto/…) ou https://…"><input value={cur.cta_url || ''} onChange={(e) => set({ cta_url: e.target.value })} disabled={!canEdit} maxLength={300} /></Field>
+            <Field label="Link do botão" hint="Página da loja (/loja, /promocoes, /planos, /loja?section=mordedores, /loja/nome-do-produto) ou https://…"><input value={cur.cta_url || ''} onChange={(e) => set({ cta_url: e.target.value })} disabled={!canEdit} maxLength={300} /></Field>
             <Field label="Link secundário: texto" hint="Opcional. Ex.: Conheça o Club"><input value={cur.secondary_label || ''} onChange={(e) => set({ secondary_label: e.target.value })} disabled={!canEdit} maxLength={40} /></Field>
             <Field label="Link secundário: endereço"><input value={cur.secondary_url || ''} onChange={(e) => set({ secondary_url: e.target.value })} disabled={!canEdit} maxLength={300} placeholder="/planos" /></Field>
 
