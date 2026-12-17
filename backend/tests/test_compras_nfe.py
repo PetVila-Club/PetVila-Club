@@ -461,6 +461,7 @@ def test_partial_receipt_average_cost_idempotency_and_reversal(ready, staff):
     # Nota recebida não pode ser cancelada sem estorno; reprocessar também não
     with pytest.raises(Exception, match="Estorne"):
         services.cancel(inv, staff["gestor"], "erro")
+    assert "Estorne" in auth(staff["gestor"]).get(f"{URL}/invoices/{inv.pk}/").json()["can"]["cancel_blocker"]
     with pytest.raises(Exception, match="estorno"):
         services.reprocess(inv, staff["financeiro"])
 
@@ -525,7 +526,11 @@ def test_payables_from_duplicates_dedupe_and_manual_payment(ready, staff, auth):
 def test_cancel_invoice_cancels_open_payables(ready, staff):
     inv = _import(staff["financeiro"], build([{"name": "Bola"}]))
     services.approve(inv, staff["financeiro"])
+    # Nota aprovada mostra o botão de cancelar na tela (antes só aparecia em conferência)
+    can = auth(staff["gestor"]).get(f"{URL}/invoices/{inv.pk}/").json()["can"]
+    assert can["cancel"] is True and can["cancel_blocker"] == ""
     services.cancel(inv, staff["gestor"], "Nota devolvida")
+    assert auth(staff["gestor"]).get(f"{URL}/invoices/{inv.pk}/").json()["can"]["cancel"] is False
     assert Payable.objects.get(invoice=inv).status == "canceled"
     assert PurchaseInvoice.objects.get(pk=inv.pk).status == "canceled"
 

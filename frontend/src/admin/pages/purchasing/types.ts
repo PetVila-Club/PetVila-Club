@@ -88,7 +88,7 @@ export interface InvoiceDetail extends Omit<InvoiceRow, 'warnings'> {
   movements: { id: number; kind: string; sku: string; quantity: number; unit_cost_cents: number | null; created_at: string; reason: string }[];
   payables: Payable[];
   history: { action: string; actor: string; at: string; reason: string; changes: Record<string, unknown> }[];
-  can: { edit: boolean; approve: boolean; receive: boolean };
+  can: { edit: boolean; approve: boolean; receive: boolean; cancel?: boolean; cancel_blocker?: string };
   options: {
     destinations: Option[]; allocations: Option[]; actions: Option[];
     categories: { id: number; name: string; parent: number | null; has_children: boolean; in_store: boolean; boxes: string[]; is_kit: boolean }[];

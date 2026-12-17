@@ -141,8 +141,20 @@ def _invoice_detail(inv: PurchaseInvoice, user) -> dict:
         "history": history,
         "can": {"edit": has_role(user, *services.IMPORT_ROLES) and not inv.is_locked,
                 "approve": has_role(user, *services.IMPORT_ROLES),
-                "receive": has_role(user, *services.RECEIVE_ROLES)},
+                "receive": has_role(user, *services.RECEIVE_ROLES),
+                # Nota aprovada também pode ser cancelada, depois de estornar recebimentos e reabrir contas pagas.
+                "cancel": has_role(user, *services.IMPORT_ROLES) and inv.status != PurchaseInvoice.Status.CANCELED,
+                "cancel_blocker": _cancel_blocker(inv)},
     }
+
+
+def _cancel_blocker(inv: PurchaseInvoice) -> str:
+    """O que impede cancelar a nota agora (mesmas regras de services.cancel), em texto para a tela."""
+    if inv.receipts.filter(status="posted").exists():
+        return "Estorne os recebimentos na aba Recebimento antes de cancelar."
+    if inv.payables.filter(status=Payable.Status.PAID).exists():
+        return "A nota tem conta paga: reabra em Financeiro › Contas a pagar antes de cancelar."
+    return ""
 
 
 # ---------------------------------------------------------------- notas
