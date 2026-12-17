@@ -25,16 +25,20 @@ class PlanSerializer(serializers.ModelSerializer):
         offer = self._offer(obj)
         if offer is None:
             return None
+        # Só as modalidades ligadas no /admin (Boxes e preços) aparecem na loja e no checkout.
+        prices = obj.store_price_table(offer)
+        options = [m for m in (offer.commitment_options or []) if obj.sells_commitment(m)]
+        price_cents = offer.price_cents if obj.sells_commitment(1) else (prices[0]["price_cents"] if prices else None)
         return {
             "id": offer.pk,
             "version": offer.version,
-            "price_cents": offer.price_cents,
-            "prices": offer.price_table(),
-            "from_price_cents": min((row["price_cents"] for row in offer.price_table()), default=offer.price_cents),
+            "price_cents": price_cents,
+            "prices": prices,
+            "from_price_cents": min((row["price_cents"] for row in prices), default=price_cents),
             "currency": offer.currency,
             "billing_cycle": offer.billing_cycle,
             "shipping_cents": offer.shipping_cents,
-            "commitment_options": offer.commitment_options,
+            "commitment_options": options,
             "benefits": offer.benefits,
             "terms": offer.terms,
         }
@@ -45,22 +49,29 @@ class PlanSerializer(serializers.ModelSerializer):
         return public_extras(obj.extras)
 
     def get_composition(self, obj):
-        """Categorias que o box pode trazer, sem quantidades (as quantidades são referência interna)."""
+        """O que vem no box: cada vaga com a quantidade (ex.: 2 Brinquedos + 1 Mordedor resistente).
+
+        Os produtos escolhidos para a vaga nunca saem daqui: a surpresa é o item, não a quantidade.
+        `categories` segue só com os nomes, para o app e telas antigas.
+        """
         comp = obj.current_composition()
         if comp is None:
             return None
         from apps.catalog.originals import is_originals_category, originals_enabled
 
         hide = not originals_enabled()
-        names = [
-            line.display_name for line in comp.ordered_lines()
+        lines = [
+            line for line in comp.ordered_lines()
             if line.quantity > 0 and not (hide and line.categories() and all(is_originals_category(c) for c in line.categories()))
         ]
-        return {"categories": names}
+        items = [{"name": line.display_name, "quantity": line.quantity} for line in lines]
+        return {"categories": [i["name"] for i in items], "items": items,
+                "total_items": sum(line.quantity for line in lines if line.counts_toward_total)}
 
     def get_available(self, obj) -> bool:
         offer = self._offer(obj)
-        return bool(offer and offer.price_cents) and obj.current_composition() is not None
+        return (bool(offer and offer.price_cents) and bool(obj.store_price_table(offer))
+                and obj.current_composition() is not None)
 
 
 class PlanViewSet(viewsets.ReadOnlyModelViewSet):

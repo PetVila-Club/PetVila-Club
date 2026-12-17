@@ -323,6 +323,8 @@ export interface OfferRow {
 export interface AdminPlan {
   id: number; code: string; name: string; tagline: string; purpose: string; description: string;
   max_cost_cents: number | null; highlight: boolean; is_active: boolean; base_item_count: number | null;
+  /** Modalidades (meses) desligadas na loja e no checkout. */
+  hidden_commitments: number[];
   box_weight_g: number | null; box_length_cm: string | null; box_width_cm: string | null; box_height_cm: string | null;
   current_offer_id: number | null; active_subscriptions: number; economics?: PlanEconomics; offers: OfferRow[];
   compositions: { id: number; version: number; status: string; status_label: string; valid_from: string | null; notes: string;

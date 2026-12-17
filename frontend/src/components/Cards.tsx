@@ -68,7 +68,8 @@ export function ProductRow({ title, link, products }: { title: string; link?: st
 }
 
 export function PlanCard({ plan, cta = true }: { plan: Plan; cta?: boolean }) {
-  const categories = plan.composition?.categories ?? [];
+  const items = plan.composition?.items ?? (plan.composition?.categories ?? []).map((name) => ({ name, quantity: 0 }));
+  const total = plan.composition?.total_items ?? 0;
   return (
     <article className={`plan plan--${plan.code} ${plan.highlight ? 'plan--core' : ''}`} aria-labelledby={`plan-${plan.code}`}>
       <div className="plan__blob" aria-hidden="true" />
@@ -77,10 +78,16 @@ export function PlanCard({ plan, cta = true }: { plan: Plan; cta?: boolean }) {
       <p className="plan__tagline">{plan.tagline}</p>
       {plan.purpose && <p className="plan__purpose">{plan.purpose}</p>}
       <p className="plan__copy">{plan.description}</p>
-      {categories.length > 0 && (
-        <ul className="plan__cats" aria-label="O que vem no box">
-          {categories.map((c) => <li key={c}>{c}</li>)}
-        </ul>
+      {items.length > 0 && (
+        <div className="plan__comp">
+          <p className="plan__comp-title">
+            {total > 0 ? <>Todo mês, <strong>{total} {total === 1 ? 'item' : 'itens'}</strong> surpresa:</> : 'O que vem no box:'}
+          </p>
+          <ul className="plan__cats" aria-label="O que vem no box">
+            {items.map((c) => <li key={c.name}>{c.quantity > 0 && <b className="plan__qty">{c.quantity}</b>} {c.name}</li>)}
+          </ul>
+          {total > 0 && <p className="plan__comp-note">Os produtos mudam a cada mês e são escolhidos para o perfil do seu cão.</p>}
+        </div>
       )}
       <div className="plan__foot">
         {plan.offer ? (

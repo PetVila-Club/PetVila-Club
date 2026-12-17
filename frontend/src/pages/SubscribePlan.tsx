@@ -153,6 +153,11 @@ export default function SubscribePlan() {
     <>
     <PageHero tone="terra" compact art="boxes" label="Assinar o Club" title={p.name}>
       <p>{p.tagline} Um kit por mês para cada cão, com curadoria humana a partir do perfil dele.</p>
+      {p.composition?.items && p.composition.items.length > 0 && (
+        <p className="subscribe-comp">
+          <strong>Todo mês:</strong> {p.composition.items.map((i) => `${i.quantity} ${i.name}`).join(' + ')}. Os produtos são surpresa.
+        </p>
+      )}
     </PageHero>
     <div className="wrap page">
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
