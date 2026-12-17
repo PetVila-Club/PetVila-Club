@@ -413,7 +413,7 @@ def test_operational_supplies_stock_consumption_and_result(ready, staff, auth):
 # ---------------------------------------------------------------- recebimento e estoque
 
 
-def test_partial_receipt_average_cost_idempotency_and_reversal(ready, staff):
+def test_partial_receipt_average_cost_idempotency_and_reversal(ready, auth, staff):
     sku = SKU.objects.filter(product__is_originals=False, tracks_lots=False).first()
     sku.gtin = ean13("789100000008")
     sku.cost_cents = 1000
