@@ -27,9 +27,7 @@
 .vila-category:hover{transform:translateY(-5px)}
 
 .vila-category__image{height:9rem;display:grid;place-items:center;padding:1rem}
-.vila-category__image > svg{width:4rem;height:4rem;color:var(--terra)}
-.vila-category__image img{width:100%;height:100%;object-fit:contain;mix-blend-mode:multiply}
-.vila-category__image .art{height:100%;width:4rem;color:var(--hue)}
+.vila-category__image img{width:6rem;height:6rem;object-fit:contain}
 .vila-category__name{font-size:1rem;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:.3rem}
 .vila-products{padding-block:2.5rem 5rem}
 .vila-products>.vila-label{margin-bottom:.8rem}
@@ -53,7 +51,7 @@
 @media(max-width:55.99rem){
 .vila-hero{margin-top:0;padding:2rem 0 2.5rem}.vila-hero__grid{grid-template-columns:1fr;min-height:0}.vila-hero__copy{padding:0}.vila-hero h1{font-size:clamp(3.5rem,10vw,5.5rem)}
 .vila-hero__scene{height:min(90vw,32rem);width:90%;max-width:34rem;margin:2rem auto 0}.vila-hero__orbit{width:86%;right:0;top:1.5rem}.vila-hero__boxes{width:90%;right:1%;top:4rem}.vila-sticker{width:7.5rem;height:7.5rem;font-size:.9rem;bottom:1rem;left:-4%}.vila-sticker span{font-size:.5rem}
-.vila-categories{padding-block:3rem 1rem}.vila-section-head{align-items:start;flex-direction:column;gap:1rem}.vila-category-grid{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:10rem;overflow:auto;padding-bottom:1rem}.vila-category__image{height:7rem}.vila-category__name{font-size:.85rem}.vila-products{padding-block:2rem 3rem}
+.vila-categories{padding-block:3rem 1rem}.vila-section-head{align-items:start;flex-direction:column;gap:1rem}.vila-category-grid{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:10rem;overflow:auto;padding-bottom:1rem}.vila-category__image{height:7rem}.vila-category__image img{width:5rem;height:5rem}.vila-category__name{font-size:.85rem}.vila-products{padding-block:2rem 3rem}
 .vila-manifesto__grid{grid-template-columns:1fr;gap:0}.vila-manifesto__copy{grid-row:1;padding-block:3rem 1rem}.vila-manifesto__art{height:24rem;width:19rem;max-width:100%;margin-inline:auto}.vila-manifesto__stamp{top:15%;left:-5%;font-size:.8rem}.vila-manifesto h2{font-size:3.2rem}.vila-products--departments{gap:2.5rem}.vila-home .club-band{overflow:visible;padding:1.5rem;margin-top:2rem}.vila-home .club-band__art{width:9rem;margin-top:-3rem}.vila-faq{grid-template-columns:1fr;gap:2rem;padding-block:3rem}.vila-closing>.wrap{padding-block:3rem 10rem}.vila-closing h2{max-width:100%}.vila-closing__dog{width:7rem;right:10%}
 }
 @media(prefers-reduced-motion:reduce){.vila-category{transition:none}}

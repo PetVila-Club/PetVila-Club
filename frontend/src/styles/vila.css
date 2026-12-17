@@ -114,7 +114,7 @@ body { background: var(--paper); }
 .vhero__dog { position: absolute; width: 62%; left: 18%; bottom: 0; color: var(--terra); transform: rotate(-5deg); }
 .vhero__boxes { position: absolute; width: 118%; left: -6%; top: 22%; transform: rotate(-9deg); filter: drop-shadow(0 2rem 1.5rem #562a2233); }
 .vhero__icon { position: absolute; inset: 22%; color: var(--terra); }
-.vhero__icon svg { width: 100%; height: 100%; }
+.vhero__icon img { object-fit: contain; width: 100%; height: 100%; }
 .vhero--compact { padding-bottom: 2.75rem; }
 .vhero--compact .vhero__title { font-size: clamp(2.6rem, 4.4vw, 4.4rem); }
 .vhero--compact .vhero__scene { width: min(100%, 15rem); }

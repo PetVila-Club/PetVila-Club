@@ -46,7 +46,7 @@ export default function Home() {
           <nav className="vila-category-grid" aria-label="Compre por categoria">
             {departments.data.map((d) => {
               return <Link key={d.slug} to={`/loja?section=${d.slug}`} className="vila-category" style={{ ['--hue' as string]: hueFor(d.slug) }}>
-                <span className="vila-category__image"><CategoryArt slug={d.slug} /></span>
+                <span className="vila-category__image"><CategoryArt slug={d.slug} icon={d.shortcut_icon} /></span>
                 <span className="vila-category__name">{d.name}<span aria-hidden="true">↗</span></span>
               </Link>;
             })}

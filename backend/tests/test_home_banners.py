@@ -193,3 +193,19 @@ def test_banners_by_store_section(api, auth, staff, seeded):
     # ids de outra seção não entram
     assert g.post("/api/v1/admin/home-banners/order/", {"section": "club", "ids": ids + [r.json()["banners"][0]["id"] + 999]},
                   format="json").status_code == 400
+
+
+def test_shortcut_icons(api, auth, staff, seeded, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    path = "/api/v1/admin/home-banners/icons/alimentos/"
+    public_path = "/api/v1/catalog/departments/alimentos/"
+    assert auth(staff["operacao"]).post(path, {"image": png()}, format="multipart").status_code == 403
+    g = auth(staff["gestor"])
+    bad = SimpleUploadedFile("bad.svg", b"<svg></svg>", content_type="image/svg+xml")
+    assert g.post(path, {"image": bad}, format="multipart").status_code == 400
+    assert g.post(path, {"image": png()}, format="multipart").status_code == 200
+    icon = api.get(public_path).json()["shortcut_icon"]
+    assert "/department-icons/" in icon
+    assert g.post(path, {"image": png()}, format="multipart").json()["shortcut_icon"] != icon
+    assert g.delete(path).status_code == 200
+    assert api.get(public_path).json()["shortcut_icon"] is None

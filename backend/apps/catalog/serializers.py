@@ -27,11 +27,12 @@ def category_ref(cat: Category | None) -> dict | None:
 
 
 class StoreDepartmentSerializer(serializers.ModelSerializer):
+    shortcut_icon = serializers.ImageField(read_only=True, use_url=True)
     children = serializers.SerializerMethodField()
 
     class Meta:
         model = Category
-        fields = ["slug", "name", "children"]
+        fields = ["slug", "name", "children", "shortcut_icon"]
 
     def get_children(self, obj):
         return [{"slug": c.slug, "name": c.name} for c in obj.children.all() if c.show_in_store and not c.is_archived]

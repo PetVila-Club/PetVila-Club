@@ -315,3 +315,46 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
         """Produtos ativos com foto, para escolher a imagem do banner."""
         qs = Product.objects.filter(is_active=True).prefetch_related("images").order_by("name")
         return Response([{"id": p.pk, "name": p.name, "picture": p.picture} for p in qs if p.picture])
+
+    @action(detail=False, methods=["post", "delete"], url_path=r"icons/(?P<slug>[-a-zA-Z0-9_]+)",
+            parser_classes=[parsers.MultiPartParser])
+    def shortcut_icon(self, request, slug=None):
+        from io import BytesIO
+        from uuid import uuid4
+
+        from django.core.files.base import ContentFile
+        from django.shortcuts import get_object_or_404
+        from PIL import Image, ImageOps
+
+        from apps.catalog.serializers import StoreDepartmentSerializer
+
+        icon = ""
+        if request.method == "POST":
+            upload = request.FILES.get("image")
+            if not upload or upload.size > 2 * 1024 * 1024:
+                raise DomainError("Envie um ícone de até 2 MB.")
+            try:
+                with Image.open(upload, formats=["JPEG", "PNG", "WEBP"]) as image:
+                    if max(image.size) > 4096:
+                        raise DomainError("Use uma imagem de até 4096 pixels por lado.")
+                    image = ImageOps.exif_transpose(image).convert("RGBA")
+                    image.thumbnail((512, 512), Image.Resampling.LANCZOS)
+                    if not image.getbbox():
+                        raise DomainError("A imagem está totalmente transparente.")
+                    buf = BytesIO()
+                    image.save(buf, "PNG")
+                    icon = ContentFile(buf.getvalue(), name=f"{uuid4().hex}.png")
+            except (OSError, ValueError, Image.DecompressionBombError):
+                raise DomainError("Envie uma imagem PNG, WebP ou JPG válida.")
+
+        with transaction.atomic():
+            dept = get_object_or_404(Category.objects.select_for_update(), slug=slug, parent__isnull=True,
+                                     show_in_store=True, is_archived=False)
+            previous = dept.shortcut_icon.name
+            dept.shortcut_icon = icon
+            dept.save(update_fields=["shortcut_icon", "updated_at"])
+            audit(request.user, "department_icon_changed", dept,
+                  changes={"before": previous, "after": dept.shortcut_icon.name})
+            if previous:
+                transaction.on_commit(lambda: dept.shortcut_icon.storage.delete(previous), robust=True)
+        return Response(StoreDepartmentSerializer(dept, context={"request": request}).data)

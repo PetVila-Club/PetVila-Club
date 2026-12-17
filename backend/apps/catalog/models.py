@@ -48,6 +48,7 @@ class Category(TimeStampedModel):
     parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="children",
                                verbose_name="departamento (vazio = é um departamento)")
     slug = models.SlugField(unique=True)
+    shortcut_icon = models.ImageField(upload_to="department-icons/", blank=True)
     name = models.CharField("nome", max_length=80)
     description = models.CharField("descrição", max_length=255, blank=True)
     is_kit_category = models.BooleanField("usada na composição de kits", default=False)
