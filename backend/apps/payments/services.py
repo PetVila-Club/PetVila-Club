@@ -133,6 +133,9 @@ def change_order_billing(order, billing_type: str, *, actor) -> Payment:
 
     if billing_type not in BILLING_TYPES:
         raise DomainError("Na loja, o pagamento é por cartão de crédito ou Pix.", code="billing_not_allowed")
+    from . import methods
+
+    methods.check("store", billing_type)
     with transaction.atomic():
         order = Order.objects.select_for_update().get(pk=order.pk)
         if order.status != Order.Status.PENDING_PAYMENT:

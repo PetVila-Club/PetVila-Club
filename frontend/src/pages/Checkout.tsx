@@ -157,7 +157,7 @@ export default function Checkout() {
               <AddressPicker value={addressId} onChange={(id, a) => { setAddressId(id); setAddress(a); }} />
             </>
           )}
-          <BillingPicker value={billing} onChange={setBilling} recurring={hasRecurring} />
+          <BillingPicker value={billing} onChange={setBilling} recurring={hasRecurring} withStore={hasRecurring && hasOnce} />
         </div>
         <aside className="card card--strong stack" aria-labelledby="resumo">
           <h2 id="resumo" style={{ fontSize: 'var(--step-1)' }}>Resumo do pedido</h2>

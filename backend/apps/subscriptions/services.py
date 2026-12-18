@@ -106,6 +106,9 @@ def _check_recurring_billing(billing_type: str) -> None:
     if billing_type not in RECURRING_BILLING_TYPES:
         raise DomainError("Assinaturas e ração recorrente são pagas com cartão de crédito ou Pix.",
                           code="billing_not_allowed")
+    from apps.payments import methods
+
+    methods.check("recurring", billing_type)  # o gestor pode desligar um dos meios no /admin
 
 
 def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, billing_type: str,

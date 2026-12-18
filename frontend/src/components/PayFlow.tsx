@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { Order, Payment } from '../api/types';
 import { BILLING_LABEL, money } from '../lib/format';
+import { usePaymentMethods } from '../lib/paymentMethods';
 import { errorMessage } from '../lib/useApi';
 import { Alert } from './common';
 
@@ -98,10 +99,11 @@ const SHORT: Record<string, string> = { PIX: 'Pix', CREDIT_CARD: 'cartÃ£o de crÃ
 export function BillingSwitch({ order, onChanged }: { order: Order; onChanged: (o: Order) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const methods = usePaymentMethods();
   const payment = order.payment;
   if (order.status !== 'pending_payment' || (payment && payment.is_paid)) return null;
   const current = payment && payment.status !== 'DELETED' ? payment.billing_type : '';
-  const options = ['PIX', 'CREDIT_CARD'].filter((b) => b !== current);
+  const options = ['PIX', 'CREDIT_CARD'].filter((b) => b !== current && methods.store.includes(b));
 
   const change = async (billing: string) => {
     setBusy(true);
