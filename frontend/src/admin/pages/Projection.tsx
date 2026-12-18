@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { adminApi, type ProjectionInputs, type Scenario, useAdminApi } from '../api';
+import { adminApi, type ProjectionInputs, type ProjectionStoreInputs, type Scenario, useAdminApi } from '../api';
 import { BarChart, boxColor, LineChart } from '../charts';
-import { COMMITMENTS, defaultChurnByCommitment, type SimulationResponse } from '../projection';
+import { COMMITMENTS, defaultChurnByCommitment, legacyStore, type SimulationResponse, withStore } from '../projection';
 import { Btn, Card, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, PercentInput, useAction } from '../ui';
 
 const C_LABEL: Record<number, string> = { 1: 'Mensal', 3: 'Trimestral', 6: 'Semestral', 12: 'Anual' };
+const SOURCE_LABEL: Record<string, string> = {
+  real: 'real, últimos 90 dias', catalog: 'do catálogo à venda', costs: 'dos custos cadastrados',
+  reference: 'referência (ainda sem histórico)',
+};
+const STORE_COLORS = { member: 'var(--s1)', food: 'var(--s3)', guest: 'var(--s2)' };
 
 export default function Projection() {
   const defaults = useAdminApi<ProjectionInputs>('/admin/projection/defaults/');
@@ -16,7 +21,7 @@ export default function Projection() {
 
   useEffect(() => {
     if (defaults.data && !inputs) {
-      setInputs({ ...defaults.data, churn_by_commitment: defaultChurnByCommitment(defaults.data) });
+      setInputs(withStore({ ...defaults.data, churn_by_commitment: defaultChurnByCommitment(defaults.data) }));
     }
   }, [defaults.data, inputs]);
 
@@ -63,12 +68,24 @@ export default function Projection() {
   const load = (id: string) => {
     if (!id) {
       setScenarioId(null);
-      if (defaults.data) setInputs({ ...defaults.data, churn_by_commitment: defaultChurnByCommitment(defaults.data) });
+      if (defaults.data) setInputs(withStore({ ...defaults.data, churn_by_commitment: defaultChurnByCommitment(defaults.data) }));
       return;
     }
     const sc = scenarios.data?.find((s) => s.id === Number(id));
-    if (sc) { setScenarioId(sc.id); setInputs({ ...sc.inputs }); }
+    if (sc) { setScenarioId(sc.id); setInputs(withStore({ ...sc.inputs })); }
   };
+
+  const store: ProjectionStoreInputs = inputs.store ?? legacyStore(inputs);
+  const setStore = (patch: Partial<ProjectionStoreInputs>) => set({ store: { ...store, ...patch } });
+  const sourceOf = (key: keyof ProjectionStoreInputs) => {
+    const src = scenarioId ? undefined : defaults.data?.store?.source?.[key];
+    const real = defaults.data?.store?.[key];
+    if (!src || real === undefined || real !== store[key]) return undefined;
+    return SOURCE_LABEL[src];
+  };
+  const first = result.months[0];
+  const lastM = result.months[result.months.length - 1];
+  const memberMarginLow = result.memberStoreMargin < 0.1;
 
   const labels = result.months.map((m) => `M${m.month}`);
   const be = result.breakEvenMonth;
@@ -101,6 +118,16 @@ export default function Projection() {
           tone={result.ltvCac !== null ? (result.ltvCac >= 3 ? 'ok' : result.ltvCac < 1 ? 'danger' : 'warn') : undefined} />
         <Kpi label={`Faturamento em ${inputs.horizon_months} meses`} value={fmt.moneyShort(result.totalRevenue)} />
         <Kpi label={`Resultado acumulado`} value={fmt.moneyShort(result.totalResult)} tone={result.totalResult < 0 ? 'danger' : 'ok'} />
+        <Kpi label={`Loja no mês ${inputs.horizon_months}`} value={fmt.money(result.endStoreRevenue)}
+          hint={`${fmt.pct(result.storeShare)} do faturamento em ${inputs.horizon_months} meses`} />
+        <Kpi label="Loja por assinante" value={`${fmt.money(result.storeRevenuePerSubscriber)}/mês`}
+          hint={`deixa ${fmt.money(result.storeContributionPerSubscriber)} de contribuição`}
+          tone={result.storeContributionPerSubscriber < 0 ? 'danger' : undefined} />
+        <Kpi label="Contribuição por assinante" value={fmt.money(result.contributionPerSubscriber)}
+          hint={`box ${fmt.money(result.contributionPerBox)} + loja ${fmt.money(result.storeContributionPerSubscriber)}`} />
+        <Kpi label="LTV com a loja" value={fmt.money(result.ltvWithStore)}
+          hint={result.ltvCacWithStore !== null ? `LTV / CAC ${result.ltvCacWithStore.toFixed(1).replace('.', ',')}× (só box: ${result.ltvCac !== null ? result.ltvCac.toFixed(1).replace('.', ',') : '—'}×)` : `só box: ${fmt.money(result.ltv)}`}
+          tone={result.ltvCacWithStore !== null ? (result.ltvCacWithStore >= 3 ? 'ok' : result.ltvCacWithStore < 1 ? 'danger' : 'warn') : undefined} />
       </div>
 
       <div className="adm-grid adm-grid--2 adm-section">
@@ -162,6 +189,9 @@ export default function Projection() {
                   ['Resultado acumulado', (x: SimulationResponse['result']) => fmt.moneyShort(x.totalResult)],
                   ['Ponto de equilíbrio', (x: SimulationResponse['result']) => (x.breakEvenMonth ? `Mês ${x.breakEvenMonth}` : 'Não atinge')],
                   ['Necessidade de caixa', (x: SimulationResponse['result']) => fmt.money(x.cashNeed)],
+                  ['Receita da loja', (x: SimulationResponse['result']) => (x.totalStoreRevenue !== undefined ? fmt.moneyShort(x.totalStoreRevenue) : '—')],
+                  ['Loja por assinante', (x: SimulationResponse['result']) => (x.storeRevenuePerSubscriber !== undefined ? fmt.money(x.storeRevenuePerSubscriber) : '—')],
+                  ['LTV com a loja', (x: SimulationResponse['result']) => fmt.money(x.ltvWithStore)],
                 ] as [string, (x: SimulationResponse['result']) => string][]).map(([label, f]) => (
                   <tr key={label}><td>{label}</td><td className="r">{f(result)}</td>
                     {sim?.compare?.map((c) => <td key={c.name} className="r">{f(c.summary as SimulationResponse['result'])}</td>)}</tr>
@@ -229,14 +259,92 @@ export default function Projection() {
             <Field label="Custos fixos por mês"><MoneyInput value={inputs.fixed_costs_cents} onChange={(v) => set({ fixed_costs_cents: v ?? 0 })} /></Field>
             <Field label="Marketing por mês"><MoneyInput value={inputs.marketing_cents} onChange={(v) => set({ marketing_cents: v ?? 0 })} /></Field>
             <Field label="CAC por novo assinante" hint="Custo de aquisição além do marketing fixo"><MoneyInput value={inputs.cac_cents} onChange={(v) => set({ cac_cents: v ?? 0 })} /></Field>
+            <Field label="Caixa inicial"><MoneyInput value={inputs.initial_cash_cents} onChange={(v) => set({ initial_cash_cents: v ?? 0 })} /></Field>
           </div>
         </Card>
-        <Card title="Loja e caixa">
+      </div>
+
+      <h2 className="adm-section-title">Loja avulsa</h2>
+      <p className="adm-note">
+        Compras na loja além do box. A parte dos assinantes acompanha a base simulada acima (se a base cresce ou cai, a loja vai junto);
+        quem não é assinante cresce com o crescimento dos novos ao mês. Taxas e impostos das premissas gerais também valem para a loja.
+      </p>
+      <div className="adm-grid adm-grid--3">
+        <Card title={<><span className="adm-box-dot" style={{ background: STORE_COLORS.member }} />Assinantes que compram além do box</>}>
           <div className="adm-form">
-            <Field label="Venda da loja por mês"><MoneyInput value={inputs.store_revenue_cents} onChange={(v) => set({ store_revenue_cents: v ?? 0 })} /></Field>
-            <Field label="Margem bruta da loja"><PercentInput value={inputs.store_margin} onChange={(v) => set({ store_margin: v })} /></Field>
-            <Field label="Caixa inicial" wide><MoneyInput value={inputs.initial_cash_cents} onChange={(v) => set({ initial_cash_cents: v ?? 0 })} /></Field>
+            <Field label="% da base que compra no mês" hint={sourceOf('member_buyer_rate')}>
+              <PercentInput value={store.member_buyer_rate} step={1} onChange={(v) => setStore({ member_buyer_rate: v })} />
+            </Field>
+            <Field label="Pedidos por mês de quem compra" hint={sourceOf('member_orders_per_buyer')}>
+              <input type="number" min={0} step={0.1} value={store.member_orders_per_buyer}
+                onChange={(e) => setStore({ member_orders_per_buyer: Number(e.target.value) || 0 })} />
+            </Field>
+            <Field label="Ticket médio na loja (preço de membro)" hint={sourceOf('member_ticket_cents') ?? 'Produtos, sem frete'} wide>
+              <MoneyInput value={store.member_ticket_cents} onChange={(v) => setStore({ member_ticket_cents: v ?? 0 })} />
+            </Field>
+            <p className="adm-note" style={{ gridColumn: '1 / -1' }}>
+              No mês 1: {fmt.num(Math.round(first.totalSubscribers * store.member_buyer_rate))} assinantes comprando, {fmt.money(first.storeMemberRevenue)}.
+              No mês {inputs.horizon_months}: {fmt.money(lastM.storeMemberRevenue)}.
+            </p>
           </div>
+        </Card>
+        <Card title={<><span className="adm-box-dot" style={{ background: STORE_COLORS.food }} />Ração todo mês</>}>
+          <div className="adm-form">
+            <Field label="% da base com ração recorrente" hint={sourceOf('food_rate')}>
+              <PercentInput value={store.food_rate} step={1} onChange={(v) => setStore({ food_rate: v })} />
+            </Field>
+            <Field label="Margem bruta da ração" hint={sourceOf('food_margin')}>
+              <PercentInput value={store.food_margin} step={1} onChange={(v) => setStore({ food_margin: v })} />
+            </Field>
+            <Field label="Valor por mês da ração" hint={sourceOf('food_ticket_cents')} wide>
+              <MoneyInput value={store.food_ticket_cents} onChange={(v) => setStore({ food_ticket_cents: v ?? 0 })} />
+            </Field>
+            <p className="adm-note" style={{ gridColumn: '1 / -1' }}>
+              No mês {inputs.horizon_months}: {fmt.num(Math.round(lastM.totalSubscribers * store.food_rate))} assinaturas de ração, {fmt.money(lastM.storeFoodRevenue)}.
+            </p>
+          </div>
+        </Card>
+        <Card title={<><span className="adm-box-dot" style={{ background: STORE_COLORS.guest }} />Clientes sem assinatura</>}>
+          <div className="adm-form">
+            <Field label="Pedidos por mês hoje" hint={sourceOf('guest_orders') ?? `crescem ${fmt.pct(inputs.growth_rate)} ao mês`}>
+              <input type="number" min={0} step={1} value={store.guest_orders}
+                onChange={(e) => setStore({ guest_orders: Number(e.target.value) || 0 })} />
+            </Field>
+            <Field label="Ticket médio (preço cheio)" hint={sourceOf('guest_ticket_cents') ?? 'Produtos, sem frete'}>
+              <MoneyInput value={store.guest_ticket_cents} onChange={(v) => setStore({ guest_ticket_cents: v ?? 0 })} />
+            </Field>
+            <p className="adm-note" style={{ gridColumn: '1 / -1' }}>
+              No mês {inputs.horizon_months}: {fmt.num(Math.round(store.guest_orders * (1 + inputs.growth_rate) ** (inputs.horizon_months - 1)))} pedidos, {fmt.money(lastM.storeGuestRevenue)}.
+            </p>
+          </div>
+        </Card>
+      </div>
+      <div className="adm-grid adm-grid--2 adm-section">
+        <Card title="Margens e custos da loja">
+          <div className="adm-form">
+            <Field label="Margem bruta a preço cheio" hint={sourceOf('margin') ?? 'Preço da loja x custo do produto'}>
+              <PercentInput value={store.margin} step={1} onChange={(v) => setStore({ margin: v })} />
+            </Field>
+            <Field label="Desconto médio do preço de membro" hint={sourceOf('member_discount')}>
+              <PercentInput value={store.member_discount} step={1} onChange={(v) => setStore({ member_discount: v })} />
+            </Field>
+            <Field label="Custo por pedido" hint={sourceOf('cost_per_order_cents') ?? 'Frete que a loja paga (frete grátis) + embalagem'} wide>
+              <MoneyInput value={store.cost_per_order_cents} onChange={(v) => setStore({ cost_per_order_cents: v ?? 0 })} />
+            </Field>
+            <p className={`adm-note ${memberMarginLow ? 'adm-neg' : ''}`} style={{ gridColumn: '1 / -1' }}>
+              Margem bruta na venda a preço de membro: {fmt.pct(result.memberStoreMargin)}
+              {memberMarginLow ? '. O desconto de membro está comendo quase toda a margem.' : '.'}
+              {' '}Contribuição da loja em {inputs.horizon_months} meses: {fmt.moneyShort(result.totalStoreContribution)}.
+            </p>
+          </div>
+        </Card>
+        <Card title="Receita da loja por origem">
+          <BarChart labels={labels} format={fmt.moneyAxis} totalLabel="Loja"
+            series={[
+              { key: 'member', name: 'Assinantes', color: STORE_COLORS.member, values: result.months.map((m) => m.storeMemberRevenue) },
+              { key: 'food', name: 'Ração todo mês', color: STORE_COLORS.food, values: result.months.map((m) => m.storeFoodRevenue) },
+              { key: 'guest', name: 'Sem assinatura', color: STORE_COLORS.guest, values: result.months.map((m) => m.storeGuestRevenue) },
+            ]} />
         </Card>
       </div>
 
@@ -246,14 +354,15 @@ export default function Projection() {
           <div className="adm-table-wrap">
             <table className="adm-table">
               <thead><tr><th>Mês</th><th className="r">Assinantes</th><th className="r">Novos</th><th className="r">Saídas</th>
-                <th className="r">Receita</th><th className="r">Produtos</th><th className="r">Taxas + impostos</th>
+                <th className="r">Receita</th><th className="r">Loja</th><th className="r">Produtos</th><th className="r">Taxas + impostos</th>
                 <th className="r">Contribuição</th><th className="r">Fixos + marketing</th><th className="r">Resultado</th><th className="r">Caixa</th></tr></thead>
               <tbody>
                 {result.months.map((m) => (
                   <tr key={m.month}>
                     <td>M{m.month}</td><td className="r">{fmt.num(Math.round(m.totalSubscribers))}</td>
                     <td className="r">{fmt.num(Math.round(m.newSubscribers))}</td><td className="r">{fmt.num(Math.round(m.churned))}</td>
-                    <td className="r">{fmt.moneyShort(m.revenue)}</td><td className="r">{fmt.moneyShort(m.productCost + m.perBoxCost + m.storeCost)}</td>
+                    <td className="r">{fmt.moneyShort(m.revenue)}</td><td className="r">{fmt.moneyShort(m.storeRevenue)}</td>
+                    <td className="r">{fmt.moneyShort(m.productCost + m.perBoxCost + m.storeCost + m.storeOrderCost)}</td>
                     <td className="r">{fmt.moneyShort(m.fees + m.taxes)}</td><td className="r">{fmt.moneyShort(m.contribution)}</td>
                     <td className="r">{fmt.moneyShort(m.fixed + m.marketing + m.acquisition)}</td>
                     <td className={`r ${m.result < 0 ? 'adm-neg' : ''}`}>{fmt.moneyShort(m.result)}</td>

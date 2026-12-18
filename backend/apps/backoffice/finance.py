@@ -777,6 +777,92 @@ def dashboard(months: int = 12) -> dict:
 # ---------------------------------------------------------------- projeção
 
 
+STORE_REFERENCE = {
+    # Pontos de partida quando ainda não há histórico suficiente (menos de 5 pedidos no grupo em 90 dias).
+    "member_buyer_rate": 0.25, "member_orders_per_buyer": 1.0, "member_ticket_cents": 9000,
+    "food_rate": 0.10, "food_ticket_cents": 18000, "food_margin": 0.25,
+    "guest_orders": 20, "guest_ticket_cents": 12000, "margin": 0.40, "member_discount": 0.10,
+    "cost_per_order_cents": 1500,
+}
+STORE_MIN_ORDERS = 5
+
+
+def store_projection_defaults(current_kits: list, items: list) -> dict:
+    """Premissas da loja avulsa no Simulador, dos últimos 90 dias quando há dados; "source" diz de onde veio cada uma.
+
+    Assinante = pedido com preço de membro. Ração = assinaturas de ração vigentes (valor por mês). Margem e desconto
+    de membro saem do catálogo à venda (preço cheio x custo x preço de membro). Custo por pedido = custos "por pedido
+    da loja" cadastrados + frete que a loja pagou sozinha (frete grátis) por pedido.
+    """
+    from apps.orders.models import Order
+    from apps.subscriptions.models import Subscription
+
+    from .club_advantage import _member_price, _store_skus
+
+    today = timezone.localdate()
+    since = today - timedelta(days=90)
+    out = dict(STORE_REFERENCE)
+    source = {k: "reference" for k in STORE_REFERENCE}
+    orders = list(Order.objects.filter(paid_at__date__gte=since, paid_at__date__lte=today)
+                  .exclude(status__in=("canceled", "refunded")))
+    kits = len(current_kits)
+    member = [o for o in orders if o.member_pricing]
+    guest = [o for o in orders if not o.member_pricing]
+
+    def ticket(group):
+        return round(sum(o.subtotal_cents - o.discount_cents for o in group) / len(group))
+
+    if len(member) >= STORE_MIN_ORDERS:
+        buyer_months = {(o.user_id, timezone.localdate(o.paid_at).strftime("%Y-%m")) for o in member}
+        out["member_ticket_cents"] = ticket(member)
+        out["member_orders_per_buyer"] = round(len(member) / len(buyer_months), 2)
+        source["member_ticket_cents"] = source["member_orders_per_buyer"] = "real"
+        if kits:
+            out["member_buyer_rate"] = round(min(1.0, len(buyer_months) / 3 / kits), 4)
+            source["member_buyer_rate"] = "real"
+    if len(guest) >= STORE_MIN_ORDERS:
+        out["guest_orders"] = round(len(guest) / 3, 1)
+        out["guest_ticket_cents"] = ticket(guest)
+        source["guest_orders"] = source["guest_ticket_cents"] = "real"
+
+    foods = [s for s in subscriptions_at(today, list(Subscription.objects.filter(started_at__isnull=False, kind="food")
+                                                     .select_related("sku")))]
+    if foods:
+        monthly = [s.price_cents * 30 / (s.frequency_days or 30) for s in foods]
+        cost = [(s.sku.cost_cents or 0) * s.quantity * 30 / (s.frequency_days or 30) for s in foods if s.sku]
+        out["food_ticket_cents"] = round(sum(monthly) / len(monthly))
+        source["food_ticket_cents"] = "real"
+        if kits:
+            out["food_rate"] = round(min(1.0, len(foods) / kits), 4)
+            source["food_rate"] = "real"
+        if cost and sum(cost) and sum(monthly):
+            out["food_margin"] = round(1 - sum(cost) / sum(monthly), 4)
+            source["food_margin"] = "real"
+
+    list_sum = member_sum = cost_sum = 0
+    for sku in _store_skus():
+        if sku.exclusive == "box" or not sku.cost_cents:
+            continue
+        list_sum += sku.price_cents
+        member_sum += _member_price(sku)
+        cost_sum += sku.cost_cents
+    if list_sum:
+        out["margin"] = round(1 - cost_sum / list_sum, 4)
+        out["member_discount"] = round(1 - member_sum / list_sum, 4)
+        source["margin"] = source["member_discount"] = "catalog"
+
+    per_order = sum(i.amount_cents for i in items if i.kind == CostItem.Kind.PER_ORDER and not i.is_optional)
+    if len(orders) >= STORE_MIN_ORDERS:
+        freight = store_freight(Order.objects.filter(pk__in=[o.pk for o in orders]))
+        out["cost_per_order_cents"] = round(per_order + freight["absorbed_cents"] / len(orders))
+        source["cost_per_order_cents"] = "real"
+    elif per_order:
+        out["cost_per_order_cents"] = per_order
+        source["cost_per_order_cents"] = "costs"
+    out["source"] = source
+    return out
+
+
 def projection_defaults() -> dict:
     """Premissas iniciais da calculadora, tiradas dos dados reais quando existem."""
     from apps.subscriptions.models import Subscription
@@ -835,6 +921,7 @@ def projection_defaults() -> dict:
         "cac_cents": 0,
         "store_revenue_cents": int(store_rev),
         "store_margin": round(1 - store_cogs / store_rev, 4) if store_rev else 0.45,
+        "store": store_projection_defaults(current, items),
         "initial_cash_cents": 0,
         "notes": "Premissas tiradas dos dados atuais quando existem; o resto é ponto de partida para editar.",
     }

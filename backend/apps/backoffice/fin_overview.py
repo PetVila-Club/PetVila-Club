@@ -64,6 +64,9 @@ def overview() -> dict:
     # projeção: próximos 3 meses com as premissas reais de hoje (mesmo modelo do Simulador)
     inputs = finance.projection_defaults()
     inputs["horizon_months"] = 3
+    # A visão geral só projeta com números realizados: a loja entra pela média real dos últimos 3 meses
+    # (store_revenue_cents), não pelas premissas detalhadas do Simulador, que usam referências sem histórico.
+    inputs.pop("store", None)
     proj = simulator.run(inputs)
     projected = [{"month": finance.add_months(months[-1], m["month"]).isoformat()[:7], "revenue_cents": m["revenue"],
                   "result_cents": m["result"], "subscribers": round(m["totalSubscribers"])} for m in proj["months"]]
