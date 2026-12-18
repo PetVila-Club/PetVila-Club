@@ -602,3 +602,65 @@ def public_contacts(request):
     from apps.core import contacts as directory
 
     return Response({"contacts": directory.public()})
+
+
+# ---------------------------------------------------------------- dia de receber
+
+
+@api_view(["GET", "PATCH"])
+def delivery_days(request):
+    """Dia de receber: dias liberados, prazos de preparo, simulação e agenda de despachos.
+
+    PATCH aceita {enabled, days, prep_days_kit, prep_days_food, payment_buffer_days, change_min_days}.
+    """
+    from datetime import date
+
+    from apps.subscriptions import delivery_day as dd
+    from apps.subscriptions.models import Subscription
+
+    require_role(request.user, *Roles.ALL)
+    if request.method == "PATCH":
+        require_role(request.user, *CONFIG_EDIT)
+        data = request.data
+        updates = {}
+        if "enabled" in data:
+            if not isinstance(data["enabled"], bool):
+                raise DomainError("Valor inválido para ligar ou desligar.")
+            updates["delivery_day_enabled"] = data["enabled"]
+        if "days" in data:
+            try:
+                days = sorted({int(d) for d in data["days"] or []})
+            except (TypeError, ValueError):
+                raise DomainError("Dias inválidos.")
+            if any(d < 1 or d > dd.MAX_DAY for d in days):
+                raise DomainError(f"Os dias vão de 1 a {dd.MAX_DAY}: todo mês tem esses dias.")
+            if not days and data.get("enabled", get_setting("delivery_day_enabled")):
+                raise DomainError("Libere ao menos um dia, ou desligue o dia de receber.")
+            updates["delivery_days_allowed"] = days
+        for field, key, top in (("prep_days_kit", "delivery_prep_days_kit", 15),
+                                ("prep_days_food", "delivery_prep_days_food", 15),
+                                ("payment_buffer_days", "delivery_payment_buffer_days", 15),
+                                ("change_min_days", "delivery_change_min_days", 20)):
+            if field in data:
+                try:
+                    value = int(data[field])
+                except (TypeError, ValueError):
+                    raise DomainError("Informe um número de dias.")
+                if value < 0 or value > top:
+                    raise DomainError(f"Use de 0 a {top} dias.")
+                updates[key] = value
+        with transaction.atomic():
+            for key, value in updates.items():
+                obj, _ = OperationalSetting.objects.update_or_create(
+                    key=key, defaults={"value": value, "description": DEFAULT_SETTINGS[key][1]})
+                audit(request.user, "setting_changed", obj, changes={"value": value})
+    cfg = dd.config()
+    transit = int(request.query_params.get("frete") or dd.reserve_transit_days())
+    today = date.today()
+    simulation = {kind: dd.options(kind, transit, today=today)["days"] for kind in (Subscription.Kind.KIT, Subscription.Kind.FOOD)}
+    return Response({
+        **cfg, "max_day": dd.MAX_DAY, "can_edit": has_role(request.user, *CONFIG_EDIT),
+        "transit_days": transit, "reserve_transit_days": dd.reserve_transit_days(),
+        "offsets": {kind: dd.offsets(kind, transit) for kind in (Subscription.Kind.KIT, Subscription.Kind.FOOD)},
+        "simulation": simulation, "agenda": dd.agenda(),
+    })

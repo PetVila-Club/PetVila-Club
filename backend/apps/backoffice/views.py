@@ -909,6 +909,7 @@ def board_curation(request):
                     "lines": [{"sku_code": line.sku.code, "name": line.sku.display_name, "quantity": line.quantity}
                               for line in lines],
                     "created_at": k.created_at, "archived": k.archived_at is not None,
+                    "ship_on": k.cycle.ship_on, "expected_delivery_on": k.cycle.expected_delivery_on,
                     "can_archive": board_cleanup.can_archive(k)})
     return Response(out)
 
@@ -956,6 +957,8 @@ def board_shipping(request):
          "items": sum(line.quantity for line in s.lines.all()), "carrier": s.carrier, "tracking_code": s.tracking_code,
          "city": (s.shipping_address or {}).get("city", ""), "divergences": s.divergences, "created_at": s.created_at,
          "shipped_at": s.shipped_at, "archived": s.archived_at is not None,
+         "ship_on": s.cycle.ship_on if s.cycle else None,
+         "expected_delivery_on": s.cycle.expected_delivery_on if s.cycle else None,
          "can_archive": board_cleanup.can_archive(s)}
         for s in qs
     ])

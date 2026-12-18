@@ -62,6 +62,16 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                               "(centavos; 0 = desligado)."),
     "purchase_alert_supplier_share": (0.5, "Central de custos: alerta quando um fornecedor concentra mais que isto das "
                                            "compras dos últimos 90 dias (0,5 = 50%)."),
+    "delivery_day_enabled": (True, "Dia de receber: o assinante escolhe o dia do mês em que quer receber o box e a "
+                                   "ração (mensal ou a cada 60 dias). A cobrança e o despacho são calculados a "
+                                   "partir desse dia e do prazo do frete para o CEP."),
+    "delivery_days_allowed": ([5, 15, 25], "Dia de receber: dias do mês que o assinante pode escolher (1 a 28)."),
+    "delivery_prep_days_kit": (2, "Dia de receber: dias úteis de curadoria e montagem do box antes do despacho."),
+    "delivery_prep_days_food": (1, "Dia de receber: dias úteis de separação da ração antes do despacho."),
+    "delivery_payment_buffer_days": (2, "Dia de receber: dias corridos entre a cobrança e o início do preparo (tempo "
+                                        "para um cartão recusado ou um Pix pago mais tarde)."),
+    "delivery_change_min_days": (3, "Dia de receber: a troca do dia pelo cliente vale para cobranças a pelo menos "
+                                    "estes dias de hoje; antes disso, a troca fica para o ciclo seguinte."),
     "originals_enabled": (False, "PetVila Originals: exibir, vender e usar na curadoria. Desligado até haver produto "
                                  "próprio disponível; o cadastro dos Originals é preservado."),
 }

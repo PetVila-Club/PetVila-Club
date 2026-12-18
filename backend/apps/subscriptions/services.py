@@ -72,20 +72,24 @@ def _start_provider_subscription(sub: Subscription, description: str, cycle: str
     from apps.payments.models import Payment
     from apps.payments.services import call_with_return, ensure_customer, register_provider_payment, return_url
 
+    from .delivery_day import first_billing
+
     customer = ensure_customer(sub.user)
     client = get_client()
+    # Com dia de receber, a 1ª cobrança já vence no dia alinhado e o Asaas repete esse dia todo mês.
+    first_due = first_billing(sub)
     try:
         data = call_with_return(
             client.create_subscription, callback_url=return_url(f"subscription-{sub.pk}"),
             customer=customer, billing_type=sub.billing_type, value_cents=sub.total_per_cycle_cents,
-            next_due_date=date.today(), cycle=cycle, description=description, external_reference=f"subscription:{sub.pk}",
+            next_due_date=first_due, cycle=cycle, description=description, external_reference=f"subscription:{sub.pk}",
         )
     except AsaasError as exc:
         log_event(sub, "provider_error", error=str(exc))
         raise DomainError(f"Não conseguimos criar a cobrança recorrente: {exc}. Nada foi cobrado.",
                           code="provider_error", status_code=502) from exc
     sub.asaas_subscription_id = data["id"]
-    sub.next_billing_date = date.today()
+    sub.next_billing_date = first_due
     fields = ["asaas_subscription_id", "next_billing_date", "updated_at"]
     # Pix: o Asaas já cria a autorização do Pix Automático e põe a oferta no QR Code da 1ª cobrança.
     if sub.billing_type == Subscription.BillingType.PIX and data.get("pixAutomaticAuthorizationMode") == "OPTIONAL":
@@ -119,7 +123,8 @@ def _check_recurring_billing(billing_type: str) -> None:
 
 def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, billing_type: str,
                   commitment_months: int | None, offer_id: int, accept_terms: bool, checkout_key: str,
-                  ip: str = "", food: dict | None = None, discount_bp: int = 0) -> list[Subscription]:
+                  ip: str = "", food: dict | None = None, discount_bp: int = 0,
+                  delivery_day=None) -> list[Subscription]:
     """J01/J02: cada contratação cria um vínculo por cão; o mesmo cão pode ter vários planos.
 
     `food` (opcional, cross sell): {sku_id, quantity, expected_price_cents}. Contrata junto uma recorrência de
@@ -127,7 +132,11 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
     no provedor (kit e ração seguem separados, PDR seção 7), mas entra na mesma contratação.
 
     `discount_bp`: desconto de campanha (QR Code) na mensalidade do box, decidido pela view (apps.marketing).
+    `delivery_day`: dia do mês em que o tutor quer receber (entre os liberados no /admin). Vale para o box e para a
+    ração contratada junto, quando ela é mensal ou a cada 60 dias.
     """
+    from . import delivery_day as dd
+
     if not accept_terms:
         raise DomainError("É preciso aceitar as condições da assinatura.")
     _check_recurring_billing(billing_type)
@@ -152,6 +161,8 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
     if len(dogs) != len(set(dog_ids)):
         raise DomainError("Cão não encontrado.")
     address = _check_address(user, address_id)
+    day = dd.check_day(delivery_day, Subscription.Kind.KIT)
+    transit = dd.transit_days(address.cep_digits, plan=plan) if day else None
     food_key = f"{checkout_key}:racao"
     if food:
         # Valida a ração antes de criar qualquer assinatura, para não deixar contratação pela metade.
@@ -187,7 +198,8 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
                     plan=plan, offer=offer, commitment_months=commitment_months,
                     price_cents=price,
                     shipping_cents=offer.shipping_cents, billing_type=billing_type, shipping_address=address.snapshot(),
-                    accepted_terms=accepted,
+                    accepted_terms={**accepted, "delivery_day": day} if day else accepted,
+                    delivery_day=day, delivery_transit_days=transit,
                 ),
             )
             if created:
@@ -201,7 +213,7 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
             user, sku_id=int(food["sku_id"]), quantity=int(food.get("quantity") or 1), frequency_days=food_frequency,
             address_id=address_id, billing_type=billing_type, dog_id=dogs[0].pk if len(dogs) == 1 else None,
             expected_price_cents=int(food.get("expected_price_cents") or -1), accept_terms=accept_terms,
-            checkout_key=food_key, ip=ip, member_price=True,
+            checkout_key=food_key, ip=ip, member_price=True, delivery_day=delivery_day,
         ))
     return subs
 
@@ -240,7 +252,7 @@ def _check_frequency(sku, frequency_days: int) -> None:
 def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, address_id: int, billing_type: str,
                   dog_id: int | None, expected_price_cents: int, accept_terms: bool, checkout_key: str,
                   ip: str = "", member_price: bool = False, shipping_cents: int | None = None,
-                  group_key: str = "") -> Subscription:
+                  group_key: str = "", delivery_day=None) -> Subscription:
     """RAC-01: ração contratada sem depender de kit, com SKU e quantidade preservados.
 
     `shipping_cents` substitui o frete da região quando várias rações recorrentes saem do mesmo carrinho
@@ -257,6 +269,10 @@ def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, addr
     if dog_id and dog is None:
         raise DomainError("Cão não encontrado.")
     address = _check_address(user, address_id)
+    from . import delivery_day as dd
+
+    day = dd.check_day(delivery_day, Subscription.Kind.FOOD, frequency_days)
+    transit = dd.transit_days(address.cep_digits, items=[(sku, quantity, price // max(quantity, 1))]) if day else None
     if shipping_cents is None:
         from apps.orders.delivery import quote_delivery
 
@@ -271,7 +287,7 @@ def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, addr
             user=user, checkout_key=checkout_key, dog=dog, kind=Subscription.Kind.FOOD,
             defaults=dict(
                 sku=sku, quantity=quantity, frequency_days=frequency_days, price_cents=price,
-                shipping_cents=shipping_cents,
+                shipping_cents=shipping_cents, delivery_day=day, delivery_transit_days=transit,
                 billing_type=billing_type,
                 shipping_address=address.snapshot(),
                 accepted_terms={
@@ -280,7 +296,7 @@ def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, addr
                     "ip": ip, "text": "Recorrência de ração sem troca automática de marca ou fórmula.",
                     "member_price": price < sku.price_cents * quantity,
                     "recurring_discount_rate": recurring_discount_rate(),
-                    "group_key": group_key,
+                    "group_key": group_key, "delivery_day": day,
                 },
             ),
         )
@@ -404,7 +420,7 @@ def quote_food(user, items, cep: str | None = None) -> dict:
 
 
 def contract_food_items(user, *, items, address_id: int, billing_type: str, expected_total_cents: int,
-                        accept_terms: bool, checkout_key: str, ip: str = "") -> list[Subscription]:
+                        accept_terms: bool, checkout_key: str, ip: str = "", delivery_day=None) -> list[Subscription]:
     """Ração recorrente do carrinho: uma assinatura por SKU, na frequência escolhida, frete uma vez por entrega.
 
     Cada SKU vira a sua assinatura de ração (cobrança e ciclo próprios). As rações da mesma frequência saem
@@ -433,6 +449,7 @@ def contract_food_items(user, *, items, address_id: int, billing_type: str, expe
                 expected_price_cents=line["total_cents"], accept_terms=True,
                 checkout_key=f"{checkout_key}:{sku_id}", ip=ip,
                 shipping_cents=group["shipping_cents"] if i == 0 else 0, group_key=checkout_key,
+                delivery_day=delivery_day,
             ))
     return subs
 
@@ -467,6 +484,10 @@ def get_or_create_cycle_for_payment(payment) -> Cycle:
                 offer_snapshot=cycle_offer_snapshot(sub),
                 external_payment_id=payment.external_id,
             )
+            if sub.delivery_day:
+                from .delivery_day import apply_to_cycle
+
+                apply_to_cycle(cycle)
         if payment.cycle_id != cycle.pk:
             type(payment).objects.filter(pk=payment.pk).update(cycle=cycle)
             payment.cycle = cycle
@@ -691,6 +712,13 @@ def resume_subscription(sub: Subscription, *, actor) -> dict:
     if sub.status != Subscription.Status.PAUSED:
         raise DomainError("Esta assinatura não está pausada.")
     next_date = max(date.today() + timedelta(days=1), sub.next_billing_date or date.today())
+    if sub.delivery_day:
+        # Volta alinhado ao dia de receber: a próxima cobrança é a do primeiro dia escolhido que ainda dá tempo.
+        from . import delivery_day as dd
+
+        transit = sub.delivery_transit_days if sub.delivery_transit_days is not None else dd.reserve_transit_days()
+        delivery = dd.first_delivery(sub.delivery_day, sub.kind, transit, not_before=date.today() + timedelta(days=1))
+        next_date = max(date.today() + timedelta(days=1), dd.schedule(delivery, sub.kind, transit)["billing_on"])
     if sub.commitment_ends_on and sub.paused_at:
         # A pausa não conta como período cumprido: a fidelidade anda junto com os dias pausados.
         sub.commitment_ends_on += date.today() - sub.paused_at.date()
