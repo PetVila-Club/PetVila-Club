@@ -89,8 +89,12 @@ export function Layout() {
   const activeDept = findSection(departments.data, section).department?.slug
     ?? null;
 
-  // As abas da Minha Vila compartilham o banner e a posição de rolagem.
-  const scrollKey = useMatch('/minha-vila/*') ? '/minha-vila' : location.pathname + location.search;
+  // Filtros e buscas alteram a query sem iniciar uma nova página.
+  // As vitrines compartilham a rolagem, assim como as abas da Minha Vila.
+  const inVila = useMatch('/minha-vila/*');
+  const inStore = useMatch('/loja');
+  const inPromotions = useMatch('/promocoes');
+  const scrollKey = inVila ? '/minha-vila' : inStore || inPromotions ? '/loja' : location.pathname;
 
   useEffect(() => {
     setOpen(false);
