@@ -1,10 +1,10 @@
 {% extends "emails/base.html" %}
-{% block preheader %}Atualize o cartão para não perder o próximo envio.{% endblock %}
+{% block preheader %}{% if is_pix %}Pague o Pix para não perder o próximo envio.{% else %}Atualize o cartão para não perder o próximo envio.{% endif %}{% endblock %}
 {% block title %}Não conseguimos cobrar sua assinatura{% endblock %}
 {% block content %}
 <p style="margin:0 0 16px;">{{ intro|linebreaksbr }}</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ brand.box_bg }};border-radius:18px;border-left:5px solid {{ brand.accent_color }};">
-  <tr><td style="padding:16px 20px;font-size:15px;line-height:1.5;">Enquanto o pagamento não for feito, o próximo envio fica parado. Você pode pagar com outro cartão pelo link abaixo.</td></tr>
+  <tr><td style="padding:16px 20px;font-size:15px;line-height:1.5;">Enquanto o pagamento não for feito, o próximo envio fica parado. {% if is_pix %}Você pode pagar pelo Pix no link abaixo.{% else %}Você pode pagar com outro cartão pelo link abaixo.{% endif %}</td></tr>
 </table>
 {% if invoice_url %}{% include "emails/_button.html" with href=invoice_url label="Pagar agora" %}{% else %}{% include "emails/_button.html" with href=url label="Ver pagamentos" %}{% endif %}
 <p style="margin:12px 0 0;font-size:14px;opacity:0.8;">Se já resolveu, pode ignorar este aviso.</p>

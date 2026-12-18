@@ -23,7 +23,7 @@ export default function Checkout() {
   const [address, setAddress] = useState<Address | null>(null);
   const hasRecurring = cart.recurring.length > 0;
   const hasOnce = cart.oneTime.length > 0;
-  // Ração recorrente é cobrada só no cartão; com ela no carrinho, o pedido inteiro vai no cartão.
+  // Ração recorrente e pedido avulso vão no mesmo meio (cartão ou Pix; no Pix, a ração ganha o Pix Automático).
   const [billing, setBilling] = useState(hasRecurring ? 'CREDIT_CARD' : 'PIX');
   const [quote, setQuote] = useState<Quote | null>(null);
   const [food, setFood] = useState<FoodQuote | null>(null);
@@ -38,10 +38,6 @@ export default function Checkout() {
 
   const items = cart.oneTime.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
   const foodItems = cart.recurring.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
-
-  useEffect(() => {
-    if (hasRecurring && billing !== 'CREDIT_CARD') setBilling('CREDIT_CARD');
-  }, [hasRecurring, billing]);
 
   useEffect(() => {
     if (!address || !items.length) { setQuote(null); return; }
@@ -74,12 +70,12 @@ export default function Checkout() {
   const canCheckout = Boolean(ready && (!quote || quote.can_checkout) && (!food || food.can_checkout));
   const payNow = toPay + foodNow;
 
-  /** Ração "todo mês": vira recorrência mensal no cartão. Devolve os ids ou null se o valor mudou. */
+  /** Ração "todo mês": vira recorrência mensal no meio escolhido. Devolve os ids ou null se o valor mudou. */
   const contractFood = async (): Promise<number[] | null> => {
     if (!food) return [];
     try {
       const res = await api<{ subscriptions: Subscription[] }>('/checkout/food/', {
-        body: { items: foodItems, address_id: addressId, billing_type: 'CREDIT_CARD', expected_total_cents: food.total_per_delivery_cents, accept_terms: accept },
+        body: { items: foodItems, address_id: addressId, billing_type: billing, expected_total_cents: food.total_per_delivery_cents, accept_terms: accept },
         headers: { 'Idempotency-Key': foodKey.current },
       });
       return res.subscriptions.map((s) => s.id);

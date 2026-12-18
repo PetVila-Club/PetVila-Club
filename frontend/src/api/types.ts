@@ -161,6 +161,7 @@ export interface Subscription {
   total_per_cycle_cents: number; billing_type: string; shipping_address: Record<string, string>; started_at: string | null;
   next_billing_date: string | null; next_cutoff_date: string | null; cancel_requested_at: string | null;
   cancel_effective_date: string | null; cycles: Cycle[]; pending_payment: Payment | null; created_at: string;
+  pix_auto_status?: string; pix_auto_label?: string;
 }
 
 export interface DeliveryLine {

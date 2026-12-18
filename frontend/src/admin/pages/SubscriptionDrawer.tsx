@@ -56,6 +56,9 @@ export default function SubscriptionDrawer({ id, onClose, onChange }: { id: numb
               <h3>{data.kind_label} <Badge tone={statusTone(data.status)}>{data.status_label}</Badge></h3>
               <p><strong>{data.plan}</strong>{data.dog && ` · ${data.dog}`}{data.kind === 'food' && ` · ${data.quantity} un. a cada ${data.frequency_days} dias`}</p>
               <p>{fmt.money(data.price_cents)} por ciclo{data.shipping_cents > 0 && ` + frete ${fmt.money(data.shipping_cents)}`} · {BILLING_LABEL[data.billing_type] || data.billing_type}</p>
+              {data.billing_type === 'PIX' && (
+                <p className="adm-muted">Pix Automático: {data.pix_auto_label || 'não oferecido pelo Asaas (conta ainda não liberada ou periodicidade sem débito automático)'}{data.pix_auto_updated_at && ` · conferido em ${dateTime(data.pix_auto_updated_at)}`}</p>
+              )}
               {data.commitment_months && <p>Modalidade {MODALITY[data.commitment_months] || `${data.commitment_months} meses`}
                 {data.commitment_ends_on && ` · fidelidade até ${fmt.date(data.commitment_ends_on)}`}
                 {data.in_regret_window && <> · <Badge tone="info">no prazo de arrependimento</Badge></>}</p>}

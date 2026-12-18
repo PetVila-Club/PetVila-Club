@@ -1,0 +1,16 @@
+{% extends "emails/base.html" %}
+{% block preheader %}{% if debit_refused %}O débito automático não passou. Pague por Pix para não atrasar o envio.{% else %}Pix de {{ value }}{% if due_date %} com vencimento em {{ due_date }}{% endif %}.{% endif %}{% endblock %}
+{% block title %}{% if debit_refused %}O débito automático não passou{% else %}Pix da sua mensalidade{% endif %}{% endblock %}
+{% block content %}
+<p style="margin:0 0 16px;">{{ intro|linebreaksbr }}</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ brand.box_bg }};border-radius:18px;border-left:5px solid {{ brand.accent_color }};">
+  <tr><td style="padding:16px 20px;font-size:15px;line-height:1.5;">
+    {% if debit_refused %}O seu banco não conseguiu fazer o débito automático desta mensalidade (por exemplo, por falta de saldo ou limite). A cobrança continua em aberto: dá para pagar agora pelo Pix abaixo.{% else %}Valor: <strong>{{ value }}</strong>{% if due_date %} · vencimento <strong>{{ due_date }}</strong>{% endif %}.{% endif %}
+    {% if pix_payload %}<div style="margin-top:12px;font-size:13px;">Pix copia e cola:</div>
+    <div style="margin-top:6px;padding:10px 12px;background:#ffffff;border-radius:10px;font-family:Menlo,Consolas,monospace;font-size:12px;word-break:break-all;">{{ pix_payload }}</div>{% endif %}
+  </td></tr>
+</table>
+{% if invoice_url %}{% include "emails/_button.html" with href=invoice_url label="Pagar com Pix" %}{% else %}{% include "emails/_button.html" with href=url label="Ver pagamentos" %}{% endif %}
+{% if pix_auto_offer %}<p style="margin:12px 0 0;font-size:14px;">Dica: ao pagar, o app do seu banco oferece o <strong>Pix Automático</strong>. Autorizando, as próximas mensalidades são debitadas sozinhas no vencimento, sem você precisar lembrar. Dá para cancelar a autorização quando quiser, no próprio banco.</p>{% endif %}
+<p style="margin:12px 0 0;font-size:14px;opacity:0.8;">Enquanto a mensalidade não for paga, o próximo envio fica parado. Se já pagou, pode ignorar este aviso.</p>
+{% endblock %}

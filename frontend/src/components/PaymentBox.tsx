@@ -65,6 +65,9 @@ export function PaymentBox({ payment, onChange }: { payment: Payment; onChange?:
           <p className="small">Pix copia e cola:</p>
           <div className="code-box">{payment.pix_payload}</div>
           <button type="button" className="btn btn--brand btn--block" onClick={copy}>{copied ? 'Código copiado!' : 'Copiar código Pix'}</button>
+          {payment.purpose === 'subscription' && (
+            <p className="small muted">Ao pagar, o app do seu banco pode oferecer o <strong>Pix Automático</strong>. Autorizando, as próximas mensalidades saem sozinhas no vencimento, e você cancela quando quiser no próprio banco.</p>
+          )}
         </div>
       )}
       {payment.billing_type === 'BOLETO' && payment.bank_slip_url && (

@@ -31,6 +31,12 @@ EVENT_LABELS = {
     "paused": "Assinatura pausada", "resumed": "Assinatura retomada", "commitment_renewed": "Fidelidade renovada",
     "box_change_requested": "Troca de box solicitada", "box_change_applied": "Troca de box aplicada",
     "box_change_canceled": "Troca de box cancelada",
+    "pix_auto_created": "Pix Automático oferecido ao cliente", "pix_auto_active": "Pix Automático autorizado pelo cliente",
+    "pix_auto_cancelled": "Pix Automático cancelado", "pix_auto_expired": "Pix Automático expirado",
+    "pix_auto_refused": "Pix Automático recusado", "pix_auto_debit_created": "Débito automático enviado ao banco",
+    "pix_auto_debit_scheduled": "Débito automático agendado pelo banco",
+    "pix_auto_debit_refused": "Débito automático recusado pelo banco",
+    "pix_auto_debit_cancelled": "Débito automático cancelado",
 }
 
 
@@ -235,6 +241,8 @@ def subscription_detail(request, pk: int):
         "next_billing_date": sub.next_billing_date, "cancel_requested_at": sub.cancel_requested_at,
         "cancel_effective_date": sub.cancel_effective_date, "paused_at": sub.paused_at,
         "asaas_subscription_id": sub.asaas_subscription_id,
+        "pix_auto_status": sub.pix_auto_status, "pix_auto_label": sub.get_pix_auto_status_display() if sub.pix_auto_status else "",
+        "pix_auto_updated_at": sub.pix_auto_updated_at,
         "allowed_actions": _allowed_subscription_actions(sub, request.user),
         "cycles": [{"id": c.pk, "number": c.number, "code": c.code, "status": c.status, "status_label": c.get_status_display(),
                     "plan": c.plan.name if c.plan else None, "billing_date": c.billing_date, "cutoff_date": c.cutoff_date,
