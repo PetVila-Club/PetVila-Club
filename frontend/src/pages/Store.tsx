@@ -5,6 +5,7 @@ import { ProductCard } from '../components/Cards';
 import { Alert, Empty, Spinner } from '../components/common';
 import { Carousel, useSectionBanners } from '../components/CampaignCarousel';
 import { PageHero } from '../components/PageHero';
+import type { SearchResult } from '../components/SearchBox';
 import { useAuth } from '../lib/auth';
 import { findSection } from '../lib/departments';
 import { useApi } from '../lib/useApi';
@@ -25,6 +26,9 @@ export default function Store() {
   if (q) query.set('q', q);
   const products = useApi<ProductSummary[]>(`/catalog/products/?${query.toString()}`);
   const departments = useApi<Department[]>('/catalog/departments/');
+  // Na busca: categorias que combinam com o que foi digitado viram atalhos ("ração" → Ração seca, Ração úmida).
+  const search = useApi<SearchResult>(q ? `/catalog/search/?q=${encodeURIComponent(q)}` : null);
+  const related = q ? search.data?.categories ?? [] : [];
   const { department, sub } = findSection(departments.data, section);
 
   const hasMember = (p: ProductSummary) => p.from_member_price_cents !== null
@@ -47,7 +51,13 @@ export default function Store() {
     {department && <> / {sub ? <Link to={`/loja?section=${department.slug}`}>{department.name}</Link> : <span>{department.name}</span>}</>}
     {sub && <> / <span>{sub.name}</span></>}
   </>;
-  const subs = department && !sub && department.children.length > 0 && (
+  const subs = related.length > 0 ? (
+    <div className="shop__subs" role="group" aria-label="Categorias relacionadas à busca">
+      {related.map((c) => (
+        <button key={c.slug} type="button" onClick={() => go({ section: c.slug })}>{c.name}</button>
+      ))}
+    </div>
+  ) : department && !sub && department.children.length > 0 && (
     <div className="shop__subs" role="group" aria-label={`Subcategorias de ${department.name}`}>
       {department.children.map((c) => (
         <button key={c.slug} type="button" onClick={() => go({ section: c.slug })}>{c.name}</button>
@@ -127,7 +137,9 @@ export default function Store() {
           </div>
           {products.loading && <Spinner />}
           {products.error && <Alert tone="error">{products.error.message}</Alert>}
-          {products.data && sorted.length === 0 && <Empty title="Nada por aqui ainda">Estamos escolhendo os produtos desta categoria. Volte em breve.</Empty>}
+          {products.data && sorted.length === 0 && (q
+            ? <Empty title="Não achamos esse produto">Tente outra palavra, como ração, mordedor, brinquedo ou banho, ou navegue pelas categorias.</Empty>
+            : <Empty title="Nada por aqui ainda">Estamos escolhendo os produtos desta categoria. Volte em breve.</Empty>)}
           {sorted.length > 0 && <div className="shop__grid">{sorted.map((p) => <ProductCard key={p.slug} product={p} />)}</div>}
         </section>
       </div>

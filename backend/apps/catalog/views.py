@@ -1,12 +1,15 @@
 from django.db.models import Exists, F, OuterRef, Prefetch, Q
 from django.utils import timezone
 from rest_framework import permissions, viewsets
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.response import Response
 
 from apps.core.jwt import ScopedJWTAuthentication
 from apps.orders.pricing import is_member
 
 from .models import CATALOG_PURPOSES, SKU, STORE_PURPOSES, Category, Product, Tag
 from .originals import hide_categories, hide_products
+from .search import match_categories, rank_products
 from .serializers import (CategorySerializer, ProductDetailSerializer, ProductListSerializer, StoreDepartmentSerializer,
                           TagSerializer)
 
@@ -81,10 +84,15 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
             qs = qs.filter(Exists(promo_skus))
         if self.request.query_params.get("food") == "1":
             qs = qs.filter(is_recurring_food=True)
-        search = self.request.query_params.get("q")
-        if search:
-            qs = qs.filter(name__icontains=search)
         return qs
+
+    def list(self, request, *args, **kwargs):
+        # Busca do cabeçalho: nome, categoria, marca, descrição, acento, plural e erro de digitação, por relevância.
+        search = (request.query_params.get("q") or "").strip()
+        if not search:
+            return super().list(request, *args, **kwargs)
+        ranked = rank_products(self.get_queryset(), search)
+        return Response(self.get_serializer(ranked, many=True).data)
 
     def get_serializer_class(self):
         return ProductDetailSerializer if self.action == "retrieve" else ProductListSerializer
@@ -93,3 +101,34 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
         ctx = super().get_serializer_context()
         ctx["is_member"] = is_member(self.request.user)
         return ctx
+
+
+SUGGEST_PRODUCTS = 6
+
+
+@api_view(["GET"])
+@authentication_classes([OptionalJWTAuthentication])
+@permission_classes([permissions.AllowAny])
+def store_search(request):
+    """Sugestões enquanto digita e destino do Enter na busca do cabeçalho.
+
+    `section`: categoria que a busca nomeia (o Enter abre direto a categoria). `categories`: categorias
+    relacionadas. `products`: os mais relevantes, com foto e preço. `total`: quantos produtos a busca acha.
+    """
+    q = (request.query_params.get("q") or "").strip()[:80]
+    if not q:
+        return Response({"q": "", "section": None, "categories": [], "products": [], "total": 0})
+    categories = hide_categories(Category.objects.filter(Category.store_visible_q()).select_related("parent"))
+    best, related = match_categories(categories, q)
+    view = ProductViewSet(request=request, format_kwarg=None, action="list", kwargs={})
+    ranked = rank_products(view.get_queryset(), q)
+    ref = lambda c: {"slug": c.slug, "name": c.name, "department": c.parent.name if c.parent_id else None}  # noqa: E731
+    cats = ([best] if best else []) + related
+    return Response({
+        "q": q,
+        "section": ref(best) if best else None,
+        "categories": [ref(c) for c in cats[:5]],
+        "products": ProductListSerializer(ranked[:SUGGEST_PRODUCTS], many=True,
+                                          context=view.get_serializer_context()).data,
+        "total": len(ranked),
+    })

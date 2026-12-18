@@ -9,7 +9,7 @@ from apps.backoffice.club_advantage import public_club_advantage
 from apps.community.me_views import MuralLikeView, MyMediaViewSet, mural
 from apps.community.views import store_media
 from apps.backoffice.settings_admin import public_contacts
-from apps.catalog.views import CategoryViewSet, ProductViewSet, StoreDepartmentViewSet, TagViewSet
+from apps.catalog.views import CategoryViewSet, ProductViewSet, StoreDepartmentViewSet, TagViewSet, store_search
 from apps.core.ops import export_view, metrics_view
 from apps.fiscal.views import focusnfe_webhook
 from apps.marketing import views as marketing
@@ -50,6 +50,7 @@ urlpatterns = [
     path("auth/password/create/", SetPasswordView.as_view(), name="password-create"),
     path("me/", MeView.as_view(), name="me"),
     path("store/banners/", public_banners, name="store-banners"),
+    path("catalog/search/", store_search, name="store-search"),
     path("community/media/", store_media, name="community-media"),
     path("community/mural/", mural, name="community-mural-list"),
     path("store/contacts/", public_contacts, name="store-contacts"),
