@@ -398,8 +398,25 @@ export interface ProjectionInputs {
   cac_cents: number;
   store_revenue_cents: number;
   store_margin: number;
+  /** Loja avulsa detalhada. Cenários antigos não têm: o servidor usa venda/margem acima (legacyStore). */
+  store?: ProjectionStoreInputs;
   initial_cash_cents: number;
   notes?: string;
+}
+export interface ProjectionStoreInputs {
+  member_buyer_rate: number;
+  member_orders_per_buyer: number;
+  member_ticket_cents: number;
+  food_rate: number;
+  food_ticket_cents: number;
+  food_margin: number;
+  guest_orders: number;
+  guest_ticket_cents: number;
+  margin: number;
+  member_discount: number;
+  cost_per_order_cents: number;
+  /** De onde veio cada premissa padrão: real (90 dias), catalog, costs ou reference. */
+  source?: Record<string, 'real' | 'catalog' | 'costs' | 'reference'>;
 }
 export interface Scenario { id: number; name: string; inputs: ProjectionInputs; notes: string; created_by_name: string | null; updated_at: string }
 

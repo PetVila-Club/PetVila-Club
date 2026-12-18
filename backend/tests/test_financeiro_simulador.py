@@ -79,3 +79,70 @@ def test_api_runs_compares_and_does_not_save(auth, staff):
     assert data["compare"][0]["summary"]["totalRevenue"] > data["result"]["totalRevenue"]
     assert Scenario.objects.count() == before
     assert client.post("/api/v1/admin/projection/run/", {"inputs": {"plans": "x"}}, format="json").status_code == 400
+
+
+# ---------------------------------------------------------------- loja avulsa
+
+STORE = {"member_buyer_rate": 0.5, "member_orders_per_buyer": 2, "member_ticket_cents": 10000,
+         "food_rate": 0.1, "food_ticket_cents": 20000, "food_margin": 0.2,
+         "guest_orders": 30, "guest_ticket_cents": 15000, "margin": 0.4, "member_discount": 0.25,
+         "cost_per_order_cents": 1000}
+
+
+def test_store_follows_subscriber_base():
+    r = simulator.run(_with(store=STORE))
+    m = r["months"][0]
+    # 100 assinantes × 50% × 2 pedidos × R$ 100
+    assert m["storeMemberRevenue"] == 100 * 0.5 * 2 * 10000
+    assert m["storeFoodRevenue"] == 100 * 0.1 * 20000
+    assert m["storeGuestRevenue"] == 30 * 15000
+    assert m["storeOrders"] == pytest.approx(100 + 10 + 30)
+    # margem de membro: custo 60% do preço cheio sobre preço 25% menor = 80% → margem 20%
+    assert r["memberStoreMargin"] == pytest.approx(0.2)
+    store_cost = 1_000_000 * 0.8 + 200_000 * 0.8 + 450_000 * 0.6
+    assert m["storeCost"] == pytest.approx(store_cost, abs=1)
+    assert m["storeOrderCost"] == 140 * 1000
+    assert m["storeContribution"] == pytest.approx(1_650_000 - store_cost - 140_000, abs=1)
+    assert m["contribution"] == pytest.approx(100 * 13000 + m["storeContribution"], abs=1)
+
+
+def test_store_per_subscriber_raises_ltv():
+    r = simulator.run(_with(monthly_churn=0.05, cac_cents=5000, store={**STORE, "guest_orders": 0}))
+    # por assinante: R$ 100 de loja a 20% de margem (-1 pedido × R$ 10) + R$ 20 de ração a 20% (-0,1 pedido × R$ 10)
+    per_sub = 10000 * 0.2 - 1000 + 2000 * 0.2 - 100
+    assert r["storeContributionPerSubscriber"] == round(per_sub)
+    assert r["storeRevenuePerSubscriber"] == 12000
+    assert r["contributionPerSubscriber"] == 13000 + round(per_sub)
+    assert r["ltvWithStore"] == pytest.approx((13000 + per_sub) / 0.05, abs=1)
+    assert r["ltvWithStore"] > r["ltv"]
+    churned = simulator.run(_with(monthly_churn=0.1, store=STORE))
+    assert churned["months"][1]["storeMemberRevenue"] < churned["months"][0]["storeMemberRevenue"]
+
+
+def test_legacy_scenario_without_store_keeps_same_math():
+    r = simulator.run(_with(store_revenue_cents=500_000, store_margin=0.4))
+    m = r["months"][0]
+    assert m["storeRevenue"] == 500_000
+    assert m["storeCost"] == 300_000
+    assert m["storeOrderCost"] == 0
+
+
+def test_store_sensitivity_and_validation():
+    from apps.core.exceptions import DomainError
+
+    s = {x["key"]: x for x in simulator.sensitivity(_with(store=STORE))}
+    assert s["store_ticket"]["up_cents"] > 0 > s["store_ticket"]["down_cents"]
+    assert s["store_guests"]["up_cents"] > 0
+    with pytest.raises(DomainError):
+        simulator.run(_with(store={**STORE, "member_buyer_rate": 1.5}))
+    with pytest.raises(DomainError):
+        simulator.run(_with(store={**STORE, "guest_ticket_cents": -1}))
+
+
+@pytest.mark.django_db
+def test_defaults_include_store_with_source(auth, staff):
+    data = auth(staff["financeiro"]).get("/api/v1/admin/projection/defaults/").json()
+    store = data["store"]
+    assert set(simulator.STORE_KEYS) <= set(store)
+    assert store["source"]["guest_orders"] == "reference"
+    simulator.run(data)
