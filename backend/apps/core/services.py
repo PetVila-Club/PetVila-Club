@@ -65,7 +65,10 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
     "delivery_day_enabled": (True, "Dia de receber: o assinante escolhe o dia do mês em que quer receber o box e a "
                                    "ração (mensal ou a cada 60 dias). A cobrança e o despacho são calculados a "
                                    "partir desse dia e do prazo do frete para o CEP."),
-    "delivery_days_allowed": ([5, 15, 25], "Dia de receber: dias do mês que o assinante pode escolher (1 a 28)."),
+    "delivery_days_allowed": ([5, 10, 15, 20, 25], "Dia de receber: dias do mês que o assinante pode escolher (1 a 28)."),
+    "delivery_min_days_after_purchase": (0, "Dia de receber: o dia escolhido precisa ser pelo menos estes dias depois do "
+                                            "dia da compra (0 = o próprio dia da compra ou depois). Vale a partir do "
+                                            "mês seguinte."),
     "delivery_prep_days_kit": (2, "Dia de receber: dias úteis de curadoria e montagem do box antes do despacho."),
     "delivery_prep_days_food": (1, "Dia de receber: dias úteis de separação da ração antes do despacho."),
     "delivery_payment_buffer_days": (2, "Dia de receber: dias corridos entre a cobrança e o início do preparo (tempo "

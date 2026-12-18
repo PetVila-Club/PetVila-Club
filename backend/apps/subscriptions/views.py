@@ -124,7 +124,15 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         return obj.sku.display_name if obj.sku_id else None
 
     def get_pending_payment(self, obj):
-        payment = obj.payments.filter(status__in=["PENDING", "OVERDUE"]).order_by("-created_at").first()
+        # A que vence primeiro: no Pix com dia de receber, a da 1ª entrega (avulsa) vem antes da do mês seguinte.
+        # Só o que já dá para pagar: a próxima mensalidade (gerada até 40 dias antes) aparece perto do vencimento.
+        from datetime import date, timedelta
+
+        from django.db.models import Q
+
+        soon = Q(status="OVERDUE") | Q(due_date__isnull=True) | Q(due_date__lte=date.today() + timedelta(days=10))
+        payment = (obj.payments.filter(status__in=["PENDING", "OVERDUE"]).filter(soon)
+                   .order_by("due_date", "-created_at").first())
         return PaymentSerializer(payment).data if payment else None
 
     def get_next_cutoff_date(self, obj):

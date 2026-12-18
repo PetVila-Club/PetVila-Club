@@ -76,8 +76,13 @@ def _start_provider_subscription(sub: Subscription, description: str, cycle: str
 
     customer = ensure_customer(sub.user)
     client = get_client()
-    # Com dia de receber, a 1ª cobrança já vence no dia alinhado e o Asaas repete esse dia todo mês.
     first_due = first_billing(sub)
+    if sub.delivery_day and sub.billing_type == Subscription.BillingType.PIX:
+        # Pix com dia de receber: a 1ª entrega (que sai já) é uma cobrança Pix avulsa ligada à assinatura, e a
+        # assinatura no Asaas já nasce vencendo no dia alinhado do mês seguinte. Assim nunca mudamos a data depois,
+        # o que cancelaria a autorização do Pix Automático (oferecida no QR Code da 1ª cobrança da assinatura).
+        _start_first_pix_payment(sub, customer, description)
+        first_due = aligned_billing(sub)
     try:
         data = call_with_return(
             client.create_subscription, callback_url=return_url(f"subscription-{sub.pk}"),
@@ -91,6 +96,9 @@ def _start_provider_subscription(sub: Subscription, description: str, cycle: str
     sub.asaas_subscription_id = data["id"]
     sub.next_billing_date = first_due
     fields = ["asaas_subscription_id", "next_billing_date", "updated_at"]
+    if sub.delivery_day and sub.billing_type == Subscription.BillingType.PIX:
+        sub.accepted_terms = {**sub.accepted_terms, "realigned": first_due.isoformat()}
+        fields.append("accepted_terms")
     # Pix: o Asaas já cria a autorização do Pix Automático e põe a oferta no QR Code da 1ª cobrança.
     if sub.billing_type == Subscription.BillingType.PIX and data.get("pixAutomaticAuthorizationMode") == "OPTIONAL":
         sub.pix_auto_status = Subscription.PixAuto.CREATED
@@ -104,6 +112,36 @@ def _start_provider_subscription(sub: Subscription, description: str, cycle: str
             register_provider_payment(payment_data, user=sub.user, purpose=Payment.Purpose.SUBSCRIPTION, subscription=sub)
     except AsaasError:
         pass  # a primeira cobrança chega também pelo webhook PAYMENT_CREATED
+
+
+def _start_first_pix_payment(sub: Subscription, customer: str, description: str) -> None:
+    from apps.payments.models import Payment
+    from apps.payments.services import call_with_return, register_provider_payment, return_url
+
+    if sub.payments.exists():
+        return
+    try:
+        data = call_with_return(
+            get_client().create_payment, callback_url=return_url(f"subscription-{sub.pk}"), customer=customer,
+            billing_type=sub.billing_type, value_cents=sub.total_per_cycle_cents, due_date=date.today(),
+            description=f"{description} · 1ª entrega", external_reference=f"subscription:{sub.pk}",
+        )
+    except AsaasError as exc:
+        log_event(sub, "provider_error", error=str(exc))
+        raise DomainError(f"Não conseguimos criar a cobrança: {exc}. Nada foi cobrado.",
+                          code="provider_error", status_code=502) from exc
+    register_provider_payment(data, user=sub.user, purpose=Payment.Purpose.SUBSCRIPTION, subscription=sub)
+    log_event(sub, "first_delivery_payment_created", provider_id=data["id"])
+
+
+def aligned_billing(sub: Subscription) -> date:
+    from . import delivery_day as dd
+
+    transit = sub.delivery_transit_days if sub.delivery_transit_days is not None else dd.reserve_transit_days()
+    created = sub.created_at.date() if sub.created_at else date.today()
+    delivery = dd.next_month_delivery(sub.delivery_day, sub.kind, transit, today=created,
+                                      months=dd.months_step(sub.kind, sub.frequency_days))
+    return max(date.today() + timedelta(days=1), dd.schedule(delivery, sub.kind, transit)["billing_on"])
 
 
 # Recorrência (planos e ração): cartão de crédito ou Pix (18/12/2026). No Pix, o Asaas oferece o Pix Automático
@@ -527,6 +565,11 @@ def on_cycle_paid(payment) -> None:
         create_shipment_for_food_cycle(cycle)
     elif sub.kind == Subscription.Kind.KIT:
         _generate_kit_now(cycle)
+    if sub.delivery_day and cycle.number == 1:
+        # 1ª entrega sai já; a próxima cobrança passa a vencer alinhada ao dia escolhido do mês seguinte
+        from .delivery_day import realign_after_first
+
+        realign_after_first(sub)
 
 
 def _generate_kit_now(cycle: Cycle) -> None:

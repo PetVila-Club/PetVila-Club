@@ -29,7 +29,7 @@ from .models import Subscription
 
 MAX_DAY = 28  # até o dia 28: todo mês tem o dia escolhido
 SETTING_KEYS = ("delivery_day_enabled", "delivery_days_allowed", "delivery_prep_days_kit", "delivery_prep_days_food",
-                "delivery_payment_buffer_days", "delivery_change_min_days")
+                "delivery_payment_buffer_days", "delivery_change_min_days", "delivery_min_days_after_purchase")
 
 
 # ---------------------------------------------------------------- configuração (/admin › Configurações › Dia de receber)
@@ -59,6 +59,7 @@ def config() -> dict:
         "prep_days_food": int(get_setting("delivery_prep_days_food") or 0),
         "payment_buffer_days": int(get_setting("delivery_payment_buffer_days") or 0),
         "change_min_days": int(get_setting("delivery_change_min_days") or 0),
+        "min_days_after_purchase": int(get_setting("delivery_min_days_after_purchase") or 0),
     }
 
 
@@ -188,9 +189,15 @@ def apply_to_cycle(cycle, *, save: bool = True) -> None:
     sub = cycle.subscription
     if not sub.delivery_day or not cycle.billing_date:
         return
-    delivery = delivery_for_billing(sub, cycle.billing_date)
     transit = sub.delivery_transit_days if sub.delivery_transit_days is not None else reserve_transit_days()
-    plan = schedule(delivery, sub.kind, transit)
+    if ships_now(sub.kind) and cycle.number == 1:
+        # 1ª entrega sai já, sem esperar o dia escolhido
+        extra = first_extra_days([sub.sku]) if sub.kind == Subscription.Kind.FOOD and sub.sku_id else 0
+        now = first_now_eta(sub.kind, transit, today=cycle.billing_date, first_extra=extra)
+        delivery, plan = now["delivery_on"], {"ship_on": now["ship_on"]}
+    else:
+        delivery = delivery_for_billing(sub, cycle.billing_date)
+        plan = schedule(delivery, sub.kind, transit)
     cycle.expected_delivery_on = delivery
     cycle.ship_on = plan["ship_on"]
     if save:
@@ -200,28 +207,75 @@ def apply_to_cycle(cycle, *, save: bool = True) -> None:
 # ---------------------------------------------------------------- escolha no checkout
 
 
-def options(kind: str, transit: int, *, frequency_days: int | None = None, today: date | None = None,
-            first_extra: int = 0) -> dict:
-    """Dias liberados com a primeira entrega prevista de cada um, para o checkout mostrar.
+def days_for_purchase(today: date | None = None) -> list[int]:
+    """Dias que podem ser escolhidos numa compra feita hoje (regra do Felipe, 18/12/2026).
 
-    `first_extra`: dias úteis a mais só na primeira entrega (ração sob demanda).
+    O dia de receber vale a partir do mês seguinte e só pode ser um dia igual ou depois do dia da compra (mais a
+    margem do /admin): quem compra no dia 18 escolhe o 20 ou o 25; quem compra até o dia 5 escolhe qualquer um.
+    Quem compra depois do último dia liberado pode escolher qualquer dia, também a partir do mês seguinte.
     """
     today = today or date.today()
+    margin = int(get_setting("delivery_min_days_after_purchase") or 0)
+    days = [d for d in allowed_days() if d >= today.day + margin]
+    return days or allowed_days()
+
+
+def next_month_delivery(day: int, kind: str, transit: int, *, today: date, first_extra: int = 0,
+                        months: int = 1) -> date:
+    """Entrega no dia `day` do mês seguinte (ou do mês depois, se a cobrança daquele já passou)."""
+    candidate = _add_months(today.replace(day=1), months, day)
+    off = offsets(kind, transit)["billing"]
     earliest = today + timedelta(days=calendar_days(first_extra))
+    while candidate - timedelta(days=off) < earliest:
+        candidate = _add_months(candidate, 1, day)
+    return candidate
+
+
+def ships_now(kind: str) -> bool:
+    """Decisão do Felipe (18/12/2026): box e ração não esperam o mês seguinte. A 1ª entrega sai já (em até 7 dias)
+    e o dia escolhido vale a partir do mês seguinte."""
+    return True
+
+
+def first_now_eta(kind: str, transit: int, *, today: date, first_extra: int = 0) -> dict:
+    """Primeira entrega que sai já: separação (+ fornecedor, se sob demanda) e frete, contados de hoje."""
+    ship = today + timedelta(days=calendar_days(prep_days(kind) + first_extra))
+    delivery = today + timedelta(days=calendar_days(prep_days(kind) + first_extra + transit))
+    return {"ship_on": ship, "delivery_on": delivery}
+
+
+def options(kind: str, transit: int, *, frequency_days: int | None = None, today: date | None = None,
+            first_extra: int = 0) -> dict:
+    """Dias que o cliente pode escolher hoje, com as datas de cada um, para o checkout mostrar.
+
+    Box e ração: a 1ª entrega sai já e a 2ª cai no dia escolhido do mês seguinte (ração a cada 60 dias: dois meses
+    depois). `first_extra`: dias úteis do fornecedor (ração sob demanda), só na 1ª entrega.
+    """
+    today = today or date.today()
     if not enabled() or not supports(kind, frequency_days):
         return {"enabled": False, "days": [], "transit_days": transit, "recommended": None}
+    step = months_step(kind, frequency_days)
+    now = first_now_eta(kind, transit, today=today, first_extra=first_extra) if ships_now(kind) else None
     rows = []
-    for day in allowed_days():
-        delivery = first_delivery(day, kind, transit, not_before=earliest)
-        plan = schedule(delivery, kind, transit)
-        rows.append({"day": day, "first_delivery_on": delivery, "first_billing_on": plan["billing_on"],
-                     "first_ship_on": plan["ship_on"], "charged_now": plan["billing_on"] <= today})
-    recommended = min(rows, key=lambda r: r["first_delivery_on"])["day"] if rows else None
+    for day in days_for_purchase(today):
+        if now:
+            nxt = next_month_delivery(day, kind, transit, today=today, months=step)
+            plan = schedule(nxt, kind, transit)
+            rows.append({"day": day, "first_delivery_on": now["delivery_on"], "first_ship_on": now["ship_on"],
+                         "first_billing_on": today, "next_delivery_on": nxt, "next_billing_on": plan["billing_on"],
+                         "charged_now": True})
+        else:
+            delivery = next_month_delivery(day, kind, transit, today=today, first_extra=first_extra)
+            plan = schedule(delivery, kind, transit)
+            rows.append({"day": day, "first_delivery_on": delivery, "first_billing_on": plan["billing_on"],
+                         "first_ship_on": plan["ship_on"], "charged_now": plan["billing_on"] <= today})
+    recommended = rows[0]["day"] if rows else None
     return {"enabled": True, "days": rows, "transit_days": transit, "recommended": recommended,
-            "offsets": offsets(kind, transit), "first_extra_days": first_extra}
+            "first_now": bool(now), "offsets": offsets(kind, transit), "first_extra_days": first_extra,
+            "all_days": allowed_days()}
 
 
-def check_day(day, kind: str, frequency_days: int | None = None) -> int | None:
+def check_day(day, kind: str, frequency_days: int | None = None, today: date | None = None) -> int | None:
     """Valida o dia pedido no checkout. None = sem dia (recurso desligado, ração quinzenal ou app antigo)."""
     if day in (None, "", 0, "0"):
         return None
@@ -231,22 +285,95 @@ def check_day(day, kind: str, frequency_days: int | None = None) -> int | None:
         day = int(day)
     except (TypeError, ValueError):
         raise DomainError("Dia de receber inválido.")
-    if day not in allowed_days():
-        raise DomainError(f"Escolha um dos dias de entrega disponíveis: {', '.join(map(str, allowed_days()))}.",
+    days = days_for_purchase(today)
+    if day not in days:
+        raise DomainError(f"Para uma compra feita hoje, escolha um destes dias: {', '.join(map(str, days))}.",
                           code="delivery_day_unavailable")
     return day
 
 
+def _purchase_date(sub: Subscription) -> date:
+    return sub.created_at.date() if sub.created_at else date.today()
+
+
 def first_billing(sub: Subscription, today: date | None = None) -> date:
-    """Vencimento da primeira cobrança no Asaas: o do primeiro ciclo alinhado ao dia de receber."""
+    """Vencimento da primeira cobrança no Asaas.
+
+    Hoje, porque a 1ª entrega sai já; depois do pagamento, `realign_after_first` leva a cobrança seguinte para o dia
+    escolhido do mês seguinte, e daí em diante o Asaas repete esse dia.
+    """
     today = today or date.today()
     if not sub.delivery_day:
         return today
+    if ships_now(sub.kind):
+        return today
     transit = sub.delivery_transit_days if sub.delivery_transit_days is not None else reserve_transit_days()
-    extra = first_extra_days([sub.sku]) if sub.kind == Subscription.Kind.FOOD and sub.sku_id else 0
-    delivery = first_delivery(sub.delivery_day, sub.kind, transit,
-                              not_before=today + timedelta(days=calendar_days(extra)))
+    delivery = next_month_delivery(sub.delivery_day, sub.kind, transit, today=today)
     return max(today, schedule(delivery, sub.kind, transit)["billing_on"])
+
+
+def realign_after_first(sub: Subscription) -> str:
+    """Depois da 1ª cobrança (paga no checkout), a próxima vence alinhada ao dia escolhido do mês seguinte.
+
+    O Asaas gera as cobranças com até 40 dias de antecedência, então a 2ª normalmente já existe com o vencimento de
+    um mês depois da compra: mudamos o vencimento dela e o `nextDueDate` da assinatura passa para o ciclo seguinte.
+    """
+    from apps.payments.asaas import AsaasError, get_client
+    from apps.subscriptions.services import cutoff_for, log_event
+
+    if not sub.delivery_day or not ships_now(sub.kind):
+        return "noop"
+    if sub.accepted_terms.get("realigned"):
+        # Pix: a assinatura já nasceu alinhada; só devolve a data que o pagamento do 1º ciclo sobrescreveu
+        aligned = date.fromisoformat(sub.accepted_terms["realigned"])
+        if sub.next_billing_date != aligned:
+            sub.next_billing_date = aligned
+            sub.save(update_fields=["next_billing_date", "updated_at"])
+        return "noop"
+    transit = sub.delivery_transit_days if sub.delivery_transit_days is not None else reserve_transit_days()
+    step = months_step(sub.kind, sub.frequency_days)
+    delivery = next_month_delivery(sub.delivery_day, sub.kind, transit, today=_purchase_date(sub), months=step)
+    billing = max(date.today() + timedelta(days=1), schedule(delivery, sub.kind, transit)["billing_on"])
+    client = get_client()
+    moved = ""
+    try:
+        if sub.asaas_subscription_id:
+            pending = [p for p in client.list_subscription_payments(sub.asaas_subscription_id)
+                       if p.get("status") == "PENDING" and p.get("dueDate")
+                       and date.fromisoformat(p["dueDate"]) > date.today()]
+            pending.sort(key=lambda p: p["dueDate"])
+            if pending:
+                moved = pending[0]["id"]
+                if pending[0]["dueDate"] != billing.isoformat():
+                    client.update_payment(moved, dueDate=billing.isoformat())
+                client.update_subscription(sub.asaas_subscription_id,
+                                           nextDueDate=_add_months(billing, step, billing.day).isoformat())
+            else:
+                client.update_subscription(sub.asaas_subscription_id, nextDueDate=billing.isoformat())
+    except AsaasError as exc:
+        log_event(sub, "delivery_day_realign_failed", error=str(exc))
+        raise_alert(OperationalAlert.Kind.PAYMENT, f"Alinhar a 2ª cobrança ao dia de receber: {sub.number}",
+                    detail=f"O Asaas recusou mudar o vencimento para {billing:%d/%m/%Y} (dia de receber {sub.delivery_day}). "
+                           f"Erro: {exc}. Ajuste no painel do Asaas ou troque o dia pelo /admin.",
+                    obj=sub, dedupe_key=f"delivery-day-realign:{sub.pk}")
+        return "provider_error"
+    from apps.payments.models import Payment
+
+    local = Payment.objects.filter(external_id=moved).first() if moved else None
+    if local is not None:
+        Payment.objects.filter(pk=local.pk).update(due_date=billing)
+        if local.cycle_id:
+            cycle = local.cycle
+            cycle.billing_date = billing
+            cycle.cutoff_date = cutoff_for(billing)
+            cycle.save(update_fields=["billing_date", "cutoff_date", "updated_at"])
+            apply_to_cycle(cycle)
+    sub.next_billing_date = billing
+    sub.accepted_terms = {**sub.accepted_terms, "realigned": billing.isoformat()}
+    sub.save(update_fields=["next_billing_date", "accepted_terms", "updated_at"])
+    log_event(sub, "delivery_day_realigned", next_billing=billing.isoformat(), next_delivery=delivery.isoformat(),
+              moved_payment=moved)
+    return "realigned"
 
 
 # ---------------------------------------------------------------- troca do dia (Minha Vila e /admin)

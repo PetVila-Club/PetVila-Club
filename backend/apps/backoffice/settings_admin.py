@@ -640,7 +640,8 @@ def delivery_days(request):
         for field, key, top in (("prep_days_kit", "delivery_prep_days_kit", 15),
                                 ("prep_days_food", "delivery_prep_days_food", 15),
                                 ("payment_buffer_days", "delivery_payment_buffer_days", 15),
-                                ("change_min_days", "delivery_change_min_days", 20)):
+                                ("change_min_days", "delivery_change_min_days", 20),
+                                ("min_days_after_purchase", "delivery_min_days_after_purchase", 27)):
             if field in data:
                 try:
                     value = int(data[field])
@@ -662,5 +663,6 @@ def delivery_days(request):
         **cfg, "max_day": dd.MAX_DAY, "can_edit": has_role(request.user, *CONFIG_EDIT),
         "transit_days": transit, "reserve_transit_days": dd.reserve_transit_days(),
         "offsets": {kind: dd.offsets(kind, transit) for kind in (Subscription.Kind.KIT, Subscription.Kind.FOOD)},
-        "simulation": simulation, "agenda": dd.agenda(),
+        "simulation": simulation, "agenda": dd.agenda(), "today": today,
+        "days_today": dd.days_for_purchase(today),
     })

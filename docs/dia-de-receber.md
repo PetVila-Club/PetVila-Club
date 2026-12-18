@@ -1,7 +1,16 @@
 # Dia de receber (assinaturas)
 
-O assinante escolhe o dia do mês em que quer receber o box e a ração (mensal ou a cada 60 dias). A loja calcula
-para trás, a partir desse dia:
+O assinante escolhe o dia do mês em que quer receber o box e a ração (mensal ou a cada 60 dias).
+
+Regras do Felipe (18/12/2026):
+
+- Dias liberados no /admin (padrão 5, 10, 15, 20 e 25).
+- Só aparecem os dias iguais ou depois do dia da compra, mais uma margem do /admin (padrão 0): quem compra no dia 18
+  escolhe 20 ou 25; quem compra até o dia 5 escolhe qualquer um. Depois do último dia liberado, todos.
+- **A 1ª entrega (box e ração) sai já**, logo depois do pagamento. O dia escolhido vale a partir do mês seguinte
+  (ração a cada 60 dias: dois meses depois).
+
+Para as entregas no dia escolhido, a loja calcula para trás:
 
 ```
 postar até   = dia de receber − prazo do frete para o CEP (dias úteis; Melhor Envio ou frete de reserva)
@@ -14,9 +23,14 @@ assinatura, então a cobrança cai sempre no mesmo dia do mês.
 
 ## Asaas
 
-- **Contratação:** a assinatura é criada no Asaas com `nextDueDate` = cobrança do primeiro ciclo alinhado. O
-  cliente paga a 1ª mensalidade já no checkout (pela fatura ou QR Code), e ela vale para a primeira entrega. Daí
-  em diante o Asaas repete o mesmo dia todo mês (ou a cada 2 meses na ração de 60 dias).
+- **Cartão:** a assinatura nasce com vencimento hoje (1ª entrega). Quando o 1º pagamento confirma,
+  `realign_after_first` muda o vencimento da 2ª cobrança (já gerada pelo Asaas) para o dia alinhado do mês
+  seguinte e o `nextDueDate` para o ciclo depois dela. Se o Asaas recusar, abre alerta no /admin.
+- **Pix:** mudar datas depois cancelaria a autorização do Pix Automático. Por isso a 1ª entrega é uma cobrança Pix
+  avulsa ligada à assinatura (ciclo 1), e a assinatura no Asaas já nasce com `nextDueDate` no dia alinhado do mês
+  seguinte; a oferta do Pix Automático vem no QR Code dessa cobrança.
+- Daí em diante o Asaas repete o mesmo dia todo mês (ou a cada 2 meses na ração de 60 dias).
+- Minha Vila só mostra para pagar a cobrança que vence em até 10 dias (ou vencida).
 - **Troca do dia (Minha Vila ou /admin):** `nextDueDate` só vale para cobranças que o Asaas ainda não gerou (ele
   gera com até 40 dias de antecedência). Se a próxima cobrança já existe e está pendente, mudamos o vencimento
   dela (`POST /payments/{id}` com `dueDate`) e a assinatura passa a gerar as seguintes a partir do ciclo depois
@@ -40,6 +54,7 @@ assinatura, então a cobrança cai sempre no mesmo dia do mês.
 
 - Ração quinzenal (14 dias) não tem dia do mês.
 - Feriados não entram no cálculo (só fim de semana).
-- Ração sob demanda: só a primeira entrega soma o prazo do fornecedor (`apps.purchasing.on_demand.extra_days_for`).
+- Ração sob demanda: só a primeira entrega soma o prazo do fornecedor (`apps.purchasing.on_demand.extra_days_for`);
+  com fornecedor de 72 h a 1ª ração pode passar de 7 dias (separação 1 + fornecedor 3 + frete).
 - Assinaturas antigas seguem sem dia até o cliente escolher um na Minha Vila. O app (mobile/) ainda não mostra a
   escolha: sem dia, vale a regra antiga (cobra no dia da contratação).

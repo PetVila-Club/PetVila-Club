@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { adminApi, useAdminApi } from '../api';
 import { Badge, Btn, Card, ErrorBox, fmt, Loading, useAction } from '../ui';
 
-interface DayOption { day: number; first_delivery_on: string; first_billing_on: string; first_ship_on: string }
+interface DayOption { day: number; first_delivery_on: string; first_billing_on: string; first_ship_on: string; next_delivery_on?: string; next_billing_on?: string }
 interface Offsets { ship: number; prep: number; billing: number }
 interface DeliveryConfig {
   enabled: boolean; days: number[]; prep_days_kit: number; prep_days_food: number; payment_buffer_days: number;
-  change_min_days: number; max_day: number; can_edit: boolean; transit_days: number; reserve_transit_days: number;
+  change_min_days: number; min_days_after_purchase: number; days_today: number[]; today: string; max_day: number; can_edit: boolean; transit_days: number; reserve_transit_days: number;
   offsets: { kit: Offsets; food: Offsets }; simulation: { kit: DayOption[]; food: DayOption[] };
   agenda: { ship_days: { date: string; kit: number; food: number; deliveries: string[] }[];
     by_day: { day: number; kit: number; food: number }[]; without_day: number };
@@ -17,6 +17,7 @@ const NUMBERS: [keyof DeliveryConfig, string, string][] = [
   ['prep_days_food', 'Preparo da ração (dias úteis)', 'Separação e embalagem antes de postar.'],
   ['payment_buffer_days', 'Folga do pagamento (dias corridos)', 'Entre a cobrança e o início do preparo: tempo para o Asaas tentar de novo um cartão recusado ou o cliente pagar o Pix.'],
   ['change_min_days', 'Troca pelo cliente (dias de antecedência)', 'Trocar o dia na Minha Vila só mexe em cobranças a pelo menos estes dias de hoje.'],
+  ['min_days_after_purchase', 'Margem depois do dia da compra (dias)', 'O dia escolhido precisa ser o dia da compra ou depois, somado a esta margem. Com 0: quem compra no dia 18 escolhe 20 ou 25; com 7, só o 25.'],
 ];
 
 /** Configurações › Dia de receber: dias liberados, prazos, simulação e agenda de despachos. */
@@ -30,7 +31,7 @@ export default function DeliveryDays() {
   useEffect(() => {
     if (!data) return;
     setDays(data.days);
-    setNums({ prep_days_kit: data.prep_days_kit, prep_days_food: data.prep_days_food, payment_buffer_days: data.payment_buffer_days, change_min_days: data.change_min_days });
+    setNums({ prep_days_kit: data.prep_days_kit, prep_days_food: data.prep_days_food, payment_buffer_days: data.payment_buffer_days, change_min_days: data.change_min_days, min_days_after_purchase: data.min_days_after_purchase });
   }, [data]);
 
   if (error) return <ErrorBox error={error} retry={reload} />;
@@ -44,10 +45,11 @@ export default function DeliveryDays() {
   return (
     <div className="adm-grid adm-section">
       <p className="adm-muted">
-        O assinante escolhe no checkout o dia do mês em que quer receber o box e a ração (mensal ou a cada 60 dias). A loja calcula para trás:
-        o dia de postar pelo prazo do frete do CEP dele, o preparo e a folga do pagamento. A primeira cobrança já vai para o Asaas com esse
-        vencimento e o Asaas repete o mesmo dia todo mês. Ração quinzenal não tem dia do mês. Assinaturas antigas seguem como estão até o
-        cliente escolher um dia na Minha Vila.
+        O assinante escolhe no checkout o dia do mês em que quer receber o box e a ração (mensal ou a cada 60 dias). A primeira entrega
+        sai já, logo depois do pagamento; o dia escolhido vale a partir do mês seguinte. Só aparecem os dias iguais ou depois do dia da
+        compra (quem compra depois do último dia liberado escolhe qualquer um). A loja calcula para trás: o dia de postar pelo prazo do
+        frete do CEP, o preparo e a folga do pagamento, e leva essa data de cobrança ao Asaas, que repete o mesmo dia todo mês. Ração
+        quinzenal não tem dia do mês. Assinaturas antigas seguem como estão até o cliente escolher um dia na Minha Vila.
       </p>
 
       <div className="adm-grid adm-grid--2">
@@ -68,7 +70,7 @@ export default function DeliveryDays() {
               );
             })}
           </div>
-          <p className="adm-muted">Liberados: {days.length ? days.map((d) => `dia ${d}`).join(', ') : 'nenhum'}. O número em cima de um dia é quantos assinantes ativos recebem nele.</p>
+          <p className="adm-muted">Liberados: {days.length ? days.map((d) => `dia ${d}`).join(', ') : 'nenhum'}. Quem assina hoje ({fmt.date(data.today)}) pode escolher: {data.days_today.map((d) => `dia ${d}`).join(', ')}. O número em cima de um dia é quantos assinantes ativos recebem nele.</p>
           {data.can_edit && (
             <div className="adm-row">
               <Btn variant="primary" busy={busy} disabled={!dirtyDays || days.length === 0} onClick={() => save({ days }, 'Dias de receber salvos')}>Salvar dias</Btn>
@@ -103,17 +105,17 @@ export default function DeliveryDays() {
           {(['kit', 'food'] as const).map((kind) => (
             <div key={kind}>
               <h4>{kind === 'kit' ? 'Box do Club' : 'Ração todo mês'}</h4>
-              <p className="adm-muted">Cobra {data.offsets[kind].billing} dias antes do dia de receber, começa o preparo {data.offsets[kind].prep} dias antes e posta até {data.offsets[kind].ship} dias antes.</p>
+              <p className="adm-muted">Nos meses seguintes: cobra {data.offsets[kind].billing} dias antes do dia de receber, começa o preparo {data.offsets[kind].prep} dias antes e posta até {data.offsets[kind].ship} dias antes.</p>
               <div className="adm-table-wrap"><table className="adm-table">
-                <thead><tr><th>Dia</th><th>1ª cobrança</th><th>Postar até</th><th>Entrega até</th></tr></thead>
+                <thead><tr><th>Dia</th><th>1ª entrega (sai já)</th><th>2ª cobrança</th><th>2ª entrega até</th></tr></thead>
                 <tbody>{data.simulation[kind].map((o) => (
-                  <tr key={o.day}><td className="adm-cell-title">dia {o.day}</td><td>{fmt.date(o.first_billing_on)}</td><td>{fmt.date(o.first_ship_on)}</td><td>{fmt.date(o.first_delivery_on)}</td></tr>
+                  <tr key={o.day}><td className="adm-cell-title">dia {o.day}</td><td>até {fmt.date(o.first_delivery_on)}<div className="adm-cell-sub">postar até {fmt.date(o.first_ship_on)}</div></td><td>{fmt.date(o.next_billing_on)}</td><td>{fmt.date(o.next_delivery_on)}</td></tr>
                 ))}</tbody>
               </table></div>
             </div>
           ))}
         </div>
-        <p className="adm-muted">O cliente paga a 1ª mensalidade já no checkout (ela vale para a primeira entrega). Nos meses seguintes, o Asaas cobra sozinho no dia da cobrança.</p>
+        <p className="adm-muted">O cliente paga a 1ª mensalidade no checkout e a 1ª entrega sai já. No cartão, depois desse pagamento a loja muda no Asaas o vencimento da 2ª cobrança para o dia certo. No Pix, a 1ª entrega é uma cobrança avulsa e a assinatura já nasce no dia certo, para não derrubar o Pix Automático. Depois, o Asaas cobra sozinho todo mês nesse dia.</p>
       </Card>
 
       <Card title="Agenda de despachos" subtitle={`Próximas semanas: boxes e rações a postar por dia, já pagos ou previstos pelas assinaturas ativas.${data.agenda.without_day ? ` ${data.agenda.without_day} assinatura(s) ativa(s) ainda sem dia escolhido ficam fora.` : ''}`} flush>
