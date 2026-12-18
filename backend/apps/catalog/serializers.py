@@ -145,12 +145,18 @@ class ProductListSerializer(serializers.ModelSerializer):
     exclusive = serializers.SerializerMethodField()
     locked = serializers.SerializerMethodField()
     boxes = serializers.SerializerMethodField()
+    recurring_frequencies = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
-        fields = ["id", "slug", "name", "short_description", "category", "store_category", "picture", "is_recurring_food", "is_originals",
+        fields = ["id", "slug", "name", "short_description", "category", "store_category", "picture", "is_recurring_food",
+                  "recurring_frequencies", "is_originals",
                   "from_price_cents", "from_list_price_cents", "from_member_price_cents", "on_promo", "promo", "sellable",
                   "exclusive", "locked", "boxes"]
+
+    def get_recurring_frequencies(self, obj) -> list[int]:
+        """Dias entre entregas que a ração oferece (14, 30, 60); vazio quando não pode virar recorrência."""
+        return obj.offered_frequencies if obj.is_recurring_food else []
 
     def get_store_category(self, obj):
         return category_ref(obj.category)

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import type { FoodQuote, Plan, Quote } from '../api/types';
 import { useAuth } from '../lib/auth';
 import { money } from '../lib/format';
+import { freqShort } from '../lib/foodFrequency';
 import { useApi } from '../lib/useApi';
 import { BoxArt } from './Brand';
 import { useClubAdvantage } from './ClubCalculator';
@@ -121,10 +122,10 @@ export function ClubCartOffer({ quote, food, compact = false }: { quote?: Quote 
       </p>
       {food && foodSavings > 0 && (
         <div className="club-offer__deal club-offer__funnel">
-          <span>Ração todo mês</span>
-          <span className="club-offer__funnel-row"><span>Só a recorrência ({rate}% off)</span><span>{money(food.merchandise_cents)}/mês</span></span>
-          <span className="club-offer__funnel-row club-offer__funnel-row--club"><span>No Club</span><b>{money(food.member_merchandise_cents)}/mês</b></span>
-          <span className="club-offer__save">Mais {money(foodSavings)} de economia por mês na ração</span>
+          <span>Ração com recorrência</span>
+          <span className="club-offer__funnel-row"><span>Só a recorrência ({rate}% off)</span><span>{money(food.merchandise_cents)}/entrega</span></span>
+          <span className="club-offer__funnel-row club-offer__funnel-row--club"><span>No Club</span><b>{money(food.member_merchandise_cents)}/entrega</b></span>
+          <span className="club-offer__save">Mais {money(foodSavings)} de economia por entrega na ração</span>
         </div>
       )}
       {(savings > 0 || freight > 0) && (
@@ -140,7 +141,7 @@ export function ClubCartOffer({ quote, food, compact = false }: { quote?: Quote 
       {!compact && (cheaper.length > 0 || foodCheaper.length > 0) && (
         <ul className="club-offer__items">
           {foodCheaper.slice(0, 3).map((l) => (
-            <li key={`f${l.sku_id}`}><span>{l.name} <small>(todo mês)</small></span><span><s>{money(l.unit_price_cents)}</s> {money(l.member_unit_price_cents)}</span></li>
+            <li key={`f${l.sku_id}`}><span>{l.name} <small>({freqShort(l.frequency_days ?? 30)})</small></span><span><s>{money(l.unit_price_cents)}</s> {money(l.member_unit_price_cents)}</span></li>
           ))}
           {cheaper.slice(0, 3).map((l) => (
             <li key={l.sku_id}><span>{l.name}</span><span><s>{money(l.unit_price_cents)}</s> {money(l.member_unit_price_cents)}</span></li>

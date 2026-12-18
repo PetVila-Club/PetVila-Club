@@ -7,7 +7,7 @@ import { Alert, Spinner } from '../components/common';
 import { SectionBanners } from '../components/CampaignCarousel';
 import { VilaPerks } from '../components/PageHero';
 import { useAuth } from '../lib/auth';
-import { pct, RecurringChoiceDialog } from '../components/Recurring';
+import { freqText, pct, RecurringChoiceDialog } from '../components/Recurring';
 import { useCart } from '../lib/cart';
 import { money, SIZE_LABEL } from '../lib/format';
 import { useApi } from '../lib/useApi';
@@ -19,7 +19,7 @@ export default function ProductPage() {
   const { data: product, loading, error } = useApi<Product>(`/catalog/products/${slug}/`);
   const [skuId, setSkuId] = useState<number | null>(null);
   const [qty, setQty] = useState(1);
-  const [added, setAdded] = useState<null | 'once' | 'monthly'>(null);
+  const [added, setAdded] = useState<null | 'once' | number>(null);
   const [choosing, setChoosing] = useState<null | 'cart' | 'buy'>(null);
   const { user } = useAuth();
   const cart = useCart();
@@ -46,17 +46,19 @@ export default function ProductPage() {
 
   const itemName = `${product.name}${sku?.variant_name ? ' · ' + sku.variant_name : ''}`;
   const rate = product.recurring_discount_rate ?? 0;
-  // Ração: antes de ir ao carrinho, pergunta se é para receber todo mês.
+  // Ração: antes de ir ao carrinho, pergunta se é para receber com recorrência (nas frequências liberadas no /admin).
   const canRecur = Boolean(product.is_recurring_food && sku?.recurring_price_cents && !membersLocked);
   // "Comprar" leva direto ao checkout; "Adicionar ao carrinho" deixa a pessoa seguir comprando.
-  const put = (recurring: boolean, mode: 'cart' | 'buy' = choosing ?? 'cart') => {
+  const frequencies = product.recurring_frequencies?.length ? product.recurring_frequencies : [30];
+  const put = (frequency: number | null, mode: 'cart' | 'buy' = choosing ?? 'cart') => {
     if (!sku) return;
-    cart.add({ sku_id: sku.id, quantity: recurring ? Math.min(qty, 10) : qty, name: itemName, recurring });
+    const recurring = frequency !== null;
+    cart.add({ sku_id: sku.id, quantity: recurring ? Math.min(qty, 10) : qty, name: itemName, recurring, frequency_days: frequency ?? undefined });
     setChoosing(null);
     if (mode === 'buy') { navigate('/checkout'); return; }
-    setAdded(recurring ? 'monthly' : 'once');
+    setAdded(recurring ? frequency : 'once');
   };
-  const start = (mode: 'cart' | 'buy') => (canRecur ? setChoosing(mode) : put(false, mode));
+  const start = (mode: 'cart' | 'buy') => (canRecur ? setChoosing(mode) : put(null, mode));
 
   return (
     <>
@@ -145,20 +147,20 @@ export default function ProductPage() {
           {canRecur && !added && (
             <p className="rec-note">
               <span aria-hidden="true">↻</span>
-              <span>Ao comprar ou adicionar, você pode escolher receber esta ração <strong>todo mês</strong>{rate > 0 ? <> com <strong>{pct(rate)} de desconto</strong></> : null}.</span>
+              <span>Ao comprar ou adicionar, você pode escolher receber esta ração <strong>{frequencies.map(freqText).join(', ').replace(/, ([^,]*)$/, ' ou $1')}</strong>{rate > 0 ? <> com <strong>{pct(rate)} de desconto</strong></> : null}.</span>
             </p>
           )}
           {added && (
             <Alert tone="ok">
-              {added === 'monthly' ? 'Adicionado ao carrinho para receber todo mês.' : 'Adicionado ao carrinho.'}{' '}
+              {typeof added === 'number' ? `Adicionado ao carrinho para receber ${freqText(added)}.` : 'Adicionado ao carrinho.'}{' '}
               <button type="button" className="btn--link" onClick={() => navigate('/carrinho')}>Ver carrinho</button>
             </Alert>
           )}
           {canRecur && sku && sku.price_cents !== null && (
             <RecurringChoiceDialog open={choosing !== null} name={itemName} next={choosing === 'buy' ? 'direto para o checkout' : undefined}
               clubUnitCents={user?.is_member ? null : sku.recurring_member_price_cents} quantity={Math.min(qty, 10)} unitCents={sku.price_cents}
-              recurringUnitCents={sku.recurring_price_cents ?? sku.price_cents} rate={rate}
-              onChoose={(r) => put(r)} onClose={() => setChoosing(null)} />
+              recurringUnitCents={sku.recurring_price_cents ?? sku.price_cents} rate={rate} frequencies={frequencies}
+              onChoose={(f) => put(f)} onClose={() => setChoosing(null)} />
           )}
           <div className="stack pdp__about">
             <h2>Sobre o produto</h2>

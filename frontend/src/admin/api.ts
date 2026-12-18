@@ -312,7 +312,7 @@ export interface AdminSKU {
 export interface AdminProduct {
   id: number; name: string; slug: string; category: number; category_name: string; in_store_menu?: boolean;
   short_description: string; description: string; conservation: string;
-  image_url: string; picture: string; images: { id: number | null; url: string }[]; is_active: boolean; is_recurring_food: boolean; brand?: string; supplier?: string; skus: AdminSKU[]; updated_at: string;
+  image_url: string; picture: string; images: { id: number | null; url: string }[]; is_active: boolean; is_recurring_food: boolean; recurring_frequencies?: number[]; brand?: string; supplier?: string; skus: AdminSKU[]; updated_at: string;
 }
 
 export interface OfferRow {

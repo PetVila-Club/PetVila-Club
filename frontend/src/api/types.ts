@@ -22,7 +22,7 @@ export interface ProductPromo { list_price_cents: number; price_cents: number; o
 
 export interface ProductSummary {
   id: number; slug: string; name: string; short_description: string; category: Category; store_category: StoreCategoryRef | null; picture: string;
-  is_recurring_food: boolean; is_originals: boolean; from_price_cents: number | null; from_list_price_cents: number | null; from_member_price_cents: number | null; on_promo?: boolean;
+  is_recurring_food: boolean; recurring_frequencies?: number[]; is_originals: boolean; from_price_cents: number | null; from_list_price_cents: number | null; from_member_price_cents: number | null; on_promo?: boolean;
   /** Promoção que vale para quem está vendo ("de/por"); null sem promoção ou quando o preço de membro é menor. */
   promo?: ProductPromo | null;
   sellable: boolean;
@@ -87,14 +87,24 @@ export interface QuoteLine {
   promo_applied?: boolean; promo_ends_at?: string | null;
   /** Preço por unidade se o item virar pedido recorrente mensal; null quando o produto não permite. */
   recurring_unit_price_cents?: number | null;
+  /** Frequências da recorrência liberadas para esta ração (dias: 14, 30, 60). */
+  recurring_frequencies?: number[];
 }
-/** Ração marcada para "receber todo mês" no carrinho. */
+/** Ração marcada para receber com recorrência no carrinho. */
 export interface FoodQuoteLine {
   sku_id: number; sku_code: string; name: string; quantity: number; list_price_cents: number;
   base_unit_price_cents: number; unit_price_cents: number; total_cents: number; discount_cents: number;
   member_unit_price_cents?: number;
+  /** Frequência escolhida (dias) e as liberadas para a ração. */
+  frequency_days?: number; frequencies?: number[];
+}
+/** Rações da mesma frequência saem juntas e pagam um frete. */
+export interface FoodGroup {
+  frequency_days: number; label: string; sku_ids: number[]; merchandise_cents: number; shipping_cents: number;
+  total_per_delivery_cents: number; shipping_quoted_cents: number | null; free_shipping_rule: string; zone: string | null; eta_days: number | null;
 }
 export interface FoodQuote {
+  groups?: FoodGroup[];
   lines: FoodQuoteLine[]; discount_rate: number; member_pricing: boolean; merchandise_cents: number; discount_cents: number;
   shipping_cents: number; total_per_delivery_cents: number; zone: string | null; eta_days: number | null;
   problems: string[]; can_checkout: boolean;

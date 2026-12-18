@@ -23,7 +23,13 @@ from .models import Cycle, Subscription, SubscriptionEvent
 logger = logging.getLogger(__name__)
 
 OPEN_STATUSES = [Subscription.Status.PENDING, Subscription.Status.ACTIVE, Subscription.Status.PAST_DUE, Subscription.Status.PAUSED]
-FOOD_FREQUENCIES = {30: "MONTHLY", 60: "BIMONTHLY"}
+# Dias entre entregas da ração → periodicidade da assinatura no Asaas. Quinzenal é BIWEEKLY (a cada 14 dias);
+# no Pix, BIWEEKLY e BIMONTHLY não têm Pix Automático (o cliente recebe um Pix a cada cobrança).
+FOOD_FREQUENCIES = {14: "BIWEEKLY", 30: "MONTHLY", 60: "BIMONTHLY"}
+
+
+def frequency_text(days: int) -> str:
+    return {14: "quinzenal (a cada 14 dias)", 30: "todo mês", 60: "a cada 60 dias"}.get(days, f"a cada {days} dias")
 REGRET_DAYS = 7  # direito de arrependimento (CDC, art. 49): contratação online
 SUBSCRIPTION_TERMS_VERSION = "2026-11-01"
 
@@ -149,8 +155,10 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
     food_key = f"{checkout_key}:racao"
     if food:
         # Valida a ração antes de criar qualquer assinatura, para não deixar contratação pela metade.
-        _food_price(user, int(food.get("sku_id") or 0), int(food.get("quantity") or 1),
-                    int(food.get("expected_price_cents") or -1), member=True)
+        food_sku, _ = _food_price(user, int(food.get("sku_id") or 0), int(food.get("quantity") or 1),
+                                  int(food.get("expected_price_cents") or -1), member=True)
+        food_frequency = int(food.get("frequency_days") or food_sku.product.default_frequency)
+        _check_frequency(food_sku, food_frequency)
 
     # Retomada idempotente da mesma contratação
     existing = list(Subscription.objects.filter(user=user, checkout_key=checkout_key, kind=Subscription.Kind.KIT))
@@ -190,7 +198,7 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
         subs.append(sub)
     if food:
         subs.append(contract_food(
-            user, sku_id=int(food["sku_id"]), quantity=int(food.get("quantity") or 1), frequency_days=30,
+            user, sku_id=int(food["sku_id"]), quantity=int(food.get("quantity") or 1), frequency_days=food_frequency,
             address_id=address_id, billing_type=billing_type, dog_id=dogs[0].pk if len(dogs) == 1 else None,
             expected_price_cents=int(food.get("expected_price_cents") or -1), accept_terms=accept_terms,
             checkout_key=food_key, ip=ip, member_price=True,
@@ -221,6 +229,14 @@ def _food_price(user, sku_id: int, quantity: int, expected_price_cents: int, *, 
     return sku, price
 
 
+def _check_frequency(sku, frequency_days: int) -> None:
+    """A frequência precisa existir no Asaas e estar liberada para esta ração no /admin."""
+    if frequency_days not in FOOD_FREQUENCIES:
+        raise DomainError("Frequência indisponível.")
+    if frequency_days not in sku.product.offered_frequencies:
+        raise DomainError(f"{sku.display_name} não está disponível {frequency_text(frequency_days)}.")
+
+
 def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, address_id: int, billing_type: str,
                   dog_id: int | None, expected_price_cents: int, accept_terms: bool, checkout_key: str,
                   ip: str = "", member_price: bool = False, shipping_cents: int | None = None,
@@ -236,6 +252,7 @@ def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, addr
     if frequency_days not in FOOD_FREQUENCIES:
         raise DomainError("Frequência indisponível.")
     sku, price = _food_price(user, sku_id, quantity, expected_price_cents, member=member_price)
+    _check_frequency(sku, frequency_days)
     dog = user.dogs.filter(pk=dog_id).first() if dog_id else None
     if dog_id and dog is None:
         raise DomainError("Cão não encontrado.")
@@ -280,34 +297,48 @@ def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, addr
 MAX_FOOD_ITEMS = 5
 
 
-def _food_items(items) -> list[tuple[int, int]]:
-    merged: dict[int, int] = {}
+def _food_items(items) -> list[tuple[int, int, int | None]]:
+    """(sku, quantidade, frequência em dias). Sem frequência, vale a padrão da ração (mensal quando oferecida)."""
+    merged: dict[int, list] = {}
     for item in items or []:
         try:
             sku_id, qty = int(item["sku_id"]), int(item.get("quantity") or 1)
+            freq = item.get("frequency_days")
+            freq = int(freq) if freq not in (None, "") else None
         except (KeyError, TypeError, ValueError, AttributeError):
             raise DomainError("Item de recorrência inválido.")
-        merged[sku_id] = merged.get(sku_id, 0) + qty
+        if sku_id in merged:
+            merged[sku_id][0] += qty
+            merged[sku_id][1] = freq or merged[sku_id][1]
+        else:
+            merged[sku_id] = [qty, freq]
     if not merged:
-        raise DomainError("Nenhuma ração marcada para receber todo mês.")
+        raise DomainError("Nenhuma ração marcada para receber em casa com recorrência.")
     if len(merged) > MAX_FOOD_ITEMS:
         raise DomainError(f"No máximo {MAX_FOOD_ITEMS} rações recorrentes por compra.")
-    return list(merged.items())
+    return [(sku_id, qty, freq) for sku_id, (qty, freq) in merged.items()]
 
 
 def quote_food(user, items, cep: str | None = None) -> dict:
-    """Resumo da ração recorrente do carrinho: preço por entrega com desconto de recorrência e frete único."""
+    """Resumo da ração recorrente do carrinho: preço por entrega com desconto de recorrência e frete.
+
+    Cada ração tem a sua frequência (a cada 15 dias, todo mês, a cada 60 dias). As rações da mesma frequência
+    saem juntas e pagam um frete só (`groups`); frequências diferentes são entregas diferentes, cada uma com
+    o seu frete. Os totais do topo somam os grupos: é o que se paga na primeira cobrança.
+    """
     from apps.catalog.originals import sku_blocked
+    from apps.orders.delivery import quote_delivery
     from apps.orders.pricing import (QuoteLine, has_kit_subscription, is_member, recurring_eligible,
                                      recurring_unit_price, unit_price)
 
     member = is_member(user)
     subscriber = member or has_kit_subscription(user)
-    pairs = _food_items(items)
-    skus = {s.pk: s for s in SKU.objects.select_related("product").filter(pk__in=[p for p, _ in pairs], is_active=True)}
+    triples = _food_items(items)
+    skus = {s.pk: s for s in SKU.objects.select_related("product").filter(pk__in=[p for p, _, _ in triples], is_active=True)}
     lines, problems, quote_lines = [], [], []
+    by_freq: dict[int, list] = {}
     member_merchandise = 0
-    for sku_id, qty in pairs:
+    for sku_id, qty, freq in triples:
         sku = skus.get(sku_id)
         if sku is None or not recurring_eligible(sku) or sku_blocked(sku) or sku.missing_sale_data():
             problems.append(f"{sku.display_name if sku else 'Produto'} não está disponível para recorrência.")
@@ -315,35 +346,56 @@ def quote_food(user, items, cep: str | None = None) -> dict:
         if qty < 1 or qty > 10:
             problems.append(f"{sku.display_name}: escolha de 1 a 10 unidades por entrega.")
             continue
+        offered = sku.product.offered_frequencies
+        freq = freq or sku.product.default_frequency
+        if freq not in FOOD_FREQUENCIES or freq not in offered:
+            problems.append(f"{sku.display_name} não está disponível {frequency_text(freq)}. "
+                            f"Escolha: {', '.join(frequency_text(f) for f in offered)}.")
+            continue
         base, unit = unit_price(sku, member), recurring_unit_price(sku, member)
         member_unit = recurring_unit_price(sku, True)
         member_merchandise += member_unit * qty
-        quote_lines.append(QuoteLine(sku=sku, quantity=qty, list_price_cents=sku.price_cents, unit_price_cents=unit, member=member))
+        ql = QuoteLine(sku=sku, quantity=qty, list_price_cents=sku.price_cents, unit_price_cents=unit, member=member)
+        quote_lines.append(ql)
+        by_freq.setdefault(freq, []).append(ql)
         lines.append({"sku_id": sku.pk, "sku_code": sku.code, "name": sku.display_name, "quantity": qty,
                       "list_price_cents": sku.price_cents, "base_unit_price_cents": base, "unit_price_cents": unit,
                       "total_cents": unit * qty, "discount_cents": (base - unit) * qty,
-                      "member_unit_price_cents": member_unit})
+                      "member_unit_price_cents": member_unit, "frequency_days": freq,
+                      "frequencies": offered})
     merchandise = sum(line["total_cents"] for line in lines)
-    from apps.orders.delivery import quote_delivery
-
-    delivery = quote_delivery(cep if quote_lines else None,
-                              [(q.sku, q.quantity, q.unit_price_cents) for q in quote_lines],
-                              merchandise_cents=merchandise, member=member, cheapest=True, context="ração todo mês")
-    shipping = delivery.price_cents
+    groups = []
+    for freq in sorted(by_freq):
+        qls = by_freq[freq]
+        group_merch = sum(q.unit_price_cents * q.quantity for q in qls)
+        delivery = quote_delivery(cep, [(q.sku, q.quantity, q.unit_price_cents) for q in qls],
+                                  merchandise_cents=group_merch, member=member, cheapest=True, context="ração recorrente")
+        if delivery.problem and delivery.problem not in problems:
+            problems.append(delivery.problem)
+        groups.append({"frequency_days": freq, "label": frequency_text(freq), "sku_ids": [q.sku.pk for q in qls],
+                       "merchandise_cents": group_merch, "shipping_cents": delivery.price_cents,
+                       "total_per_delivery_cents": group_merch + delivery.price_cents,
+                       "shipping_quoted_cents": delivery.quoted_cents, "free_shipping_rule": delivery.free_rule,
+                       "zone": delivery.label or None, "eta_days": delivery.eta_days})
+    if not groups:  # nada válido: mantém o formato de antes (frete zero, sem CEP)
+        delivery = quote_delivery(None, [], merchandise_cents=0, member=member, cheapest=True, context="ração recorrente")
+        if delivery.problem and delivery.problem not in problems:
+            problems.append(delivery.problem)
+    shipping = sum(g["shipping_cents"] for g in groups)
+    first = groups[0] if groups else {}
     # Funil: a recorrência sozinha tem desconto; com o Club (preço de membro + recorrência) o desconto é maior.
     club_offer = None
     if not subscriber and quote_lines:
         from apps.plans.services import recommend_plan_for_cart
 
         club_offer = recommend_plan_for_cart(quote_lines)
-    if delivery.problem:
-        problems.append(delivery.problem)
     return {
-        "lines": lines, "discount_rate": recurring_discount_rate(), "member_pricing": member,
+        "lines": lines, "groups": groups, "discount_rate": recurring_discount_rate(), "member_pricing": member,
         "merchandise_cents": merchandise, "discount_cents": sum(line["discount_cents"] for line in lines),
         "shipping_cents": shipping, "total_per_delivery_cents": merchandise + shipping,
-        "zone": delivery.label or None, "eta_days": delivery.eta_days,
-        "shipping_quoted_cents": delivery.quoted_cents, "free_shipping_rule": delivery.free_rule,
+        "zone": first.get("zone"), "eta_days": first.get("eta_days"),
+        "shipping_quoted_cents": sum(g["shipping_quoted_cents"] or 0 for g in groups) if groups else None,
+        "free_shipping_rule": first.get("free_shipping_rule") if len(groups) == 1 else None,
         "problems": problems, "can_checkout": bool(lines) and not problems,
         "subscriber": subscriber, "member_merchandise_cents": member_merchandise,
         "club_savings_cents": 0 if member else max(0, merchandise - member_merchandise),
@@ -353,10 +405,10 @@ def quote_food(user, items, cep: str | None = None) -> dict:
 
 def contract_food_items(user, *, items, address_id: int, billing_type: str, expected_total_cents: int,
                         accept_terms: bool, checkout_key: str, ip: str = "") -> list[Subscription]:
-    """Ração marcada como "receber todo mês" no carrinho: uma recorrência mensal por SKU, frete cobrado uma vez.
+    """Ração recorrente do carrinho: uma assinatura por SKU, na frequência escolhida, frete uma vez por entrega.
 
-    Cada SKU vira a sua assinatura de ração (cobrança e ciclo próprios, como antes). O frete do grupo entra só
-    na primeira, para o cliente não pagar um frete por ração.
+    Cada SKU vira a sua assinatura de ração (cobrança e ciclo próprios). As rações da mesma frequência saem
+    juntas: o frete do grupo entra só na primeira assinatura dele, para o cliente não pagar um frete por ração.
     """
     if not accept_terms:
         raise DomainError("É preciso aceitar as condições da recorrência.")
@@ -370,14 +422,18 @@ def contract_food_items(user, *, items, address_id: int, billing_type: str, expe
     if quote["total_per_delivery_cents"] != expected_total_cents:
         raise ConflictError("O valor da recorrência foi atualizado. Revise antes de confirmar.", code="total_changed",
                             data={"food_quote": quote})
+    lines = {line["sku_id"]: line for line in quote["lines"]}
     subs = []
-    for i, line in enumerate(quote["lines"]):
-        subs.append(contract_food(
-            user, sku_id=line["sku_id"], quantity=line["quantity"], frequency_days=30, address_id=address_id,
-            billing_type=billing_type, dog_id=None, expected_price_cents=line["total_cents"], accept_terms=True,
-            checkout_key=f"{checkout_key}:{line['sku_id']}", ip=ip,
-            shipping_cents=quote["shipping_cents"] if i == 0 else 0, group_key=checkout_key,
-        ))
+    for group in quote["groups"]:
+        for i, sku_id in enumerate(group["sku_ids"]):
+            line = lines[sku_id]
+            subs.append(contract_food(
+                user, sku_id=sku_id, quantity=line["quantity"], frequency_days=group["frequency_days"],
+                address_id=address_id, billing_type=billing_type, dog_id=None,
+                expected_price_cents=line["total_cents"], accept_terms=True,
+                checkout_key=f"{checkout_key}:{sku_id}", ip=ip,
+                shipping_cents=group["shipping_cents"] if i == 0 else 0, group_key=checkout_key,
+            ))
     return subs
 
 

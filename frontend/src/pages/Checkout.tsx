@@ -5,7 +5,8 @@ import type { Address, FoodQuote, Order, Quote, Subscription } from '../api/type
 import { AddressPicker, BillingPicker, CpfGate, GuestIdentity, ShippingOptions } from '../components/CheckoutParts';
 import { ClubCartOffer, ClubGain } from '../components/Club';
 import { Alert, Empty, Spinner } from '../components/common';
-import { pct } from '../components/Recurring';
+import { freqText, pct, perText } from '../components/Recurring';
+import { freqShort } from '../lib/foodFrequency';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
 import { money } from '../lib/format';
@@ -37,7 +38,7 @@ export default function Checkout() {
   const [service, setService] = useState<number | null>(null);
 
   const items = cart.oneTime.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
-  const foodItems = cart.recurring.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
+  const foodItems = cart.recurring.map(({ sku_id, quantity, frequency_days }) => ({ sku_id, quantity, frequency_days }));
 
   useEffect(() => {
     if (!address || !items.length) { setQuote(null); return; }
@@ -70,7 +71,7 @@ export default function Checkout() {
   const canCheckout = Boolean(ready && (!quote || quote.can_checkout) && (!food || food.can_checkout));
   const payNow = toPay + foodNow;
 
-  /** Ração "todo mês": vira recorrência mensal no meio escolhido. Devolve os ids ou null se o valor mudou. */
+  /** Ração recorrente: vira recorrência (quinzenal, mensal ou 60 dias) no meio escolhido. Devolve os ids ou null se o valor mudou. */
   const contractFood = async (): Promise<number[] | null> => {
     if (!food) return [];
     try {
@@ -145,7 +146,7 @@ export default function Checkout() {
   return (
     <>
     <PageHero tone="chamego" compact art={null} label="Quase lá" title="Finalizar" emphasis="pedido">
-      <p>{hasRecurring ? (hasOnce ? 'Ração todo mês e compra única. Confira cada parte, o frete e o total antes de confirmar.' : 'Ração todo mês. Confira o valor por entrega, o frete e as condições antes de confirmar.') : 'Compra avulsa da loja. Confira produtos, frete, prazo e total antes de confirmar.'}</p>
+      <p>{hasRecurring ? (hasOnce ? 'Ração com recorrência e compra única. Confira cada parte, o frete e o total antes de confirmar.' : 'Ração com recorrência. Confira o valor por entrega, o frete e as condições antes de confirmar.') : 'Compra avulsa da loja. Confira produtos, frete, prazo e total antes de confirmar.'}</p>
     </PageHero>
     <div className="wrap page">
       <div className="grid grid--2" style={{ alignItems: 'start' }}>
@@ -169,19 +170,23 @@ export default function Checkout() {
             <>
               {food && (
                 <div className="summary">
-                  <p className="small"><strong>Todo mês</strong></p>
-                  <ul className="list">
-                    {food.lines.map((l) => (
-                      <li className="list__item small" key={l.sku_id}>
-                        <span>{l.quantity} × {l.name}</span>
-                        <span>{money(l.total_cents)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  {food.discount_cents > 0 && <div className="summary__row"><span>Desconto de recorrência ({pct(food.discount_rate)})</span><span>− {money(food.discount_cents)}</span></div>}
-                  <div className="summary__row"><span>Frete{food.zone ? ` (${food.zone})` : ''}</span><span>{food.shipping_cents ? money(food.shipping_cents) : 'Grátis'}</span></div>
-                  <div className="summary__row summary__row--total"><span>Por mês</span><span>{money(food.total_per_delivery_cents)}</span></div>
-                  <p className="small muted">Cobrança automática no cartão de crédito a cada 30 dias, a primeira agora. Mesma ração e quantidade; pause ou cancele quando quiser pela Minha Vila. Cupons não valem na recorrência.</p>
+                  {(food.groups ?? []).map((g) => (
+                    <div className="summary" key={g.frequency_days}>
+                      <p className="small"><strong>Recorrência {freqText(g.frequency_days)}</strong></p>
+                      <ul className="list">
+                        {food.lines.filter((l) => g.sku_ids.includes(l.sku_id)).map((l) => (
+                          <li className="list__item small" key={l.sku_id}>
+                            <span>{l.quantity} × {l.name}</span>
+                            <span>{money(l.total_cents)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="summary__row"><span>Frete{g.zone ? ` (${g.zone})` : ''}</span><span>{g.shipping_cents ? money(g.shipping_cents) : 'Grátis'}</span></div>
+                      <div className="summary__row summary__row--total"><span>{perText(g.frequency_days)}</span><span>{money(g.total_per_delivery_cents)}</span></div>
+                    </div>
+                  ))}
+                  {food.discount_cents > 0 && <div className="summary__row"><span>Desconto de recorrência ({pct(food.discount_rate)}) já aplicado</span><span>− {money(food.discount_cents)}</span></div>}
+                  <p className="small muted">Cobrança automática a cada entrega ({(food.groups ?? []).map((g) => freqShort(g.frequency_days)).join(' e ') || 'todo mês'}), a primeira agora. Mesma ração e quantidade; pause ou cancele quando quiser pela Minha Vila. Cupons não valem na recorrência.{billing === 'PIX' && (food.groups ?? []).some((g) => g.frequency_days !== 30) ? ' No Pix, entregas quinzenais ou a cada 60 dias não têm débito automático: você recebe um Pix a cada cobrança.' : ''}</p>
                   {food.problems.map((p) => <Alert tone="warn" key={p}>{p}</Alert>)}
                 </div>
               )}
@@ -238,7 +243,7 @@ export default function Checkout() {
               {notice && <Alert tone="warn">{notice}</Alert>}
               <label className="check">
                 <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
-                <span>Li e aceito os <Link to="/termos" target="_blank">termos de compra</Link> e a <Link to="/privacidade" target="_blank">política de privacidade</Link>{food ? <> e autorizo a cobrança mensal automática da ração no cartão</> : null}.</span>
+                <span>Li e aceito os <Link to="/termos" target="_blank">termos de compra</Link> e a <Link to="/privacidade" target="_blank">política de privacidade</Link>{food ? <> e autorizo a cobrança automática da ração a cada entrega</> : null}.</span>
               </label>
               {error && <Alert tone="error">{error}</Alert>}
               <button type="button" className="btn btn--brand btn--block" onClick={confirm}

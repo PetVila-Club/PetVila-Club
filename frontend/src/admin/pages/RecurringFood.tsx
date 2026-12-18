@@ -6,10 +6,12 @@ import { useEffect, useState } from 'react';
 import { adminApi, useAdminApi } from '../api';
 import { Badge, Btn, Card, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, useAction } from '../ui';
 
+const FREQ_SHORT: Record<number, string> = { 14: 'quinzenal', 30: 'mensal', 60: '60 dias' };
+
 interface Row {
   sku_id: number; code: string; name: string; product_id: number; section: string; list_price_cents: number;
   member_price_cents: number; recurring_price_cents: number; recurring_member_price_cents: number; cost_cents: number;
-  recurring_margin: number | null; recurring_member_margin: number | null;
+  recurring_margin: number | null; recurring_member_margin: number | null; frequencies?: number[];
 }
 interface Data {
   discount_rate: number; with_member_price: boolean; max_rate: number; can_edit: boolean; skus: Row[];
@@ -44,14 +46,14 @@ export default function RecurringFood() {
   return (
     <>
       <p className="adm-muted adm-section">
-        Ração não é mais um item do menu: ao pôr uma ração no carrinho, o cliente escolhe receber todo mês (cobrança mensal no cartão)
-        ou comprar só desta vez. O desconto abaixo vale para novas recorrências; quem já contratou mantém o valor aceito. Cupons não valem na recorrência.
+        Ração não é mais um item do menu: ao pôr uma ração no carrinho, o cliente escolhe receber com recorrência (quinzenal, todo mês ou a cada 60 dias,
+        conforme liberado no cadastro de cada ração) ou comprar só desta vez. O desconto abaixo vale para novas recorrências; quem já contratou mantém o valor aceito. Cupons não valem na recorrência.
       </p>
       <div className="adm-grid adm-grid--kpi">
         <Kpi label="Desconto de recorrência" value={fmt.pct(data.discount_rate, 0)} hint={data.with_member_price ? 'soma com o preço de membro' : 'membro paga o menor preço'} />
-        <Kpi label="Rações que podem vir todo mês" value={fmt.num(data.skus.length)} />
+        <Kpi label="Rações com recorrência" value={fmt.num(data.skus.length)} />
         <Kpi label="Recorrências de ração ativas" value={fmt.num(data.subscriptions.active)} hint={`${fmt.num(data.subscriptions.open)} em andamento no total`} />
-        <Kpi label="Receita mensal da ração" value={fmt.money(data.subscriptions.active_monthly_cents)} hint="sem frete" />
+        <Kpi label="Receita mensal da ração" value={fmt.money(data.subscriptions.active_monthly_cents)} hint="sem frete · quinzenal conta 2 entregas" />
       </div>
 
       <Card className="adm-section" title="Desconto de recorrência"
@@ -77,8 +79,8 @@ export default function RecurringFood() {
         ) : <p className="adm-note">Só o Gestor altera o desconto.</p>}
       </Card>
 
-      <Card className="adm-section" flush title="Preço de cada ração todo mês"
-        subtitle="Para incluir ou tirar uma ração, marque “Pode virar pedido recorrente” no cadastro do produto (Produtos).">
+      <Card className="adm-section" flush title="Preço de cada ração com recorrência"
+        subtitle="Para incluir ou tirar uma ração, ou escolher as frequências (quinzenal, todo mês, 60 dias), abra o cadastro do produto (Produtos).">
         {data.skus.length === 0 ? <EmptyState title="Nenhuma ração marcada">Marque “Pode virar pedido recorrente” nos produtos de ração.</EmptyState> : (
           <div className="adm-table-wrap"><table className="adm-table">
             <thead><tr>
@@ -87,7 +89,7 @@ export default function RecurringFood() {
             </tr></thead>
             <tbody>{data.skus.map((r) => (
               <tr key={r.sku_id}>
-                <td className="adm-cell-title">{r.name}<div className="adm-cell-sub">{r.code}{r.section ? ` · ${r.section}` : ''}</div></td>
+                <td className="adm-cell-title">{r.name}<div className="adm-cell-sub">{r.code}{r.section ? ` · ${r.section}` : ''}{r.frequencies?.length ? ` · ${r.frequencies.map((f) => FREQ_SHORT[f] || `${f} dias`).join(', ')}` : ''}</div></td>
                 <td className="r adm-num">{fmt.money(r.list_price_cents)}</td>
                 <td className="r adm-num"><strong>{fmt.money(r.recurring_price_cents)}</strong></td>
                 <td className="r">{r.recurring_margin === null ? <span className="adm-muted">sem custo</span> : <Badge tone={marginTone(r.recurring_margin)}>{fmt.pct(r.recurring_margin, 0)}</Badge>}</td>

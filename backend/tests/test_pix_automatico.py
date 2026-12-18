@@ -71,6 +71,8 @@ def test_food_every_60_days_by_pix_has_no_pix_auto(tutor):
     from apps.subscriptions import services
 
     sku = SKU.objects.get(product__slug="racao-adulto-frango")
+    sku.product.recurring_frequencies = [30, 60]
+    sku.product.save(update_fields=["recurring_frequencies"])
     sub = services.contract_food(tutor, sku_id=sku.pk, quantity=1, frequency_days=60, dog_id=None,
                                  address_id=tutor.addresses.first().pk, billing_type="PIX",
                                  expected_price_cents=recurring_unit_price(sku, False), accept_terms=True,

@@ -4,7 +4,7 @@ import { api } from '../api/client';
 import type { FoodQuote, Quote } from '../api/types';
 import { ClubCartOffer, ClubGain } from '../components/Club';
 import { Alert, Spinner } from '../components/common';
-import { pct, RecurringToggle } from '../components/Recurring';
+import { freqText, pct, perText, RecurringToggle } from '../components/Recurring';
 import { RECURRING_MAX_QTY, useCart } from '../lib/cart';
 import { money } from '../lib/format';
 import { errorMessage } from '../lib/useApi';
@@ -21,7 +21,7 @@ export default function Cart() {
 
   useEffect(() => {
     const once = cart.oneTime.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
-    const monthly = cart.recurring.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
+    const monthly = cart.recurring.map(({ sku_id, quantity, frequency_days }) => ({ sku_id, quantity, frequency_days }));
     Promise.all([
       once.length ? api<Quote>('/checkout/quote/', { body: { items: once } }) : Promise.resolve(null),
       monthly.length ? api<FoodQuote>('/checkout/food/quote/', { body: { items: monthly } }) : Promise.resolve(null),
@@ -49,7 +49,7 @@ export default function Cart() {
   return (
     <>
     <PageHero tone="chamego" compact art="dog" label="Sua sacola da Vila" title="Seu" emphasis="carrinho">
-      <p>Ração pode vir só desta vez ou todo mês{rate > 0 ? `, com ${pct(rate)} de desconto` : ''}. Os boxes do Club têm contratação própria.</p>
+      <p>Ração pode vir só desta vez ou com recorrência{rate > 0 ? `, com ${pct(rate)} de desconto` : ''}. Os boxes do Club têm contratação própria.</p>
     </PageHero>
     <div className="wrap page">
       {error && <Alert tone="error">{error}</Alert>}
@@ -67,7 +67,7 @@ export default function Cart() {
                   <div>
                     <strong>{line?.name || fline?.name || item.name}</strong>
                     <p className="small muted">
-                      {fline ? <>{money(fline.unit_price_cents)} cada entrega mensal{fline.discount_cents > 0 ? ` · economia de ${money(fline.discount_cents)}/mês` : ''}</>
+                      {fline ? <>{money(fline.unit_price_cents)} cada entrega, {freqText(fline.frequency_days ?? 30)}{fline.discount_cents > 0 ? ` · economia de ${money(fline.discount_cents)} por entrega` : ''}</>
                         : line ? (line.promo_applied && line.unit_price_cents < line.list_price_cents
                           ? <span className="promo-line"><s>{money(line.list_price_cents)}</s> <strong>{money(line.unit_price_cents)}</strong> cada <PromoTag off={offPct(line.list_price_cents, line.unit_price_cents)} /></span>
                           : <>{money(line.unit_price_cents)} cada{line.unit_price_cents < line.list_price_cents ? ' · preço de membro' : ''}</>)
@@ -75,9 +75,11 @@ export default function Cart() {
                     </p>
                     {eligible && (
                       <div className="rec-line__meta">
-                        <RecurringToggle recurring={!!item.recurring} rate={rate} label={item.name} onChange={(v) => cart.setRecurring(item.sku_id, v)} />
+                        <RecurringToggle value={item.recurring ? (fline?.frequency_days ?? item.frequency_days ?? 30) : null}
+                          frequencies={item.recurring ? fline?.frequencies : line?.recurring_frequencies} rate={rate} label={item.name}
+                          onChange={(v) => cart.setRecurring(item.sku_id, v)} />
                         {!item.recurring && line?.recurring_unit_price_cents != null && line.recurring_unit_price_cents < line.unit_price_cents && (
-                          <span className="small muted">todo mês por {money(line.recurring_unit_price_cents)}</span>
+                          <span className="small muted">com recorrência por {money(line.recurring_unit_price_cents)}{rate > 0 && (line.recurring_frequencies?.length ?? 0) > 1 ? ` (−${pct(rate)})` : ''}</span>
                         )}
                       </div>
                     )}
@@ -108,11 +110,16 @@ export default function Cart() {
             )}
             {food && (
               <div className="summary">
-                <p className="small"><strong>Todo mês</strong></p>
+                <p className="small"><strong>Recorrência</strong></p>
                 <div className="summary__row"><span>Ração por entrega</span><span>{money(food.merchandise_cents + food.discount_cents)}</span></div>
                 {food.discount_cents > 0 && <div className="summary__row"><span>Desconto de recorrência ({pct(food.discount_rate)})</span><span>− {money(food.discount_cents)}</span></div>}
-                <div className="summary__row summary__row--total"><span>Por mês</span><span>{money(food.merchandise_cents)} + frete</span></div>
-                <p className="small muted">Cobrança mensal automática no cartão de crédito. Pause ou cancele quando quiser.</p>
+                {(food.groups ?? []).map((g) => (
+                  <div className="summary__row summary__row--total" key={g.frequency_days}>
+                    <span>{perText(g.frequency_days)}</span>
+                    <span>{money(g.merchandise_cents)} + frete</span>
+                  </div>
+                ))}
+                <p className="small muted">Cobrança automática a cada entrega. Pause ou cancele quando quiser.</p>
               </div>
             )}
             <ClubGain quote={quote} />

@@ -2,6 +2,9 @@ import { useMemo, useRef, useState } from 'react';
 import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type CategoryOption, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
 import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
+/** Frequências da ração recorrente (dias). 14 = quinzenal no Asaas (cobra a cada 14 dias). */
+const FOOD_FREQS: [number, string][] = [[14, 'Quinzenal (a cada 14 dias)'], [30, 'Todo mês'], [60, 'A cada 60 dias']];
+
 // Disponibilidade do produto (17/12/2026): exclusivo do box aparece no catálogo sem venda; exclusivo para membros
 // aparece para todos, mas só o membro do Club compra.
 const PURPOSE_HINT: Record<string, string> = {
@@ -204,7 +207,8 @@ function ProductDrawer({ product, onClose, onChanged, onPurge }: {
   const save = () => run(async () => {
     const body = { name: cur?.name, category: cur?.category, short_description: cur?.short_description || '',
       description: cur?.description || '', conservation: cur?.conservation || '', image_url: cur?.image_url || '', is_active: cur?.is_active ?? true,
-      is_recurring_food: !!cur?.is_recurring_food, brand: cur?.brand || '', supplier: cur?.supplier || '' };
+      is_recurring_food: !!cur?.is_recurring_food,
+      ...(cur?.is_recurring_food ? { recurring_frequencies: cur?.recurring_frequencies?.length ? cur.recurring_frequencies : [30] } : {}), brand: cur?.brand || '', supplier: cur?.supplier || '' };
     const saved = cur?.id ? await adminApi.patch<AdminProduct>(`/products/${cur.id}/`, body) : await adminApi.post<AdminProduct>('/products/', body);
     setD(saved);
     setSkus(saved.skus);
@@ -294,7 +298,23 @@ function ProductDrawer({ product, onClose, onChanged, onPurge }: {
               </div>
             </Field>
             <label className="adm-check"><input type="checkbox" checked={cur.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} disabled={!canEdit} /> Produto ativo</label>
-            <label className="adm-check"><input type="checkbox" checked={!!cur.is_recurring_food} onChange={(e) => set({ is_recurring_food: e.target.checked })} disabled={!canEdit} /> Pode virar pedido recorrente (ração: o cliente escolhe “todo mês” ao pôr no carrinho)</label>
+            <label className="adm-check"><input type="checkbox" checked={!!cur.is_recurring_food} onChange={(e) => set({ is_recurring_food: e.target.checked })} disabled={!canEdit} /> Pode virar pedido recorrente (ração: o cliente escolhe a frequência ao pôr no carrinho)</label>
+            {cur.is_recurring_food && (
+              <Field label="Frequências que o cliente pode escolher" hint="Para pacotes menores, libere a quinzenal. Marque ao menos uma. Quem já assina mantém a frequência contratada.">
+                <div className="adm-row" style={{ gap: '1rem', flexWrap: 'wrap' }}>
+                  {FOOD_FREQS.map(([days, text]) => {
+                    const list = cur.recurring_frequencies?.length ? cur.recurring_frequencies : [30];
+                    const on = list.includes(days);
+                    return (
+                      <label className="adm-check" key={days}>
+                        <input type="checkbox" checked={on} disabled={!canEdit || (on && list.length === 1)}
+                          onChange={(e) => set({ recurring_frequencies: e.target.checked ? [...list, days].sort((a, b) => a - b) : list.filter((f) => f !== days) })} /> {text}
+                      </label>
+                    );
+                  })}
+                </div>
+              </Field>
+            )}
           </div>
 
           {cur.id && (

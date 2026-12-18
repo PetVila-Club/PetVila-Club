@@ -29,7 +29,7 @@
   font-size: var(--step--1); font-weight: 700;
 }
 
-.rec-toggle { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; padding: 2px; background: var(--card); }
+.rec-toggle { display: inline-flex; flex-wrap: wrap; border: 1.5px solid var(--line); border-radius: 999px; padding: 2px; background: var(--card); }
 .rec-toggle button {
   border: 0; background: none; color: var(--ink-soft); font: inherit; font-size: var(--step--1); font-weight: 600;
   padding: 0.3rem 0.8rem; border-radius: 999px; cursor: pointer; white-space: nowrap;
