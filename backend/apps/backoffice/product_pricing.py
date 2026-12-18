@@ -194,8 +194,10 @@ def _box_alert(sku, rule: dict | None) -> dict | None:
     boxes = " e no ".join(f"{p['name']} ({p['box_price_label']}, {_brl(p['box_price_cents'])})" for p in failing)
     goal = "acima do box" if not premium else f"{premium / 100:.0f}% acima do box"
     return {"level": "warn", "kind": "box_value",
-            "text": f"Está no {boxes}: a soma na loja dos produtos do box não fica {goal}. Subindo os produtos do "
-                    f"box em {pct}, o {field} deste iria para {_brl(rule['min_store_cents'])}."}
+            "text": f"Está no {boxes}: a soma na loja dos produtos do box não fica {goal}. Subindo todos os produtos "
+                    f"do box em {pct}, o {field} deste iria para {_brl(rule['min_store_cents'])}"
+                    + (f"; subindo só este, ele precisaria ir para {_brl(rule['solo_store_cents'])}."
+                       if rule.get("solo_store_cents") else ".")}
 
 
 def _brl(cents: int) -> str:
@@ -369,7 +371,8 @@ def simulate_boxes(sku, values: dict) -> list[dict]:
                     "box_price_label": sim["box_price_label"], "enabled": sim["enabled"],
                     "store_total_cents": sim["store_total_cents"], "required_cents": sim["required_cents"],
                     "value_pct": sim["value_pct"], "ok": sim["ok"], "current_value_pct": now["value_pct"],
-                    "raise_pct": now["raise_pct"], "min_store_cents": need})
+                    "raise_pct": sim["raise_pct"], "min_store_cents": need,
+                    "solo_store_cents": (sim["skus"].get(sku.pk) or {}).get("solo_store_cents")})
     return out
 
 

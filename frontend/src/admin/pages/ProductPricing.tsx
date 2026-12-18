@@ -268,8 +268,10 @@ function SimulateDrawer({ row, paymentMethod, onClose, onSaved }: { row: Product
                   <strong>{b.plan}</strong>: com estes preços, os produtos do box somam {fmt.money(b.store_total_cents)} na loja,{' '}
                   {(b.value_pct ?? 0) >= 0 ? '+' : ''}{fmt.pct(b.value_pct)} vs. o box {b.box_price_label ? `${b.box_price_label} ` : ''}de {fmt.money(b.box_price_cents)}
                   {b.enabled ? <> (meta +{fmt.pct(b.premium_bp / 10000, 0)}, hoje {(b.current_value_pct ?? 0) >= 0 ? '+' : ''}{fmt.pct(b.current_value_pct)}).</> : <> (comparação desligada, só para consulta).</>}
-                  {b.min_store_cents && <> Para o box chegar na meta, todos os produtos dele precisam subir {fmt.pct(b.raise_pct, 0)}: este iria para <strong>{fmt.money(b.min_store_cents)}</strong>.{' '}
-                    <Btn size="sm" onClick={() => setVals((cur) => cur && raiseForBox(cur, b.min_store_cents as number))}>Usar no preço</Btn></>}
+                  {!b.ok && b.raise_pct && <> Para o box chegar na meta, os produtos dele (somados) ainda precisam subir {fmt.pct(b.raise_pct, 0)}. Subir só este ajuda pouco: a vaga conta a média dos produtos dela, então cada um pesa pouco na soma.</>}
+                  {!b.ok && b.solo_store_cents && <> Para resolver só com este produto, ele precisaria ir para <strong>{fmt.money(b.solo_store_cents)}</strong>.{' '}
+                    <Btn size="sm" onClick={() => setVals((cur) => cur && raiseForBox(cur, b.solo_store_cents as number))}>Usar no preço</Btn>{' '}
+                    Ou suba os outros produtos do box (filtro “Produtos dos boxes”).</>}
                 </div>
               ))}
               {sim.errors.map((e) => <div key={e} className="adm-callout adm-callout--danger" style={{ marginBottom: '0.4rem' }}>{e}</div>)}

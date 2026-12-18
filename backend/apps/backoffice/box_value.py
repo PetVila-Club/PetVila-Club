@@ -116,7 +116,7 @@ def box_value(plan, *, price_cents: int | None = None, commitment_months: int | 
     price = base["price_cents"] if base else None
     comp = plan.current_composition()
     data = stock if stock is not None else (composition_stock(comp) if comp else None)
-    lines, total, missing, skus = [], 0, [], {}
+    lines, total, missing, skus, weights = [], 0, [], {}, {}
     for ls in (data or {}).get("lines", []):
         qty = ls["quantity"]
         basis = set(ls.get("basis_sku_ids") or [])
@@ -134,11 +134,20 @@ def box_value(plan, *, price_cents: int | None = None, commitment_months: int | 
         total += line_total
         for r, v in priced:
             skus[r["sku_id"]] = {"name": r["name"], "store_cents": v}
+            # Quanto a soma do box sobe a cada R$ 1 neste produto: a vaga vale a média × quantidade.
+            weights[r["sku_id"]] = weights.get(r["sku_id"], 0) + qty / len(priced)
         lines.append({"label": ls["label"], "quantity": qty, "products": len(priced), "unit_store_cents": unit,
                       "store_cents": line_total if unit is not None else None, "cost_basis": ls["cost_basis"]})
     required = round_up_10(price * (10000 + premium) / 10000) if (price and enabled) else None
     ok = (not enabled) or bool(price and total and total >= required and not missing)
     uplift = (required / total) if (required and total and total < required) else None
+    # Folga de 1 centavo por unidade do box: a média de cada vaga é arredondada para centavos.
+    gap = (required - total + sum(line["quantity"] or 0 for line in lines)) if uplift else 0
+    for sku_id, info in skus.items():
+        info["weight"] = weights.get(sku_id, 0)
+        # Preço que este produto sozinho precisa para o box chegar na meta, sem mexer nos outros.
+        info["solo_store_cents"] = (round_up_10(info["store_cents"] + gap / info["weight"])
+                                    if gap and info["weight"] and not missing else None)
     return {
         "plan": {"id": plan.pk, "code": plan.code, "name": plan.name},
         "box_price_cents": price, "box_price_label": base["label"] if base else None,
@@ -167,7 +176,9 @@ def sku_box_rules(plans=None) -> dict[int, dict]:
             continue
         for sku_id, info in v["skus"].items():
             rule = out.setdefault(sku_id, {"plans": [], "min_store_cents": None, "ok": True, "raise_pct": None,
-                                           "premium_bp": v["premium_bp"]})
+                                           "premium_bp": v["premium_bp"], "solo_store_cents": None})
+            if info.get("solo_store_cents"):
+                rule["solo_store_cents"] = max(rule["solo_store_cents"] or 0, info["solo_store_cents"])
             rule["plans"].append({"id": plan.pk, "name": plan.name, "ok": v["ok"], "value_pct": v["value_pct"],
                                   "box_price_cents": v["box_price_cents"], "box_price_label": v["box_price_label"]})
             if v["raise_pct"]:
