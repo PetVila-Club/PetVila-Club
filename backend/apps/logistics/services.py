@@ -74,6 +74,8 @@ def create_shipment_for_food_cycle(cycle) -> Shipment | None:
     """RAC-02: na falta da ração, aviso e decisão registrada; nunca troca automática de marca ou fórmula."""
     sub = cycle.subscription
     key = f"foodcycle:{cycle.pk}:reserve"
+    if sub.sku.on_demand:
+        return _food_cycle_on_demand(cycle, sub, key)
     try:
         with transaction.atomic():
             stock.reserve(sub.sku, sub.quantity, key=key, reference=cycle, reason=f"Ração {cycle.code}")
@@ -96,11 +98,48 @@ def create_shipment_for_food_cycle(cycle) -> Shipment | None:
 
 
 
+@transaction.atomic
+def _food_cycle_on_demand(cycle, sub, key: str) -> Shipment:
+    """Ração recorrente de SKU sob demanda: a expedição nasce sem reserva e a compra no fornecedor é registrada.
+    Ao receber, a ração fica reservada ao ciclo pela mesma chave."""
+    from apps.purchasing import on_demand
+
+    # Compra antecipada (Felipe, 18/12/2026): nas recorrências a ração pode ser comprada antes da cobrança e entrar no
+    # estoque. Se já houver saldo livre, reserva dele; senão vira necessidade de compra no fornecedor.
+    try:
+        stock.reserve(sub.sku, sub.quantity, key=key, reference=cycle, reason=f"Ração {cycle.code} (compra antecipada)")
+        bought_ahead = True
+    except stock.InsufficientStock:
+        bought_ahead = False
+    shipment, created = Shipment.objects.get_or_create(
+        cycle=cycle, resend_of=None,
+        defaults={"kind": Shipment.Kind.FOOD, "user": sub.user, "shipping_address": sub.shipping_address},
+    )
+    if created:
+        ShipmentLine.objects.create(shipment=shipment, sku=sub.sku, sku_code=sub.sku.code,
+                                    product_name=sub.sku.display_name, quantity=sub.quantity, dog=sub.dog,
+                                    reserve_key=key)
+        _with_fiscal(shipment, cycle.price_cents + cycle.shipping_cents)
+    if bought_ahead:
+        type(cycle).objects.filter(pk=cycle.pk).update(status="reserved")
+    else:
+        on_demand.create_for_food_cycle(cycle, sub.sku, sub.quantity, key)
+    return shipment
+
+
 def _check_fulfillable(shipment: Shipment) -> None:
     if shipment.order_id and shipment.order.status not in ("paid", "fulfilling", "shipped", "delivered"):
         raise DomainError("Pedido sem pagamento confirmado, cancelado ou estornado não pode ser expedido.")
     if shipment.cycle_id and shipment.cycle.status in ("awaiting_payment", "payment_failed", "canceled"):
         raise DomainError("O ciclo não está liberado para expedição.")
+    if not shipment.resend_of_id and (shipment.order_id or shipment.cycle_id):
+        from apps.purchasing import on_demand
+
+        # Envio conjunto: pedido com ração sob demanda só sai quando tudo chegou e foi liberado.
+        if shipment.order_id:
+            on_demand.check_released(order=shipment.order)
+        else:
+            on_demand.check_released(cycle=shipment.cycle)
 
 @transaction.atomic
 def start_picking(shipment: Shipment, *, actor) -> Shipment:

@@ -288,7 +288,8 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
     if not merged:
         raise DomainError("Carrinho vazio.")
 
-    skus = {s.pk: s for s in SKU.objects.select_related("product", "stock", "product__category__parent").filter(pk__in=merged)}
+    skus = {s.pk: s for s in SKU.objects.select_related("product", "stock", "product__category__parent")
+            .prefetch_related("supplier_links").filter(pk__in=merged)}
     lines: list[QuoteLine] = []
     for sku_id, qty in merged.items():
         sku = skus.get(sku_id)
@@ -301,7 +302,7 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
         if sku.exclusive == "members" and not member:
             problems.append(f"{sku.display_name} é exclusivo para membros do Club. Assine o Club para levar.")
             continue
-        if sku.available_quantity() < qty:
+        if not sku.on_demand and sku.available_quantity() < qty:
             problems.append(f"{sku.display_name}: só {sku.available_quantity()} unidade(s) disponível(is).")
         lines.append(QuoteLine(sku=sku, quantity=qty, list_price_cents=sku.price_cents,
                                unit_price_cents=unit_price(sku, member), member=member))
@@ -325,7 +326,13 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
         coupon = evaluate(coupon_code, user, merchandise_cents=sum(line.total_cents for line in lines),
                           shipping_cents=shipping, member_pricing=member)
         shipping -= coupon.shipping_discount_cents
-    return Quote(lines=lines, member_pricing=member, shipping_cents=shipping, eta_days=delivery.eta_days,
+    # Itens comprados no fornecedor depois da venda: o prazo do fornecedor e a preparação entram no prazo total (sem
+    # selo de "encomenda" para o cliente, decisão do Felipe em 18/12/2026). Envio conjunto: vale o maior prazo.
+    from apps.purchasing.on_demand import extra_days_for
+
+    supply_days = extra_days_for([line.sku for line in lines])
+    eta = delivery.eta_days + supply_days if delivery.eta_days is not None else None
+    return Quote(lines=lines, member_pricing=member, shipping_cents=shipping, eta_days=eta,
                  problems=problems, coupon=coupon, subscriber=member or has_kit_subscription(user),
                  shipping_provider=delivery.provider, shipping_options=delivery.options,
                  shipping_service_id=delivery.service_id, shipping_service=delivery.label,

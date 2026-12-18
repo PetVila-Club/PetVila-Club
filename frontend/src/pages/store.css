@@ -60,3 +60,12 @@
 /* Vitrine de Promoções: filtro por departamento marcado */
 .shop__subs button.is-on, .vhero .shop__subs button.is-on { background: var(--fucinho); color: var(--chamego); border-color: var(--fucinho); }
 .shop--promo { padding-top: 1.5rem; }
+
+/* Filtros de ração (18/12/2026) */
+.shop__filters { display: grid; gap: 1rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line, #e8e0d6); }
+.shop__filter { border: 0; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.shop__filter .check { font-size: 0.9rem; }
+.shop__filter select { width: 100%; }
+.shop__filter-title { font-weight: 800; }
+.shop__filters > summary { cursor: pointer; }
+.shop__filters[open] > summary { margin-bottom: 0.25rem; }

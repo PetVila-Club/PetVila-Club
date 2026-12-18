@@ -588,3 +588,11 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-label-field > span { font-size: 0.78rem; font-weight: 700; color: var(--a-ink-2); }
 .adm-label-field p { white-space: pre-line; font-size: 0.88rem; margin: 0; }
 .adm-label-field textarea { resize: vertical; font: inherit; font-size: 0.88rem; }
+
+/* Produtos › Rações (18/12/2026) */
+.adm-food__thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--adm-line, #e5e5e5); }
+.adm-food__offer { margin-top: 0.75rem; padding: 0.75rem; border-radius: 10px; background: var(--adm-soft, #f7f5f0); }
+.adm-dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.35rem 1rem; margin: 0; }
+.adm-dl dt { color: var(--a-muted, #7a6f64); }
+.adm-dl dd { margin: 0; }
+.adm-food .adm-cell-title, .adm-food .adm-cell-sub { display: block; }
