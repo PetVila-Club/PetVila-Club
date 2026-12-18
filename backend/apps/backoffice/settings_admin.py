@@ -73,6 +73,15 @@ def setting_detail(request, key: str):
         ok = isinstance(value, str)
     if not ok:
         raise DomainError("Valor em formato inválido para este parâmetro.")
+    from apps.payments import methods
+
+    pair = methods.scope_of_setting(key)
+    if pair and value is False:
+        scope, billing = pair
+        others = [b for b in methods.allowed(scope) if b != billing]
+        if not others:
+            raise DomainError(f"{methods.SCOPE_NAME[scope]} precisa ficar ao menos um meio de pagamento ligado.",
+                              code="last_payment_method")
     obj, _ = OperationalSetting.objects.update_or_create(
         key=key, defaults={"value": value, "description": DEFAULT_SETTINGS.get(key, (None, ""))[1] or (current.description if current else "")})
     audit(request.user, "setting_changed", obj, changes={"value": value})

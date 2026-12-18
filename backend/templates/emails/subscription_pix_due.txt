@@ -1,0 +1,15 @@
+{% autoescape off %}{% if debit_refused %}O débito automático não passou{% else %}Pix da sua mensalidade{% endif %}
+
+{{ intro }}
+{% if debit_refused %}O seu banco não conseguiu fazer o débito automático desta mensalidade (por exemplo, por falta de saldo ou limite). A cobrança continua em aberto: dá para pagar agora pelo Pix abaixo.{% else %}Valor: {{ value }}{% if due_date %} · vencimento {{ due_date }}{% endif %}.{% endif %}
+{% if pix_payload %}
+Pix copia e cola:
+{{ pix_payload }}
+{% endif %}
+{% if invoice_url %}Pagar com Pix: {{ invoice_url }}{% else %}Ver pagamentos: {{ url }}{% endif %}
+{% if pix_auto_offer %}
+Dica: ao pagar, o app do seu banco oferece o Pix Automático. Autorizando, as próximas mensalidades são debitadas sozinhas no vencimento. Dá para cancelar a autorização quando quiser, no próprio banco.
+{% endif %}
+Enquanto a mensalidade não for paga, o próximo envio fica parado. Se já pagou, pode ignorar este aviso.
+{% include "emails/_footer.txt" %}
+{% endautoescape %}

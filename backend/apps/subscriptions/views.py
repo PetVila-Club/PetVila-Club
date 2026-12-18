@@ -61,6 +61,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
     pending_payment = serializers.SerializerMethodField()
     next_cutoff_date = serializers.SerializerMethodField()
     total_per_cycle_cents = serializers.IntegerField(read_only=True)
+    pix_auto_label = serializers.SerializerMethodField()
 
     class Meta:
         model = Subscription
@@ -69,7 +70,10 @@ class SubscriptionSerializer(serializers.ModelSerializer):
                   "box_change", "next_box_change_on", "price_cents", "shipping_cents",
                   "total_per_cycle_cents", "billing_type", "shipping_address", "started_at", "next_billing_date",
                   "next_cutoff_date", "cancel_requested_at", "cancel_effective_date", "cycles", "pending_payment",
-                  "created_at"]
+                  "pix_auto_status", "pix_auto_label", "created_at"]
+
+    def get_pix_auto_label(self, obj) -> str:
+        return obj.get_pix_auto_status_display() if obj.pix_auto_status else ""
 
     def get_in_commitment(self, obj) -> bool:
         from .services import in_commitment

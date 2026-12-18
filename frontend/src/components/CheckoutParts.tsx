@@ -4,6 +4,7 @@ import { api, ApiError } from '../api/client';
 import type { Address, ShippingOption } from '../api/types';
 import { useAuth } from '../lib/auth';
 import { BILLING_LABEL, cepMask, cpfMask, money } from '../lib/format';
+import { usePaymentMethods } from '../lib/paymentMethods';
 import { errorMessage, useApi } from '../lib/useApi';
 import { Alert, Field, Spinner } from './common';
 import { AddressForm } from './Forms';
@@ -191,24 +192,32 @@ export function CpfGate() {
 }
 
 /**
- * Meios aceitos (regra de 13/11/2026): recorrência (planos e ração) só cartão de crédito;
- * compra avulsa da loja, cartão de crédito ou Pix. O servidor recusa qualquer outro.
+ * Meios aceitos: recorrência (planos e ração) no cartão de crédito ou no Pix (18/12/2026, com Pix Automático do
+ * Asaas); compra avulsa da loja, cartão de crédito ou Pix. O servidor recusa qualquer outro.
  */
-export const RECURRING_BILLING = ['CREDIT_CARD'];
+export const RECURRING_BILLING = ['CREDIT_CARD', 'PIX'];
 export const STORE_BILLING = ['CREDIT_CARD', 'PIX'];
 
-export function BillingPicker({ value, onChange, recurring = false }: { value: string; onChange: (v: string) => void; recurring?: boolean }) {
+export function BillingPicker({ value, onChange, recurring = false, withStore = false }: { value: string; onChange: (v: string) => void; recurring?: boolean; withStore?: boolean }) {
   const hints: Record<string, string> = {
-    PIX: 'QR Code na hora, aprovação em instantes. Dá para trocar para cartão depois, se preferir.',
+    PIX: recurring
+      ? 'Pague o 1º mês pelo QR Code. Ao pagar, o app do seu banco oferece o Pix Automático: autorizando, as próximas mensalidades são debitadas sozinhas no vencimento. Se preferir não autorizar, mandamos o Pix de cada mês por e-mail.'
+      : 'QR Code na hora, aprovação em instantes. Dá para trocar para cartão depois, se preferir.',
     CREDIT_CARD: recurring
       ? 'Cobrança automática todo mês no cartão. Ao confirmar, você vai direto para a página segura do Asaas; a PetVila não recebe nem guarda dados de cartão.'
       : 'Ao confirmar, você vai direto para a página segura do Asaas. A PetVila não recebe nem guarda dados de cartão.',
   };
-  const keys = recurring ? RECURRING_BILLING : STORE_BILLING;
+  const methods = usePaymentMethods();
+  // Só os meios ligados no /admin (Configurações › Pagamentos).
+  // Com recorrência e itens avulsos no mesmo pagamento, só o que vale para os dois.
+  const keys = (recurring ? RECURRING_BILLING : STORE_BILLING).filter((k) => (recurring ? methods.recurring : methods.store).includes(k)
+    && (!recurring || !withStore || methods.store.includes(k)));
+  useEffect(() => {
+    if (keys.length && !keys.includes(value)) onChange(keys[0]);
+  }, [keys.join(','), value]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <fieldset>
       <legend>Forma de pagamento</legend>
-      {recurring && <p className="field__hint" style={{ marginBottom: '0.6rem' }}>Assinaturas e ração recorrente são pagas só com cartão de crédito.</p>}
       <div className="choice-grid">
         {keys.map((key) => [key, BILLING_LABEL[key]] as const).map(([key, label]) => (
           <label className="choice" key={key}>

@@ -48,6 +48,7 @@ PLACEHOLDERS = {
     "cupom": ("coupon_code", "Cupom entregue ao lead"),
     "brinde": ("gift", "Brinde prometido a quem assinar"),
     "campanha": ("campaign_name", "Nome da campanha"),
+    "vencimento": ("due_date", "Data de vencimento da cobrança"),
 }
 
 CATALOG = {
@@ -110,9 +111,17 @@ CATALOG = {
     K.PAYMENT_FAILED: {
         "trigger": "Quando a cobrança da assinatura vence ou o cartão é recusado.",
         "subject": "Não conseguimos cobrar sua assinatura {numero_assinatura}",
-        "intro": "Oi, {nome}. A cobrança de {valor} da assinatura {assinatura} ({numero_assinatura}) não foi aprovada "
-                 "pelo cartão.",
+        "intro": "Oi, {nome}. A cobrança de {valor} da assinatura {assinatura} ({numero_assinatura}) ainda não foi "
+                 "paga.",
         "vars": ["nome", "assinatura", "numero_assinatura", "valor"],
+    },
+    K.SUBSCRIPTION_PIX_DUE: {
+        "trigger": "Assinatura por Pix sem débito automático: quando o Asaas gera a mensalidade do mês, ou quando o "
+                   "débito do Pix Automático não passa no banco.",
+        "subject": "Pix da mensalidade {numero_assinatura}: {valor}",
+        "intro": "Oi, {nome}. A mensalidade de {valor} da assinatura {assinatura} ({numero_assinatura}) já está "
+                 "disponível para pagamento por Pix.",
+        "vars": ["nome", "assinatura", "numero_assinatura", "cao", "valor", "vencimento"],
     },
     K.SHIPPED: {
         "trigger": "Quando a expedição é marcada como enviada (pedido, box, ração ou reenvio).",
@@ -163,6 +172,8 @@ SAMPLE_CONTEXT = {
     "credit": "",
     "coupon_code": "VILA10", "coupon_summary": "10% de desconto nos produtos", "gift": "um petisco extra",
     "campaign_name": "Ativação PetVila", "subscription_promo": "20% off na mensalidade",
+    "due_date": "10/01/2027", "is_pix": True, "debit_refused": False, "pix_auto_offer": True,
+    "pix_payload": "00020101021226820014br.gov.bcb.pix2560pix.exemplo.com/qr/v2/exemplo5204000053039865802BR",
 }
 
 
@@ -394,7 +405,22 @@ def cycle_paid(cycle, payment) -> None:
 def payment_failed(sub, payment) -> None:
     notify(OutboundEmail.Kind.PAYMENT_FAILED, sub.user, dedupe_key=f"payment_failed:{payment.external_id}",
            subscription_number=sub.number, subscription_name=_subscription_name(sub), value=money(payment.value_cents),
-           invoice_url=payment.invoice_url or "", url=site_url("/minha-vila/pagamentos"))
+           is_pix=payment.billing_type == "PIX", invoice_url=payment.invoice_url or "",
+           url=site_url("/minha-vila/pagamentos"))
+
+
+def subscription_pix_due(sub, payment, *, debit_refused: bool = False) -> None:
+    """Pix do mês para quem assina por Pix sem débito automático (ou quando o débito automático não passou)."""
+    from apps.subscriptions.pix_auto import TERMINAL
+
+    kind = "refused" if debit_refused else "due"
+    notify(OutboundEmail.Kind.SUBSCRIPTION_PIX_DUE, sub.user, dedupe_key=f"pix_due:{kind}:{payment.external_id}",
+           subscription_number=sub.number, subscription_name=_subscription_name(sub),
+           dog_name=sub.dog.name if sub.dog_id else "", value=money(payment.value_cents),
+           due_date=payment.due_date.strftime("%d/%m/%Y") if payment.due_date else "",
+           pix_payload=payment.pix_payload or "", invoice_url=payment.invoice_url or "", debit_refused=debit_refused,
+           pix_auto_offer=not debit_refused and sub.pix_auto_status not in TERMINAL,
+           url=site_url("/minha-vila/pagamentos"))
 
 
 def shipped(shipment) -> None:

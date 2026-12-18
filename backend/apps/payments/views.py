@@ -44,6 +44,7 @@ def simulate_payment(request):
     outcome = request.data.get("outcome", "paid")
     event, new_status = {
         "paid": ("PAYMENT_CONFIRMED", "CONFIRMED"),
+        "paid_pix_auto": ("PAYMENT_RECEIVED", "RECEIVED"),
         "received": ("PAYMENT_RECEIVED", "RECEIVED"),
         "overdue": ("PAYMENT_OVERDUE", "OVERDUE"),
         "deleted": ("PAYMENT_DELETED", payment.status),
@@ -61,6 +62,11 @@ def simulate_payment(request):
         },
     }
     result = process_event(payload)
+    if outcome == "paid_pix_auto" and payment.external_subscription_id:
+        # Pagou o QR Code e autorizou o Pix Automático no app do banco.
+        process_event({"id": f"evt_sim_{uuid.uuid4().hex[:12]}", "event": "PIX_AUTOMATIC_RECURRING_AUTHORIZATION_ACTIVATED",
+                       "authorization": {"id": str(uuid.uuid4()), "status": "ACTIVE",
+                                         "subscriptionId": payment.external_subscription_id}})
     payment.refresh_from_db()
     return Response({"result": result, "payment": PaymentSerializer(payment).data})
 

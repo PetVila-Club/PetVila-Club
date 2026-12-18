@@ -145,6 +145,14 @@ function SubscriptionCard({ sub, onChange }: { sub: Subscription; onChange: () =
         {sub.commitment_months && <div className="summary__row"><span>Modalidade</span><span>{commitmentLabel(sub.commitment_months)}</span></div>}
         {sub.in_commitment && sub.commitment_ends_on && <div className="summary__row"><span>Fidelidade até</span><span>{date(sub.commitment_ends_on)}</span></div>}
         <div className="summary__row"><span>Pagamento</span><span>{BILLING_LABEL[sub.billing_type]}</span></div>
+        {sub.billing_type === 'PIX' && open && (
+          <div className="summary__row">
+            <span>Débito automático</span>
+            <span>{sub.pix_auto_status === 'active' ? 'Ativo: a mensalidade sai sozinha no vencimento'
+              : sub.pix_auto_status === 'created' ? 'Autorize no app do banco ao pagar a próxima mensalidade'
+              : 'Você recebe o Pix de cada mês por e-mail'}</span>
+          </div>
+        )}
         <div className="summary__row"><span>Próxima cobrança</span><span>{date(sub.next_billing_date)}</span></div>
         {sub.next_cutoff_date && open && <div className="summary__row"><span>Data de corte para mudanças</span><span>{date(sub.next_cutoff_date)}</span></div>}
         {sub.cancel_effective_date && <div className="summary__row"><span>Cancelamento efetivo em</span><strong>{date(sub.cancel_effective_date)}</strong></div>}
