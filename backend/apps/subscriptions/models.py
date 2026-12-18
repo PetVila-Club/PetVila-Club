@@ -27,6 +27,16 @@ class Subscription(TimeStampedModel):
         BOLETO = "BOLETO", "Boleto"
         CREDIT_CARD = "CREDIT_CARD", "Cartão de crédito"
 
+    class PixAuto(models.TextChoices):
+        """Pix Automático (débito automático do Pix) oferecido pelo Asaas nas assinaturas por Pix."""
+
+        NONE = "", "Sem Pix Automático"
+        CREATED = "created", "Aguardando o cliente autorizar no banco"
+        ACTIVE = "active", "Débito automático ativo"
+        CANCELLED = "cancelled", "Autorização cancelada"
+        EXPIRED = "expired", "Autorização expirada"
+        REFUSED = "refused", "Autorização recusada"
+
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="subscriptions", verbose_name="tutor")
     kind = models.CharField("tipo", max_length=10, choices=Kind.choices)
     status = models.CharField("situação", max_length=20, choices=Status.choices, default=Status.PENDING)
@@ -62,6 +72,11 @@ class Subscription(TimeStampedModel):
 
     accepted_terms = models.JSONField("aceite da oferta", default=dict)
     asaas_subscription_id = models.CharField("ID da assinatura no Asaas", max_length=40, unique=True, null=True, blank=True)
+    pix_auto_status = models.CharField("Pix Automático", max_length=12, choices=PixAuto.choices, blank=True, default="",
+                                       help_text="Só em assinaturas por Pix. Ativo = mensalidade debitada sozinha no banco.")
+    pix_auto_authorization_id = models.CharField("ID da autorização do Pix Automático", max_length=64, blank=True,
+                                                 default="")
+    pix_auto_updated_at = models.DateTimeField("Pix Automático conferido em", null=True, blank=True)
     checkout_key = models.CharField(max_length=120, null=True, blank=True)
 
     class Meta:
@@ -80,6 +95,10 @@ class Subscription(TimeStampedModel):
     @property
     def number(self) -> str:
         return f"AS-{self.pk:06d}" if self.pk else "AS-novo"
+
+    @property
+    def pix_auto_active(self) -> bool:
+        return self.billing_type == self.BillingType.PIX and self.pix_auto_status == self.PixAuto.ACTIVE
 
     @property
     def total_per_cycle_cents(self) -> int:

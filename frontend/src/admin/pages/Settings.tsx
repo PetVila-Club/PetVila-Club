@@ -34,7 +34,50 @@ const LABELS: Record<string, string> = {
   melhorenvio_auto_ship_on_post: 'Confirmar envio sozinho quando a transportadora postar',
   food_recurring_discount_rate: 'Desconto da ração todo mês',
   food_recurring_discount_with_member_price: 'Desconto da ração todo mês soma com preço de membro',
+  payment_store_card_enabled: 'Loja: aceitar cartão de crédito',
+  payment_store_pix_enabled: 'Loja: aceitar Pix',
+  payment_recurring_card_enabled: 'Assinaturas e ração todo mês: aceitar cartão de crédito',
+  payment_recurring_pix_enabled: 'Assinaturas e ração todo mês: aceitar Pix',
 };
+
+const PAYMENT_GROUPS = [
+  { title: 'Loja', subtitle: 'Compras avulsas de produtos.', keys: [['payment_store_card_enabled', 'Cartão de crédito'], ['payment_store_pix_enabled', 'Pix']] },
+  { title: 'Assinaturas e ração todo mês', subtitle: 'Planos do Club e ração recorrente. No Pix, o Asaas oferece o Pix Automático: quem autoriza no banco tem a mensalidade debitada sozinha.',
+    keys: [['payment_recurring_card_enabled', 'Cartão de crédito'], ['payment_recurring_pix_enabled', 'Pix (com Pix Automático)']] },
+] as const;
+const PAYMENT_KEYS: string[] = PAYMENT_GROUPS.flatMap((g) => g.keys.map(([k]) => k));
+
+function PaymentsTab() {
+  const { data, error, reload } = useAdminApi<{ settings: SettingRow[]; can_edit: boolean }>('/admin/settings/');
+  const { busy, run } = useAction();
+  if (error) return <ErrorBox error={error} retry={reload} />;
+  if (!data) return <Loading />;
+  const value = (k: string) => data.settings.find((x) => x.key === k)?.value !== false;
+  const toggle = (k: string, on: boolean) => run(async () => { await adminApi.patch(`/settings/${k}/`, { value: on }); reload(); },
+    on ? 'Meio de pagamento ligado' : 'Meio de pagamento desligado');
+  return (
+    <>
+      <p className="adm-muted adm-section">Escolha o que o cliente vê no checkout. Desligar vale só para novas compras: pedidos e assinaturas já feitos continuam no meio escolhido. Cada grupo precisa de ao menos um meio ligado.</p>
+      <div className="adm-grid adm-grid--2">
+        {PAYMENT_GROUPS.map((g) => (
+          <Card key={g.title} title={g.title} subtitle={g.subtitle}>
+            {g.keys.map(([k, label]) => {
+              const on = value(k);
+              const last = on && g.keys.filter(([o]) => value(o)).length === 1;
+              return (
+                <label key={k} className="adm-check" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', margin: '0.5rem 0' }}>
+                  <input type="checkbox" checked={on} disabled={!data.can_edit || busy || last} onChange={(e) => toggle(k, e.target.checked)} />
+                  <strong>{label}</strong> {on ? <Badge tone="ok">ligado</Badge> : <Badge>desligado</Badge>}
+                  {last && <span className="adm-muted">(único ligado)</span>}
+                </label>
+              );
+            })}
+          </Card>
+        ))}
+      </div>
+    </>
+  );
+}
 const isMoney = (k: string) => k.endsWith('_cents');
 const isRate = (k: string) => k.endsWith('_rate');
 
@@ -72,7 +115,7 @@ function SettingsTab({ only }: { only?: string[] }) {
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : (
         <div className="adm-table-wrap"><table className="adm-table">
           <thead><tr><th>Parâmetro</th><th>Valor</th><th /></tr></thead>
-          <tbody>{data.settings.filter((s) => !only || only.includes(s.key)).map((s) => (
+          <tbody>{data.settings.filter((s) => (only ? only.includes(s.key) : !PAYMENT_KEYS.includes(s.key))).map((s) => (
             <tr key={s.key}>
               <td className="adm-cell-title">{LABELS[s.key] || s.key}<div className="adm-cell-sub">{s.description}</div></td>
               <td>{edit === s.key ? <SettingEditor s={s} onDone={() => { setEdit(null); reload(); }} /> : <>{show(s)} {s.customized && <Badge tone="info">ajustado</Badge>}</>}</td>
@@ -124,14 +167,16 @@ function IntegrationsTab() {
 
 export default function Settings() {
   const { me } = useAdmin();
-  const [tab, setTab] = useState<'params' | 'zones' | 'integrations'>(
-    () => new URLSearchParams(window.location.search).get('aba') === 'integracoes' ? 'integrations' : 'params');
+  const [tab, setTab] = useState<'params' | 'payments' | 'zones' | 'integrations'>(() => {
+    const aba = new URLSearchParams(window.location.search).get('aba');
+    return aba === 'integracoes' ? 'integrations' : aba === 'pagamentos' ? 'payments' : 'params';
+  });
   return (
     <div>
-      <PageHeader title="Configurações da operação" subtitle="Regras do dia a dia (prazos, alçadas, curadoria), frete e situação das integrações." />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'params', label: 'Parâmetros' }, { value: 'zones', label: 'Frete' },
+      <PageHeader title="Configurações da operação" subtitle="Regras do dia a dia (prazos, alçadas, curadoria), meios de pagamento, frete e situação das integrações." />
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'params', label: 'Parâmetros' }, { value: 'payments', label: 'Pagamentos' }, { value: 'zones', label: 'Frete' },
         ...(me.can.finance ? [{ value: 'integrations' as const, label: 'Integrações' }] : [])]} />
-      {tab === 'params' ? <SettingsTab /> : tab === 'zones' ? <ShippingTab /> : <IntegrationsTab />}
+      {tab === 'params' ? <SettingsTab /> : tab === 'payments' ? <PaymentsTab /> : tab === 'zones' ? <ShippingTab /> : <IntegrationsTab />}
     </div>
   );
 }

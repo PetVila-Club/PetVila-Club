@@ -17,6 +17,9 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
+# Periodicidades em que o Asaas oferece o Pix Automático nas assinaturas por Pix (BIWEEKLY e BIMONTHLY não).
+PIX_AUTOMATIC_CYCLES = {"WEEKLY", "MONTHLY", "QUARTERLY", "SEMIANNUALLY", "YEARLY"}
+
 
 class AsaasError(Exception):
     def __init__(self, message: str, status: int | None = None, payload: dict | None = None):
@@ -124,6 +127,11 @@ class AsaasClient:
     def cancel_subscription(self, subscription_id: str) -> dict:
         return self._request("DELETE", f"/subscriptions/{subscription_id}")
 
+    # Pix Automático: o Asaas cria sozinho a autorização nas assinaturas por Pix (oferta automática, "Jornada 4")
+    def list_pix_automatic_authorizations(self, subscription_id: str) -> list[dict]:
+        return self._request("GET", "/pix/automatic/authorizations",
+                             params={"subscriptionId": subscription_id}).get("data", [])
+
 
 class FakeAsaasClient:
     """Provedor simulado: mesmas respostas essenciais, sem rede. Só para desenvolvimento e testes."""
@@ -187,8 +195,18 @@ class FakeAsaasClient:
                               description=description, external_reference=external_reference, subscription=sid)
         self._first_payments = getattr(self, "_first_payments", {})
         self._first_payments[sid] = first
+        offer = billing_type in ("PIX", "UNDEFINED") and cycle in PIX_AUTOMATIC_CYCLES
+        if offer:
+            self._authorizations = getattr(self, "_authorizations", {})
+            self._authorizations[sid] = {"id": str(uuid.uuid4()), "status": "CREATED", "subscriptionId": sid,
+                                         "customerId": customer, "paymentCreationMode": "SUBSCRIPTION"}
         return {"id": sid, "status": "ACTIVE", "cycle": cycle, "nextDueDate": next_due_date.isoformat(),
-                "value": cents_to_value(value_cents)}
+                "value": cents_to_value(value_cents), "billingType": billing_type,
+                "pixAutomaticAuthorizationMode": "OPTIONAL" if offer else "DISABLED"}
+
+    def list_pix_automatic_authorizations(self, subscription_id: str) -> list[dict]:
+        auth = getattr(self, "_authorizations", {}).get(subscription_id)
+        return [auth] if auth else []
 
     def list_subscription_payments(self, subscription_id: str) -> list[dict]:
         first = getattr(self, "_first_payments", {}).get(subscription_id)

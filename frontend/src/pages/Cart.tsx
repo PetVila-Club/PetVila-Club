@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
 import type { FoodQuote, Quote } from '../api/types';
-import { ClubCartOffer } from '../components/Club';
+import { ClubCartOffer, ClubGain } from '../components/Club';
 import { Alert, Spinner } from '../components/common';
 import { pct, RecurringToggle } from '../components/Recurring';
 import { RECURRING_MAX_QTY, useCart } from '../lib/cart';
@@ -115,6 +115,7 @@ export default function Cart() {
                 <p className="small muted">Cobrança mensal automática no cartão de crédito. Pause ou cancele quando quiser.</p>
               </div>
             )}
+            <ClubGain quote={quote} />
             {problems.map((p) => <Alert tone="warn" key={p}>{p}</Alert>)}
             <Link to="/checkout" className="btn btn--brand btn--block" aria-disabled={problems.length > 0}
               onClick={(e) => { if (problems.length) e.preventDefault(); }}>Continuar para o checkout</Link>

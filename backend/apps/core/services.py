@@ -26,6 +26,12 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                            "contratadas mantêm o valor aceito."),
     "food_recurring_discount_with_member_price": (True, "Ração recorrente: somar o desconto de recorrência ao preço de "
                                                         "membro do Club. Desligado, o membro paga o menor dos dois."),
+    "payment_store_card_enabled": (True, "Pagamentos: aceitar cartão de crédito nas compras avulsas da loja"),
+    "payment_store_pix_enabled": (True, "Pagamentos: aceitar Pix nas compras avulsas da loja"),
+    "payment_recurring_card_enabled": (True, "Pagamentos: aceitar cartão de crédito nos planos do Club e na ração todo "
+                                             "mês"),
+    "payment_recurring_pix_enabled": (True, "Pagamentos: aceitar Pix (com Pix Automático) nos planos do Club e na "
+                                            "ração todo mês"),
     "melhorenvio_quote_enabled": (False, "Frete: cotar no Melhor Envio no checkout da loja (transportadoras e prazos "
                                          "reais). Desligado, ou se o Melhor Envio não responder, vale o frete de "
                                          "reserva."),

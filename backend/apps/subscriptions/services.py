@@ -80,8 +80,15 @@ def _start_provider_subscription(sub: Subscription, description: str, cycle: str
                           code="provider_error", status_code=502) from exc
     sub.asaas_subscription_id = data["id"]
     sub.next_billing_date = date.today()
-    sub.save(update_fields=["asaas_subscription_id", "next_billing_date", "updated_at"])
-    log_event(sub, "provider_subscription_created", provider_id=data["id"])
+    fields = ["asaas_subscription_id", "next_billing_date", "updated_at"]
+    # Pix: o Asaas já cria a autorização do Pix Automático e põe a oferta no QR Code da 1ª cobrança.
+    if sub.billing_type == Subscription.BillingType.PIX and data.get("pixAutomaticAuthorizationMode") == "OPTIONAL":
+        sub.pix_auto_status = Subscription.PixAuto.CREATED
+        sub.pix_auto_updated_at = timezone.now()
+        fields += ["pix_auto_status", "pix_auto_updated_at"]
+    sub.save(update_fields=fields)
+    log_event(sub, "provider_subscription_created", provider_id=data["id"],
+              pix_automatic=data.get("pixAutomaticAuthorizationMode") or "")
     try:
         for payment_data in client.list_subscription_payments(data["id"])[:1]:
             register_provider_payment(payment_data, user=sub.user, purpose=Payment.Purpose.SUBSCRIPTION, subscription=sub)
@@ -89,14 +96,19 @@ def _start_provider_subscription(sub: Subscription, description: str, cycle: str
         pass  # a primeira cobrança chega também pelo webhook PAYMENT_CREATED
 
 
-# Recorrência (planos e ração) só no cartão de crédito (regra de 13/11/2026). Pix e boleto seguem nas
-# choices do modelo só para assinaturas antigas.
-RECURRING_BILLING_TYPES = {Subscription.BillingType.CREDIT_CARD}
+# Recorrência (planos e ração): cartão de crédito ou Pix (18/12/2026). No Pix, o Asaas oferece o Pix Automático
+# ao cliente no 1º pagamento; quem autoriza tem as mensalidades debitadas sozinhas, quem não autoriza recebe um
+# Pix por mês. Boleto segue nas choices do modelo só para assinaturas antigas.
+RECURRING_BILLING_TYPES = {Subscription.BillingType.CREDIT_CARD, Subscription.BillingType.PIX}
 
 
 def _check_recurring_billing(billing_type: str) -> None:
     if billing_type not in RECURRING_BILLING_TYPES:
-        raise DomainError("Assinaturas e ração recorrente são pagas só com cartão de crédito.", code="billing_not_allowed")
+        raise DomainError("Assinaturas e ração recorrente são pagas com cartão de crédito ou Pix.",
+                          code="billing_not_allowed")
+    from apps.payments import methods
+
+    methods.check("recurring", billing_type)  # o gestor pode desligar um dos meios no /admin
 
 
 def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, billing_type: str,

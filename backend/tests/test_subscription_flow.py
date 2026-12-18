@@ -466,8 +466,8 @@ def test_food_cross_sell_price_is_checked_before_creating_kit(auth, tutor):
     assert not Subscription.objects.filter(user=tutor).exists()
 
 
-@pytest.mark.parametrize("billing", ["PIX", "BOLETO"])
-def test_recurring_only_accepts_credit_card(auth, tutor, billing):
+@pytest.mark.parametrize("billing", ["BOLETO", "UNDEFINED"])
+def test_recurring_accepts_only_card_or_pix(auth, tutor, billing):
     client = auth(tutor)
     thor = tutor.dogs.get(name="Thor")
     plan = Plan.objects.get(code="care")

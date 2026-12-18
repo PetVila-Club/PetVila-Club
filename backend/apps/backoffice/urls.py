@@ -5,7 +5,7 @@ from apps.community.admin_api import CommunityMediaViewSet
 from apps.marketing import admin_api as marketing
 from apps.notifications import admin_api as emails
 
-from . import api_keys, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
+from . import api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -109,6 +109,7 @@ urlpatterns = [
     path("kits/<int:pk>/", fulfillment.kit_detail, name="admin-kit-detail"),
     path("kit-lines/<int:pk>/swap/", fulfillment.kit_line_swap, name="admin-kit-line-swap"),
     path("recurring-food/", recurring.recurring_food, name="admin-recurring-food"),
+    path("club-advantage/", club_advantage.admin_club_advantage, name="admin-club-advantage"),
     path("settings/", settings_admin.settings_list, name="admin-settings"),
     path("settings/<slug:key>/", settings_admin.setting_detail, name="admin-setting-detail"),
     path("alerts/manage/", settings_admin.alerts_admin, name="admin-alerts-manage"),

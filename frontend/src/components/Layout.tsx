@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Department, ProductSummary } from '../api/types';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
@@ -89,11 +89,21 @@ export function Layout() {
   const activeDept = findSection(departments.data, section).department?.slug
     ?? null;
 
+  // Filtros e buscas alteram a query sem iniciar uma nova página.
+  // As vitrines compartilham a rolagem, assim como as abas da Minha Vila.
+  const inVila = useMatch('/minha-vila/*');
+  const inStore = useMatch('/loja');
+  const inPromotions = useMatch('/promocoes');
+  const scrollKey = inVila ? '/minha-vila' : inStore || inPromotions ? '/loja' : location.pathname;
+
   useEffect(() => {
     setOpen(false);
     setHover(null);
-    window.scrollTo({ top: 0 });
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [scrollKey]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setHover(null); };

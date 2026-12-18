@@ -133,6 +133,9 @@ def change_order_billing(order, billing_type: str, *, actor) -> Payment:
 
     if billing_type not in BILLING_TYPES:
         raise DomainError("Na loja, o pagamento é por cartão de crédito ou Pix.", code="billing_not_allowed")
+    from . import methods
+
+    methods.check("store", billing_type)
     with transaction.atomic():
         order = Order.objects.select_for_update().get(pk=order.pk)
         if order.status != Order.Status.PENDING_PAYMENT:
@@ -194,6 +197,18 @@ def _status_from_event(event_type: str, payment_data: dict) -> str:
     return payment_data.get("status") or "PENDING"
 
 
+def _notify_pix_due(sub, payment: Payment) -> None:
+    """Mensalidade por Pix sem débito automático: manda o Pix do mês ao cliente (a 1ª é paga no checkout)."""
+    if (payment.billing_type != "PIX" or payment.is_paid or payment.status not in ("PENDING", "OVERDUE")
+            or sub.pix_auto_active or sub.status in ("canceled", "ended")):
+        return
+    if not sub.cycles.filter(paid_at__isnull=False).exists():
+        return
+    from apps.notifications import services as emails
+
+    emails.subscription_pix_due(sub, payment)
+
+
 def _resolve_unknown_payment(payment_data: dict) -> Payment | None:
     """Webhook pode chegar antes de gravarmos a resposta da API: resolve pelo externalReference."""
     from apps.orders.models import Order
@@ -206,7 +221,10 @@ def _resolve_unknown_payment(payment_data: dict) -> Payment | None:
         if sub is None and ref.startswith("subscription:"):
             sub = Subscription.objects.filter(pk=ref.split(":", 1)[1]).first()
         if sub:
-            return register_provider_payment(payment_data, user=sub.user, purpose=Payment.Purpose.SUBSCRIPTION, subscription=sub)
+            payment = register_provider_payment(payment_data, user=sub.user, purpose=Payment.Purpose.SUBSCRIPTION,
+                                                subscription=sub)
+            _notify_pix_due(sub, payment)
+            return payment
     if ref.startswith("boxchange:"):
         from apps.subscriptions.models import BoxChange
 
@@ -226,14 +244,17 @@ def process_event(payload: dict) -> str:
     event_type = payload.get("event", "")
     event_id = _event_id(payload)
     payment_data = payload.get("payment") or {}
+    from apps.subscriptions import pix_auto
+
+    payment_external_id = payment_data.get("id", "") or pix_auto.payment_id_of(payload)
     try:
         with transaction.atomic():
             event = PaymentEvent.objects.create(external_event_id=event_id, event_type=event_type,
-                                                payment_external_id=payment_data.get("id", ""), payload=payload)
+                                                payment_external_id=payment_external_id, payload=payload)
     except IntegrityError:
         return "duplicate"
     try:
-        result = _apply_event(event_type, payment_data)
+        result = _dispatch(event_type, payload)
         event.result = result
     except Exception as exc:  # registra e deixa para reprocessar pelo painel
         logger.exception("Falha ao processar evento %s", event_id)
@@ -247,13 +268,21 @@ def process_event(payload: dict) -> str:
 
 
 def reprocess_event(event: PaymentEvent) -> str:
-    payment_data = event.payload.get("payment") or {}
-    result = _apply_event(event.event_type, payment_data)
+    result = _dispatch(event.event_type, event.payload)
     event.result = f"reprocessed:{result}"
     event.error = ""
     event.processed_at = timezone.now()
     event.save(update_fields=["result", "error", "processed_at"])
     return result
+
+
+def _dispatch(event_type: str, payload: dict) -> str:
+    """Eventos de cobrança (PAYMENT_*) ou do Pix Automático (PIX_AUTOMATIC_RECURRING_*), que não trazem `payment`."""
+    from apps.subscriptions import pix_auto
+
+    if pix_auto.is_pix_auto_event(event_type):
+        return pix_auto.apply_event(event_type, payload)
+    return _apply_event(event_type, payload.get("payment") or {})
 
 
 @transaction.atomic

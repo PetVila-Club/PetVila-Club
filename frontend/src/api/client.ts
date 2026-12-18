@@ -167,7 +167,7 @@ const store = createSession(ACCESS, REFRESH, '/auth/refresh/');
 export const tokens = store.tokens;
 export const api: ApiFn = store.api;
 
-export async function health(): Promise<{ status: string; payments_fake_mode: boolean }> {
+export async function health(): Promise<{ status: string; payments_fake_mode: boolean; billing?: { store: string[]; recurring: string[] } }> {
   const res = await fetch(`${BASE}/api/health/`);
   return res.json();
 }

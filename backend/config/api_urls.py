@@ -5,6 +5,7 @@ from apps.accounts.views import (AddressViewSet, ForgotPasswordView, LoginView, 
                                  ResetPasswordView, ConfirmEmailView, ResendConfirmationView,
                                  CheckoutAccountView, SetPasswordView)
 from apps.backoffice.banners import public_banners
+from apps.backoffice.club_advantage import public_club_advantage
 from apps.community.me_views import MuralLikeView, MyMediaViewSet, mural
 from apps.community.views import store_media
 from apps.backoffice.settings_admin import public_contacts
@@ -52,6 +53,7 @@ urlpatterns = [
     path("community/media/", store_media, name="community-media"),
     path("community/mural/", mural, name="community-mural-list"),
     path("store/contacts/", public_contacts, name="store-contacts"),
+    path("club/advantage/", public_club_advantage, name="club-advantage"),
     path("marketing/qr/<slug:code>/", marketing.scan, name="marketing-scan"),
     path("marketing/visit/", marketing.visit, name="marketing-visit"),
     path("marketing/leads/", marketing.create_lead, name="marketing-lead"),

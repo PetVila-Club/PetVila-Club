@@ -119,6 +119,8 @@ export interface Quote {
   lines: QuoteLine[]; member_pricing: boolean; subtotal_cents: number; discount_cents: number; shipping_cents: number;
   total_cents: number; eta_days: number | null; zone: string | null; problems: string[]; can_checkout: boolean;
   member_merchandise_cents: number; club_savings_cents: number; club_offer: ClubOffer | null;
+  /** Vantagem do Club neste pedido: o que o membro economiza (member) ou economizaria, em preço e em frete. */
+  club_advantage?: { member: boolean; price_cents: number; shipping_cents: number; total_cents: number; shipping_known: boolean };
   /** Já assinou o Club (mesmo aguardando pagamento ou pausado): nunca mostrar a oferta de assinatura. */
   subscriber?: boolean;
   credit_available_cents?: number;
@@ -161,6 +163,7 @@ export interface Subscription {
   total_per_cycle_cents: number; billing_type: string; shipping_address: Record<string, string>; started_at: string | null;
   next_billing_date: string | null; next_cutoff_date: string | null; cancel_requested_at: string | null;
   cancel_effective_date: string | null; cycles: Cycle[]; pending_payment: Payment | null; created_at: string;
+  pix_auto_status?: string; pix_auto_label?: string;
 }
 
 export interface DeliveryLine {

@@ -35,6 +35,9 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
         return existing  # CHK-03: repetir a solicitação não cria nova compra
     if billing_type not in BILLING_TYPES:
         raise DomainError("Na loja, o pagamento é por cartão de crédito ou Pix.", code="billing_not_allowed")
+    from apps.payments import methods
+
+    methods.check("store", billing_type)
     if not accept_terms:
         raise DomainError("É preciso aceitar as condições da compra.")
     if not user.cpf:

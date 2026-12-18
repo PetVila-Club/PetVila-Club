@@ -172,6 +172,9 @@ class Quote:
     shipping_service: str = ""
     shipping_quoted_cents: int = 0
     free_shipping_rule: str = ""
+    # Frete da mesma entrega para o "outro lado": quanto um membro pagaria (para quem não é) ou quanto quem não é
+    # membro pagaria (para o membro). None sem CEP/frete calculado.
+    other_side_shipping_cents: int | None = None
 
     @property
     def subtotal_cents(self) -> int:
@@ -204,6 +207,33 @@ class Quote:
             return 0
         return max(0, sum(line.total_cents for line in self.lines) - self.member_merchandise_cents)
 
+    @property
+    def club_shipping_savings_cents(self) -> int:
+        """Frete que o Club deixa de cobrar nesta entrega (regra de frete grátis só para membros)."""
+        if self.other_side_shipping_cents is None:
+            return 0
+        if self.member_pricing:
+            return max(0, self.other_side_shipping_cents - self.shipping_cents_before_coupon)
+        return max(0, self.shipping_cents_before_coupon - self.other_side_shipping_cents)
+
+    @property
+    def shipping_cents_before_coupon(self) -> int:
+        return self.shipping_cents + (self.coupon.shipping_discount_cents if self.coupon else 0)
+
+    @property
+    def member_price_savings_cents(self) -> int:
+        """Para o membro: quanto o preço de membro tirou deste pedido (fora o que a promoção já tirava)."""
+        if not self.member_pricing:
+            return 0
+        return max(0, sum((unit_price(line.sku, False) - line.unit_price_cents) * line.quantity for line in self.lines))
+
+    def club_advantage(self) -> dict:
+        """Vantagem do Club neste pedido: o que o membro economiza (ou economizaria) em preço e em frete."""
+        price = self.member_price_savings_cents if self.member_pricing else self.club_savings_cents
+        ship = self.club_shipping_savings_cents
+        return {"member": self.member_pricing, "price_cents": price, "shipping_cents": ship,
+                "total_cents": price + ship, "shipping_known": self.other_side_shipping_cents is not None}
+
     def as_dict(self) -> dict:
         club_offer = None
         # A oferta do Club é só para quem ainda não assinou.
@@ -216,6 +246,7 @@ class Quote:
             "member_merchandise_cents": self.member_merchandise_cents,
             "club_savings_cents": self.club_savings_cents,
             "club_offer": club_offer,
+            "club_advantage": self.club_advantage(),
             "member_pricing": self.member_pricing,
             "subscriber": self.member_pricing or self.subscriber,
             "subtotal_cents": self.subtotal_cents,
@@ -280,6 +311,10 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
                               merchandise_cents=merchandise, member=member, service_id=shipping_service_id)
     if delivery.problem:
         problems.append(delivery.problem)
+    from .delivery import price_for
+
+    other_merch = sum(unit_price(line.sku, not member) * line.quantity for line in lines)
+    other_side = price_for(delivery, cep=cep, merchandise_cents=other_merch, member=not member)
     shipping = delivery.price_cents
     coupon = None
     if coupon_code:
@@ -292,5 +327,6 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
                  problems=problems, coupon=coupon, subscriber=member or has_kit_subscription(user),
                  shipping_provider=delivery.provider, shipping_options=delivery.options,
                  shipping_service_id=delivery.service_id, shipping_service=delivery.label,
-                 shipping_quoted_cents=delivery.quoted_cents, free_shipping_rule=delivery.free_rule)
+                 shipping_quoted_cents=delivery.quoted_cents, free_shipping_rule=delivery.free_rule,
+                 other_side_shipping_cents=other_side)
 

@@ -62,13 +62,13 @@ def test_cart_recurring_items_become_monthly_subscriptions(auth, tutor, foods):
     assert Subscription.objects.filter(user=tutor, kind="food").count() == 2
 
 
-def test_cart_recurring_rejects_pix_and_stale_total(auth, tutor, foods):
+def test_cart_recurring_rejects_boleto_and_stale_total(auth, tutor, foods):
     client = auth(tutor)
     address = tutor.addresses.first()
     items = [{"sku_id": foods[0].pk, "quantity": 1}]
     base = {"items": items, "address_id": address.pk, "expected_total_cents": 1, "accept_terms": True}
-    pix = client.post("/api/v1/checkout/food/", {**base, "billing_type": "PIX"}, format="json", HTTP_IDEMPOTENCY_KEY="k1")
-    assert pix.json()["code"] == "billing_not_allowed"
+    boleto = client.post("/api/v1/checkout/food/", {**base, "billing_type": "BOLETO"}, format="json", HTTP_IDEMPOTENCY_KEY="k1")
+    assert boleto.json()["code"] == "billing_not_allowed"
     stale = client.post("/api/v1/checkout/food/", {**base, "billing_type": "CREDIT_CARD"}, format="json", HTTP_IDEMPOTENCY_KEY="k2")
     assert stale.status_code == 409 and stale.json()["code"] == "total_changed"
     assert not Subscription.objects.filter(user=tutor).exists()
