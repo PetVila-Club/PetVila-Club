@@ -27,7 +27,7 @@ CHARGE_FAILED_REASON = "Falha ao gerar cobrança"
 
 def checkout_store(user, *, items: list[dict], address_id: int, billing_type: str, expected_total_cents: int,
                    accept_terms: bool, idempotency_key: str, ip: str = "", subscription_key: str = "",
-                   use_credit: bool = False, coupon_code: str = "", shipping_service_id=None) -> Order:
+                   use_credit: bool = False, coupon_code: str = "", shipping_service_id=None, card=None) -> Order:
     if not idempotency_key or len(idempotency_key) > 120:
         raise DomainError("Chave de idempotência ausente ou inválida.")
     existing = Order.objects.filter(user=user, idempotency_key=idempotency_key).first()
@@ -105,12 +105,17 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
     from apps.payments.services import create_order_payment
 
     try:
-        create_order_payment(order)
+        create_order_payment(order, card=card)
     except (AsaasError, DomainError) as exc:
         cancel_unpaid_order(order.pk, reason=CHARGE_FAILED_REASON)
+        if card is not None and isinstance(exc, AsaasError) and exc.status == 400:
+            # Cartão digitado na loja e recusado: o pedido sai (estoque volta) e o cliente tenta de novo.
+            raise DomainError(f"O cartão não foi aprovado: {exc} Nada foi cobrado. Confira os dados ou use outro "
+                              "cartão.", code="card_refused", status_code=402) from exc
         message = exc.message if isinstance(exc, DomainError) else str(exc)
         raise DomainError(f"Não conseguimos gerar a cobrança agora: {message}. Nenhum valor foi cobrado.",
                           code="payment_creation_failed", status_code=502) from exc
+    order.refresh_from_db()  # cartão cobrado na hora: o pedido já está pago
     return order
 
 

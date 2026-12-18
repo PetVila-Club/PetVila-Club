@@ -68,25 +68,41 @@ def _check_address(user, address_id: int):
     return address
 
 
-def _start_provider_subscription(sub: Subscription, description: str, cycle: str) -> None:
+def _start_provider_subscription(sub: Subscription, description: str, cycle: str, card=None) -> None:
+    """Cria a assinatura no Asaas. Com `card` (CardPayment, cartão digitado na loja), a 1ª mensalidade é cobrada
+    na hora e o Asaas guarda o cartão para as próximas; sem ele, o cliente paga a 1ª na página do Asaas."""
     from apps.payments.models import Payment
-    from apps.payments.services import call_with_return, ensure_customer, register_provider_payment, return_url
+    from apps.payments.services import (
+        apply_status, call_with_return, ensure_customer, register_provider_payment, return_url,
+    )
 
     customer = ensure_customer(sub.user)
     client = get_client()
+    card_kwargs = {}
+    if card is not None and sub.billing_type == Subscription.BillingType.CREDIT_CARD:
+        card_kwargs = dict(card=card.card, holder=card.holder_for(sub.user, sub.shipping_address), remote_ip=card.ip)
     try:
         data = call_with_return(
-            client.create_subscription, callback_url=return_url(f"subscription-{sub.pk}"),
+            client.create_subscription, callback_url="" if card_kwargs else return_url(f"subscription-{sub.pk}"),
             customer=customer, billing_type=sub.billing_type, value_cents=sub.total_per_cycle_cents,
             next_due_date=date.today(), cycle=cycle, description=description, external_reference=f"subscription:{sub.pk}",
+            **card_kwargs,
         )
     except AsaasError as exc:
-        log_event(sub, "provider_error", error=str(exc))
+        log_event(sub, "provider_error", error=str(exc), card=bool(card_kwargs))
+        if card_kwargs and exc.status == 400:
+            raise DomainError(f"O cartão não foi aprovado: {exc} Nada foi cobrado. Confira os dados ou use outro "
+                              "cartão.", code="card_refused", status_code=402) from exc
         raise DomainError(f"Não conseguimos criar a cobrança recorrente: {exc}. Nada foi cobrado.",
                           code="provider_error", status_code=502) from exc
     sub.asaas_subscription_id = data["id"]
     sub.next_billing_date = date.today()
     fields = ["asaas_subscription_id", "next_billing_date", "updated_at"]
+    if card_kwargs:
+        info = data.get("creditCard") or {}
+        sub.card_last4 = str(info.get("creditCardNumber") or "")[-4:]
+        sub.card_brand = str(info.get("creditCardBrand") or "")[:20]
+        fields += ["card_last4", "card_brand"]
     # Pix: o Asaas já cria a autorização do Pix Automático e põe a oferta no QR Code da 1ª cobrança.
     if sub.billing_type == Subscription.BillingType.PIX and data.get("pixAutomaticAuthorizationMode") == "OPTIONAL":
         sub.pix_auto_status = Subscription.PixAuto.CREATED
@@ -97,7 +113,12 @@ def _start_provider_subscription(sub: Subscription, description: str, cycle: str
               pix_automatic=data.get("pixAutomaticAuthorizationMode") or "")
     try:
         for payment_data in client.list_subscription_payments(data["id"])[:1]:
-            register_provider_payment(payment_data, user=sub.user, purpose=Payment.Purpose.SUBSCRIPTION, subscription=sub)
+            payment = register_provider_payment(payment_data, user=sub.user, purpose=Payment.Purpose.SUBSCRIPTION,
+                                                subscription=sub)
+            if card_kwargs and payment_data.get("status") in ("CONFIRMED", "RECEIVED"):
+                # Cartão cobrado na hora: libera a assinatura já, sem esperar o webhook (que vira noop depois).
+                apply_status(payment, payment_data["status"], payment_data)
+                sub.refresh_from_db()
     except AsaasError:
         pass  # a primeira cobrança chega também pelo webhook PAYMENT_CREATED
 
@@ -117,9 +138,15 @@ def _check_recurring_billing(billing_type: str) -> None:
     methods.check("recurring", billing_type)  # o gestor pode desligar um dos meios no /admin
 
 
+def _retry_with_billing(sub: Subscription, billing_type: str) -> None:
+    sub.billing_type = billing_type
+    sub.save(update_fields=["billing_type", "updated_at"])
+    log_event(sub, "billing_retry", to=billing_type)
+
+
 def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, billing_type: str,
                   commitment_months: int | None, offer_id: int, accept_terms: bool, checkout_key: str,
-                  ip: str = "", food: dict | None = None, discount_bp: int = 0) -> list[Subscription]:
+                  ip: str = "", food: dict | None = None, discount_bp: int = 0, card=None) -> list[Subscription]:
     """J01/J02: cada contratação cria um vínculo por cão; o mesmo cão pode ter vários planos.
 
     `food` (opcional, cross sell): {sku_id, quantity, expected_price_cents}. Contrata junto uma recorrência de
@@ -193,15 +220,17 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
             if created:
                 log_event(sub, "contracted", actor=user, offer_version=offer.version)
                 audit(user, "subscription_contracted", sub, changes={"offer": offer.pk, "dog": dog.pk})
+            elif not sub.asaas_subscription_id and sub.billing_type != billing_type:
+                _retry_with_billing(sub, billing_type)  # cartão recusado e o cliente tentou de novo com Pix
         if not sub.asaas_subscription_id:
-            _start_provider_subscription(sub, f"PetVila Club · {plan.name} · {dog.name}", "MONTHLY")
+            _start_provider_subscription(sub, f"PetVila Club · {plan.name} · {dog.name}", "MONTHLY", card=card)
         subs.append(sub)
     if food:
         subs.append(contract_food(
             user, sku_id=int(food["sku_id"]), quantity=int(food.get("quantity") or 1), frequency_days=food_frequency,
             address_id=address_id, billing_type=billing_type, dog_id=dogs[0].pk if len(dogs) == 1 else None,
             expected_price_cents=int(food.get("expected_price_cents") or -1), accept_terms=accept_terms,
-            checkout_key=food_key, ip=ip, member_price=True,
+            checkout_key=food_key, ip=ip, member_price=True, card=card,
         ))
     return subs
 
@@ -240,7 +269,7 @@ def _check_frequency(sku, frequency_days: int) -> None:
 def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, address_id: int, billing_type: str,
                   dog_id: int | None, expected_price_cents: int, accept_terms: bool, checkout_key: str,
                   ip: str = "", member_price: bool = False, shipping_cents: int | None = None,
-                  group_key: str = "") -> Subscription:
+                  group_key: str = "", card=None) -> Subscription:
     """RAC-01: ração contratada sem depender de kit, com SKU e quantidade preservados.
 
     `shipping_cents` substitui o frete da região quando várias rações recorrentes saem do mesmo carrinho
@@ -287,8 +316,11 @@ def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, addr
         if created:
             log_event(sub, "contracted", actor=user)
             audit(user, "food_subscription_contracted", sub)
+        elif not sub.asaas_subscription_id and sub.billing_type != billing_type:
+            _retry_with_billing(sub, billing_type)
     if not sub.asaas_subscription_id:
-        _start_provider_subscription(sub, f"PetVila Club · Ração {sku.display_name}", FOOD_FREQUENCIES[frequency_days])
+        _start_provider_subscription(sub, f"PetVila Club · Ração {sku.display_name}", FOOD_FREQUENCIES[frequency_days],
+                                     card=card)
     return sub
 
 
@@ -404,7 +436,7 @@ def quote_food(user, items, cep: str | None = None) -> dict:
 
 
 def contract_food_items(user, *, items, address_id: int, billing_type: str, expected_total_cents: int,
-                        accept_terms: bool, checkout_key: str, ip: str = "") -> list[Subscription]:
+                        accept_terms: bool, checkout_key: str, ip: str = "", card=None) -> list[Subscription]:
     """Ração recorrente do carrinho: uma assinatura por SKU, na frequência escolhida, frete uma vez por entrega.
 
     Cada SKU vira a sua assinatura de ração (cobrança e ciclo próprios). As rações da mesma frequência saem
@@ -432,7 +464,7 @@ def contract_food_items(user, *, items, address_id: int, billing_type: str, expe
                 address_id=address_id, billing_type=billing_type, dog_id=None,
                 expected_price_cents=line["total_cents"], accept_terms=True,
                 checkout_key=f"{checkout_key}:{sku_id}", ip=ip,
-                shipping_cents=group["shipping_cents"] if i == 0 else 0, group_key=checkout_key,
+                shipping_cents=group["shipping_cents"] if i == 0 else 0, group_key=checkout_key, card=card,
             ))
     return subs
 
@@ -486,12 +518,14 @@ def on_cycle_paid(payment) -> None:
         cycle.save(update_fields=["paid_at", "status", "updated_at"])
         if sub.status in (Subscription.Status.PENDING, Subscription.Status.PAST_DUE):
             sub.status = Subscription.Status.ACTIVE
+        sub.card_refused_at = None  # pago: some o aviso de cartão recusado
         if sub.started_at is None:
             sub.started_at = timezone.now()
             if sub.kind == Subscription.Kind.KIT and (sub.commitment_months or 0) > 1 and sub.commitment_ends_on is None:
                 sub.commitment_ends_on = commitment_end(cycle.billing_date or date.today(), sub.commitment_months)
         sub.next_billing_date = next_billing_after(sub, cycle.billing_date or date.today())
-        sub.save(update_fields=["status", "started_at", "next_billing_date", "commitment_ends_on", "updated_at"])
+        sub.save(update_fields=["status", "started_at", "next_billing_date", "commitment_ends_on", "card_refused_at",
+                                "updated_at"])
         log_event(sub, "cycle_paid", cycle=cycle.code)
         if sub.kind == Subscription.Kind.KIT:
             from apps.marketing.services import on_promo_cycle_paid

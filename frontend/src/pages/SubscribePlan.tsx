@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, newIdempotencyKey } from '../api/client';
 import type { Address, Dog, Order, Plan, Product, ProductSummary, Quote, SKU, Subscription } from '../api/types';
+import { CardFields, cardComplete, cardPayload, EMPTY_CARD, useNeedsPhone } from '../components/CardFields';
 import { AddressPicker, BillingPicker, CpfGate, GuestIdentity } from '../components/CheckoutParts';
 import { Alert, Spinner } from '../components/common';
 import { DogForm } from '../components/Forms';
@@ -44,6 +45,8 @@ export default function SubscribePlan() {
   const [addressId, setAddressId] = useState<number | null>(null);
   const [address, setAddress] = useState<Address | null>(null);
   const [billing, setBilling] = useState('CREDIT_CARD');
+  const [card, setCard] = useState(EMPTY_CARD);
+  const needsPhone = useNeedsPhone();
   const [accept, setAccept] = useState(false);
   const [addingDog, setAddingDog] = useState(false);
   const [error, setError] = useState('');
@@ -107,6 +110,8 @@ export default function SubscribePlan() {
   const cartTotal = cartQuote ? cartQuote.member_merchandise_cents + cartQuote.shipping_cents : 0;
   const monthly = perDog * selected.length + foodTotal;
 
+  const paysByCard = billing === 'CREDIT_CARD';
+  const cardBody = paysByCard ? cardPayload(card) : {};
   const submit = async () => {
     setBusy(true);
     setError('');
@@ -116,6 +121,7 @@ export default function SubscribePlan() {
           plan: p.code, dog_ids: selected, address_id: addressId, billing_type: billing, commitment_months: commitmentValue,
           offer_id: offer.id, accept_terms: accept,
           food: food ? { sku_id: food.sku.id, quantity: foodQty, expected_price_cents: foodTotal } : null,
+          ...cardBody,
         },
         headers: { 'Idempotency-Key': key.current },
       });
@@ -128,7 +134,7 @@ export default function SubscribePlan() {
           // Preço de membro confirmado pelo servidor; nunca cobra mais do que o mostrado (frete pode cair).
           if (q.member_pricing && q.total_cents <= cartTotal) {
             const order = await api<Order>('/checkout/store/', {
-              body: { items: cartItems, address_id: addressId, billing_type: billing, expected_total_cents: q.total_cents, accept_terms: accept, subscription_key: key.current },
+              body: { items: cartItems, address_id: addressId, billing_type: billing, expected_total_cents: q.total_cents, accept_terms: accept, subscription_key: key.current, ...cardBody },
               headers: { 'Idempotency-Key': orderKey.current },
             });
             cart.clearKind(false);
@@ -140,6 +146,7 @@ export default function SubscribePlan() {
           next.set('carrinho', 'revisar');
         }
       }
+      setCard(EMPTY_CARD);
       navigate(`/assinatura/confirmada?${next.toString()}`, { replace: true });
     } catch (err) {
       setError(errorMessage(err));
@@ -271,6 +278,12 @@ export default function SubscribePlan() {
           {user && <CpfGate />}
           {user && <AddressPicker value={addressId} onChange={(id, a) => { setAddressId(id); setAddress(a); }} />}
           <BillingPicker value={billing} onChange={setBilling} recurring />
+          {paysByCard && (
+            <fieldset className="stack">
+              <legend>Dados do cartão</legend>
+              <CardFields value={card} onChange={setCard} />
+            </fieldset>
+          )}
         </div>
 
         <aside className="card card--strong stack" aria-labelledby="resumo-assinatura">
@@ -293,12 +306,12 @@ export default function SubscribePlan() {
             )}
           </div>
           <p className="small">
-            <strong>Cobrança automática no cartão de crédito</strong> todo mês, uma por cão{food ? ' e uma da ração' : ''}.
+            <strong>{paysByCard ? 'Cobrança automática no cartão de crédito' : 'Mensalidade por Pix'}</strong> todo mês, uma por cão{food ? ' e uma da ração' : ''}.
             {commitmentValue && commitmentValue > 1
               ? ` Fidelidade de ${commitmentValue} meses: se pedir o cancelamento antes, a assinatura segue ativa e cobrada até o fim do período. Você tem 7 dias após a contratação para desistir sem custo.`
               : ' Sem fidelidade: o cancelamento vale a partir do próximo ciclo.'}
-            {' '}A cada 3 meses você pode trocar de box sem recomeçar o contrato. A primeira cobrança é gerada agora; a curadoria começa após a confirmação do pagamento.
-            {withCart ? ' Os itens do carrinho são uma cobrança única no cartão, à parte.' : ''}
+            {' '}A cada 3 meses você pode trocar de box sem recomeçar o contrato. {paysByCard ? 'A primeira mensalidade é cobrada no cartão agora e a curadoria começa em seguida.' : 'A primeira cobrança é gerada agora; a curadoria começa após a confirmação do pagamento.'}
+            {withCart ? ` Os itens do carrinho são uma cobrança única${paysByCard ? ' no mesmo cartão' : ''}, à parte.` : ''}
           </p>
           {offer.terms && <p className="small muted">{offer.terms}</p>}
           <label className="check">
@@ -310,8 +323,9 @@ export default function SubscribePlan() {
           </label>
           {error && <Alert tone="error">{error}</Alert>}
           <button type="button" className="btn btn--brand btn--block" onClick={submit}
-            disabled={busy || !accept || selected.length === 0 || !addressId || !user?.cpf}>
-            {busy ? 'Gerando cobrança…' : 'Confirmar e ir para o pagamento'}
+            disabled={busy || !accept || selected.length === 0 || !addressId || !user?.cpf || (paysByCard && !cardComplete(card, needsPhone))}>
+            {busy ? (paysByCard ? 'Aprovando o cartão…' : 'Gerando cobrança…')
+              : paysByCard ? `Pagar ${money(monthly + (withCart ? cartTotal : 0))} no cartão` : 'Confirmar e ir para o pagamento'}
           </button>
         </aside>
       </div>

@@ -174,6 +174,7 @@ export interface Subscription {
   next_billing_date: string | null; next_cutoff_date: string | null; cancel_requested_at: string | null;
   cancel_effective_date: string | null; cycles: Cycle[]; pending_payment: Payment | null; created_at: string;
   pix_auto_status?: string; pix_auto_label?: string;
+  card_last4?: string; card_brand?: string; card_refused_at?: string | null;
 }
 
 export interface DeliveryLine {

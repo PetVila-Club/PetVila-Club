@@ -1,0 +1,10 @@
+{% autoescape off %}O cartão da sua assinatura foi recusado
+
+{{ intro }}
+Para não perder o próximo envio, você pode cadastrar outro cartão{% if pix_enabled %} ou passar a pagar por Pix{% endif %} em Minha Vila > Assinaturas. Nada é cobrado na hora da troca.
+
+Trocar forma de pagamento: {{ url }}
+
+Se o problema já foi resolvido com o seu banco, pode ignorar este aviso: a nova tentativa acontece sozinha.
+{% include "emails/_footer.txt" %}
+{% endautoescape %}

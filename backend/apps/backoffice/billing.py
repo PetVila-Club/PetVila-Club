@@ -37,6 +37,8 @@ EVENT_LABELS = {
     "pix_auto_debit_scheduled": "Débito automático agendado pelo banco",
     "pix_auto_debit_refused": "Débito automático recusado pelo banco",
     "pix_auto_debit_cancelled": "Débito automático cancelado",
+    "card_refused": "Cartão recusado pelo banco (cliente avisado)", "card_changed": "Cliente trocou o cartão",
+    "billing_changed": "Cliente mudou a forma de pagamento",
 }
 
 
@@ -243,6 +245,7 @@ def subscription_detail(request, pk: int):
         "asaas_subscription_id": sub.asaas_subscription_id,
         "pix_auto_status": sub.pix_auto_status, "pix_auto_label": sub.get_pix_auto_status_display() if sub.pix_auto_status else "",
         "pix_auto_updated_at": sub.pix_auto_updated_at,
+        "card_last4": sub.card_last4, "card_refused_at": sub.card_refused_at,
         "allowed_actions": _allowed_subscription_actions(sub, request.user),
         "cycles": [{"id": c.pk, "number": c.number, "code": c.code, "status": c.status, "status_label": c.get_status_display(),
                     "plan": c.plan.name if c.plan else None, "billing_date": c.billing_date, "cutoff_date": c.cutoff_date,

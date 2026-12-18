@@ -109,18 +109,26 @@ def call_with_return(create, *, callback_url: str, **kwargs) -> dict:
         return create(**kwargs)
 
 
-def create_order_payment(order) -> Payment:
+def create_order_payment(order, card=None) -> Payment:
+    """Gera a cobrança do pedido. Com `card` (CardPayment, cartão digitado na loja), o Asaas cobra na hora e o
+    pedido já sai pago; sem ele, o cliente paga na página do Asaas ou pelo Pix."""
     existing = order.payments.exclude(status="DELETED").first()
     if existing:
         return existing
     customer = ensure_customer(order.user)
     due = date.today() + timedelta(days=3 if order.billing_type == "BOLETO" else 1)
+    card_kwargs = {}
+    if card is not None and order.billing_type == "CREDIT_CARD":
+        card_kwargs = dict(card=card.card, holder=card.holder_for(order.user, order.shipping_address), remote_ip=card.ip)
     data = call_with_return(
-        get_client().create_payment, callback_url=return_url(f"order-{order.pk}"),
+        get_client().create_payment, callback_url="" if card_kwargs else return_url(f"order-{order.pk}"),
         customer=customer, billing_type=order.billing_type, value_cents=order.total_cents - order.credit_cents, due_date=due,
-        description=f"PetVila Club · pedido {order.number}", external_reference=f"order:{order.pk}",
+        description=f"PetVila Club · pedido {order.number}", external_reference=f"order:{order.pk}", **card_kwargs,
     )
-    return register_provider_payment(data, user=order.user, purpose=Payment.Purpose.ORDER, order=order)
+    payment = register_provider_payment(data, user=order.user, purpose=Payment.Purpose.ORDER, order=order)
+    if card_kwargs and data.get("status") in PAID_STATUSES:
+        apply_status(payment, data["status"], data)  # pago na hora: libera o pedido sem esperar o webhook
+    return payment
 
 
 def change_order_billing(order, billing_type: str, *, actor) -> Payment:
@@ -298,8 +306,15 @@ def _apply_event(event_type: str, payment_data: dict) -> str:
                     detail=f"Evento {event_type} sem pedido ou assinatura correspondente.",
                     dedupe_key=f"unknown-payment:{payment_data['id']}")
         return "unknown_payment"
-    return apply_status(payment, _status_from_event(event_type, payment_data), payment_data,
-                        refund_event=event_type in REFUND_EVENTS)
+    result = apply_status(payment, _status_from_event(event_type, payment_data), payment_data,
+                          refund_event=event_type in REFUND_EVENTS)
+    if event_type == "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED" and payment.subscription_id and not payment.is_paid:
+        # O Asaas ainda tenta de novo, então o status não muda; o aviso sai já na primeira recusa.
+        from apps.subscriptions.billing_change import on_card_refused
+
+        refused = on_card_refused(payment)
+        result = refused if result == "noop" else f"{result}+{refused}"
+    return result
 
 
 def apply_status(payment: Payment, new_status: str, payment_data: dict | None = None, *, refund_event: bool = False) -> str:

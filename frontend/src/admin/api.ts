@@ -476,6 +476,7 @@ export interface SubscriptionDetail {
   created_at: string; next_billing_date: string | null; cancel_requested_at: string | null;
   cancel_effective_date: string | null; paused_at: string | null; asaas_subscription_id: string | null;
   pix_auto_status: string; pix_auto_label: string; pix_auto_updated_at: string | null;
+  card_last4?: string; card_refused_at?: string | null;
   allowed_actions: string[];
   cycles: { id: number; number: number; code: string; status: string; status_label: string; plan: string | null;
     billing_date: string | null; cutoff_date: string | null; price_cents: number; paid_at: string | null;

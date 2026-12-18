@@ -77,6 +77,12 @@ class Subscription(TimeStampedModel):
     pix_auto_authorization_id = models.CharField("ID da autorização do Pix Automático", max_length=64, blank=True,
                                                  default="")
     pix_auto_updated_at = models.DateTimeField("Pix Automático conferido em", null=True, blank=True)
+    card_last4 = models.CharField("final do cartão", max_length=4, blank=True, default="",
+                                  help_text="Só os 4 últimos dígitos, quando o cliente troca o cartão pela Minha Vila.")
+    card_brand = models.CharField("bandeira do cartão", max_length=20, blank=True, default="")
+    card_refused_at = models.DateTimeField(
+        "cartão recusado em", null=True, blank=True,
+        help_text="Última recusa do cartão numa mensalidade ainda não paga. Some quando paga ou o cartão é trocado.")
     checkout_key = models.CharField(max_length=120, null=True, blank=True)
 
     class Meta:

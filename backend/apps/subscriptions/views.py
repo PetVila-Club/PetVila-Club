@@ -5,9 +5,10 @@ from rest_framework.response import Response
 from apps.catalog.views import OptionalJWTAuthentication
 from apps.marketing.services import attribute, promo_campaign, register_promos
 from apps.orders.views import client_ip
+from apps.payments import card as card_input
 from apps.payments.serializers import PaymentSerializer
 
-from . import box_change
+from . import billing_change, box_change
 from .models import BoxChange, Cycle, Subscription
 from .services import (
     cancel_subscription,
@@ -70,7 +71,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
                   "box_change", "next_box_change_on", "price_cents", "shipping_cents",
                   "total_per_cycle_cents", "billing_type", "shipping_address", "started_at", "next_billing_date",
                   "next_cutoff_date", "cancel_requested_at", "cancel_effective_date", "cycles", "pending_payment",
-                  "pix_auto_status", "pix_auto_label", "created_at"]
+                  "pix_auto_status", "pix_auto_label", "card_last4", "card_brand", "card_refused_at", "created_at"]
 
     def get_pix_auto_label(self, obj) -> str:
         return obj.get_pix_auto_status_display() if obj.pix_auto_status else ""
@@ -156,6 +157,21 @@ class SubscriptionViewSet(viewsets.ReadOnlyModelViewSet):
         return Response({**result, "subscription": SubscriptionSerializer(sub).data})
 
     @action(detail=True, methods=["post"])
+    def billing(self, request, pk=None):
+        """Troca o cartão ou muda entre cartão e Pix. O cartão vai direto ao Asaas e não é guardado."""
+        sub = self.get_object()
+        target = request.data.get("billing_type", "")
+        if target == Subscription.BillingType.PIX:
+            result = billing_change.change_to_pix(sub, actor=request.user)
+        elif target == Subscription.BillingType.CREDIT_CARD:
+            result = billing_change.change_card(sub, actor=request.user, card=request.data.get("card") or {},
+                                                holder=request.data.get("holder") or {}, ip=client_ip(request))
+        else:
+            return Response({"detail": "Escolha cartão de crédito ou Pix."}, status=400)
+        sub.refresh_from_db()
+        return Response({**result, "subscription": SubscriptionSerializer(sub).data})
+
+    @action(detail=True, methods=["post"])
     def pause(self, request, pk=None):
         sub = self.get_object()
         result = pause_subscription(sub, actor=request.user, reason=request.data.get("reason", ""))
@@ -186,6 +202,7 @@ def contract_kit_view(request):
         ip=client_ip(request),
         food=request.data.get("food") or None,
         discount_bp=campaign.subscription_discount_bp if campaign else 0,
+        card=card_input.from_request(request.data, client_ip(request)),
     )
     if campaign is not None:
         register_promos(subs, campaign)
@@ -202,7 +219,7 @@ def contract_food_view(request):
             expected_total_cents=int(request.data.get("expected_total_cents") or -1),
             accept_terms=bool(request.data.get("accept_terms")),
             checkout_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key", ""),
-            ip=client_ip(request),
+            ip=client_ip(request), card=card_input.from_request(request.data, client_ip(request)),
         )
         attribute(request, "subscription", user=request.user, subscriptions=subs)
         return Response({"subscriptions": SubscriptionSerializer(subs, many=True).data}, status=201)
@@ -217,7 +234,7 @@ def contract_food_view(request):
         expected_price_cents=int(request.data.get("expected_price_cents") or -1),
         accept_terms=bool(request.data.get("accept_terms")),
         checkout_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key", ""),
-        ip=client_ip(request),
+        ip=client_ip(request), card=card_input.from_request(request.data, client_ip(request)),
     )
     attribute(request, "subscription", user=request.user, subscriptions=[sub])
     return Response({"subscriptions": [SubscriptionSerializer(sub).data]}, status=201)

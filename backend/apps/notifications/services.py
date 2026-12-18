@@ -115,6 +115,13 @@ CATALOG = {
                  "paga.",
         "vars": ["nome", "assinatura", "numero_assinatura", "valor"],
     },
+    K.CARD_REFUSED: {
+        "trigger": "Na primeira vez que o banco recusa o cartão numa mensalidade (o Asaas ainda tenta de novo).",
+        "subject": "O cartão da assinatura {numero_assinatura} foi recusado",
+        "intro": "Oi, {nome}. O banco recusou o cartão na mensalidade de {valor} da assinatura {assinatura} "
+                 "({numero_assinatura}). Vamos tentar de novo nos próximos dias.",
+        "vars": ["nome", "assinatura", "numero_assinatura", "cao", "valor"],
+    },
     K.SUBSCRIPTION_PIX_DUE: {
         "trigger": "Assinatura por Pix sem débito automático: quando o Asaas gera a mensalidade do mês, ou quando o "
                    "débito do Pix Automático não passa no banco.",
@@ -407,6 +414,19 @@ def payment_failed(sub, payment) -> None:
            subscription_number=sub.number, subscription_name=_subscription_name(sub), value=money(payment.value_cents),
            is_pix=payment.billing_type == "PIX", invoice_url=payment.invoice_url or "",
            url=site_url("/minha-vila/pagamentos"))
+
+
+def card_refused(sub, payment) -> None:
+    notify(OutboundEmail.Kind.CARD_REFUSED, sub.user, dedupe_key=f"card_refused:{payment.external_id}",
+           subscription_number=sub.number, subscription_name=_subscription_name(sub),
+           dog_name=sub.dog.name if sub.dog_id else "", value=money(payment.value_cents),
+           pix_enabled=_recurring_pix_enabled(), url=site_url("/minha-vila/assinaturas"))
+
+
+def _recurring_pix_enabled() -> bool:
+    from apps.payments import methods
+
+    return "PIX" in methods.allowed("recurring")
 
 
 def subscription_pix_due(sub, payment, *, debit_refused: bool = False) -> None:
