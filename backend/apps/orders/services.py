@@ -267,8 +267,6 @@ def cancel_paid_order(order_id: int, *, actor, reason: str, refund_remaining: bo
             s.status = Shipment.Status.CANCELED
             s.save(update_fields=["status", "updated_at"])
             audit(actor, "shipment_canceled", s, reason=reason)
-        for line in order.lines.all():
-            stock.release(line.reserve_key, actor=actor, reason=f"Pedido cancelado: {reason}")
         order.status = Order.Status.CANCELED
         order.canceled_at = timezone.now()
         order.save(update_fields=["status", "canceled_at", "updated_at"])
@@ -278,6 +276,8 @@ def cancel_paid_order(order_id: int, *, actor, reason: str, refund_remaining: bo
         from apps.purchasing import on_demand
 
         on_demand.cancel_for_order(order, actor=actor, reason=reason)
+        for line in order.lines.all():
+            stock.release(line.reserve_key, actor=actor, reason=f"Pedido cancelado: {reason}")
     audit(actor, "paid_order_canceled", order, reason=reason,
           changes={"refunded_remaining_cents": check["remaining_cents"] if refund_remaining else 0})
     from apps.notifications import services as emails

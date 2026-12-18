@@ -10,7 +10,7 @@ from apps.orders.pricing import (
     unit_price,
 )
 
-from .models import CATALOG_PURPOSES, SKU, STORE_PURPOSES, Category, Product, Tag
+from .models import CATALOG_PURPOSES, ON_DEMAND_MAX_PER_ORDER, SKU, STORE_PURPOSES, Category, Product, Tag
 
 
 class TagSerializer(serializers.ModelSerializer):
@@ -59,8 +59,6 @@ def product_exclusive(skus) -> str | None:
         return "box"
     return None
 
-
-ON_DEMAND_MAX_PER_ORDER = 10
 
 
 def food_summary(product, full: bool = False) -> dict | None:

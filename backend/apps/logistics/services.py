@@ -104,22 +104,22 @@ def _food_cycle_on_demand(cycle, sub, key: str) -> Shipment:
     Ao receber, a ração fica reservada ao ciclo pela mesma chave."""
     from apps.purchasing import on_demand
 
-    # Compra antecipada (Felipe, 18/12/2026): nas recorrências a ração pode ser comprada antes da cobrança e entrar no
-    # estoque. Se já houver saldo livre, reserva dele; senão vira necessidade de compra no fornecedor.
+    shipment, created = Shipment.objects.get_or_create(
+        cycle=cycle, resend_of=None,
+        defaults={"kind": Shipment.Kind.FOOD, "user": sub.user, "shipping_address": sub.shipping_address},
+    )
+    if not created:
+        return shipment  # Repetir o processamento não reserva unidades de uma compra já aberta.
+    # Compra antecipada: se houver saldo livre, reserva; senão abre compra no fornecedor.
     try:
         stock.reserve(sub.sku, sub.quantity, key=key, reference=cycle, reason=f"Ração {cycle.code} (compra antecipada)")
         bought_ahead = True
     except stock.InsufficientStock:
         bought_ahead = False
-    shipment, created = Shipment.objects.get_or_create(
-        cycle=cycle, resend_of=None,
-        defaults={"kind": Shipment.Kind.FOOD, "user": sub.user, "shipping_address": sub.shipping_address},
-    )
-    if created:
-        ShipmentLine.objects.create(shipment=shipment, sku=sub.sku, sku_code=sub.sku.code,
-                                    product_name=sub.sku.display_name, quantity=sub.quantity, dog=sub.dog,
-                                    reserve_key=key)
-        _with_fiscal(shipment, cycle.price_cents + cycle.shipping_cents)
+    ShipmentLine.objects.create(shipment=shipment, sku=sub.sku, sku_code=sub.sku.code,
+                                product_name=sub.sku.display_name, quantity=sub.quantity, dog=sub.dog,
+                                reserve_key=key)
+    _with_fiscal(shipment, cycle.price_cents + cycle.shipping_cents)
     if bought_ahead:
         type(cycle).objects.filter(pk=cycle.pk).update(status="reserved")
     else:

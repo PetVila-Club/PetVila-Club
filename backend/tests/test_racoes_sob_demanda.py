@@ -4,6 +4,8 @@ import uuid
 
 import pytest
 
+from apps.core.exceptions import DomainError
+
 from apps.catalog.food_catalog import CATALOG, import_initial_catalog
 from apps.catalog.models import SKU, CommercialStatus, Product
 from apps.inventory.models import StockLevel
@@ -122,6 +124,40 @@ def test_shipping_uses_variant_weight_and_eta_adds_supply(auth, tutor, staff, ca
     assert q["eta_days"] == base + 3 + on_demand.prep_days()  # 72 h = 3 dias úteis + preparação
 
 
+def test_on_demand_max_quantity_respects_merged_cart_lines(auth, tutor, staff, catalog, supplier):
+    small, _ = ready(catalog, supplier, staff["gestor"])
+    q = quote(auth(tutor), [{"sku_id": small.pk, "quantity": 6}, {"sku_id": small.pk, "quantity": 5}])
+    assert not q["can_checkout"] and any("limite de 10" in p for p in q["problems"])
+
+
+def test_on_demand_supply_days_are_in_every_shipping_option(auth, tutor, staff, catalog, supplier, monkeypatch):
+    from apps.logistics.shipping import ShippingOption
+    from apps.orders import delivery
+
+    _, big = ready(catalog, supplier, staff["gestor"])
+    options = [ShippingOption(1, "A", "Frete", "", 1000, 2), ShippingOption(2, "B", "Frete", "", 1200, 5)]
+    monkeypatch.setattr(delivery, "quote_delivery", lambda *args, **kwargs: delivery.Delivery(
+        eta_days=2, options=options, chosen=options[0], price_cents=1000))
+    q = quote(auth(tutor), [{"sku_id": big.pk, "quantity": 1}])
+    extra_days = 3 + on_demand.prep_days()
+    assert q["eta_days"] == 2 + extra_days
+    assert [o["eta_days"] for o in q["shipping_options"]] == [2 + extra_days, 5 + extra_days]
+    assert [o.eta_days for o in options] == [2, 5]
+
+
+def test_unavailable_on_demand_sku_cannot_start_recurrence(tutor, staff, catalog, supplier):
+    from apps.orders.pricing import recurring_unit_price
+    from apps.subscriptions.services import _food_price
+
+    small, _ = ready(catalog, supplier, staff["gestor"])
+    Product.objects.filter(pk=catalog.pk).update(is_recurring_food=True)
+    expected = recurring_unit_price(small, False)
+    assert _food_price(tutor, small.pk, 1, expected, member=False)[1] == expected
+    on_demand.set_commercial_status([small], CommercialStatus.UNAVAILABLE, staff["gestor"])
+    with pytest.raises(DomainError, match="temporariamente indisponível"):
+        _food_price(tutor, small.pk, 1, expected, member=False)
+
+
 def test_mixed_order_payment_creates_supply_once_and_blocks_picking(api, auth, tutor, staff, catalog, supplier):
     small, _ = ready(catalog, supplier, staff["gestor"])
     toy = sku("bolinha-vila")
@@ -158,7 +194,8 @@ def test_mixed_order_payment_creates_supply_once_and_blocks_picking(api, auth, t
                  format="json")
     assert r.status_code == 200 and r.json()["status"] == "released"
     # Repetir o mesmo envio não recebe duas vezes.
-    ops.post(f"{ADMIN}/supply/{req.pk}/receive/", {"quantity": 1, "key": "k1"}, format="json")
+    repeated = ops.post(f"{ADMIN}/supply/{req.pk}/receive/", {"quantity": 1, "key": "k1"}, format="json")
+    assert repeated.status_code == 200 and repeated.json()["status"] == "released"
     level = StockLevel.objects.get(sku=small)
     assert (level.physical, level.reserved, level.available) == (1, 1, 0)  # reservado ao pedido, não vai a outro cliente
     req.refresh_from_db()
@@ -177,10 +214,39 @@ def test_partial_and_damaged_receipt(api, auth, tutor, staff, catalog, supplier)
     r = ops.post(f"{ADMIN}/supply/{req.pk}/receive/", {"quantity": 2, "rejected": 1, "reject_reason": "Avaria no saco",
                                                        "key": "p1"}, format="json").json()
     assert r["status"] == "problem" and r["problem"] == "damaged" and r["pending_quantity"] == 1
-    assert StockLevel.objects.get(sku=small).reserved == 0
+    level = StockLevel.objects.get(sku=small)
+    assert (level.physical, level.reserved, level.available) == (2, 2, 0)
+    from apps.subscriptions.models import Cycle, Subscription
+
+    sub = Subscription.objects.create(user=tutor, kind="food", status="active", sku=small, quantity=1,
+                                      price_cents=8990, billing_type="CREDIT_CARD", shipping_address={},
+                                      dog=tutor.dogs.first())
+    cycle = Cycle.objects.create(subscription=sub, number=1, price_cents=8990, status="paid")
+    logistics.create_shipment_for_food_cycle(cycle)
+    assert SupplyRequest.objects.filter(food_cycle=cycle).exists()
+    assert StockLevel.objects.get(sku=small).reserved == 2
     r = ops.post(f"{ADMIN}/supply/{req.pk}/receive/", {"quantity": 1, "key": "p2"}, format="json").json()
     assert r["status"] == "released"
     assert StockLevel.objects.get(sku=small).reserved == 3
+
+
+def test_cancel_paid_order_releases_partial_receipt(api, auth, tutor, staff, catalog, supplier):
+    small, _ = ready(catalog, supplier, staff["gestor"])
+    buyer = auth(tutor)
+    items = [{"sku_id": small.pk, "quantity": 2}]
+    order = checkout(buyer, tutor, items, quote(buyer, items)["total_cents"]).json()
+    pay(api, order)
+    req = SupplyRequest.objects.get(order_id=order["id"])
+    on_demand.receive(req, actor=staff["operacao"], quantity=1, key="partial")
+    assert StockLevel.objects.get(sku=small).available == 0
+    r = auth(staff["gestor"]).post(f"/api/v1/admin/orders/{order['id']}/cancel-paid/",
+                                 {"reason": "Pedido cancelado", "refund_remaining": True, "key": "partial-cancel"},
+                                 format="json")
+    assert r.status_code == 200, r.content
+    req.refresh_from_db()
+    assert req.status == "canceled"
+    level = StockLevel.objects.get(sku=small)
+    assert (level.physical, level.reserved, level.available) == (1, 0, 1)
 
 
 def test_supplier_out_after_sale_then_cancel_and_refund(api, auth, tutor, staff, catalog, supplier):
@@ -294,6 +360,8 @@ def test_recurring_food_cycle_uses_stock_bought_ahead_or_supply(seeded, staff, c
     from apps.inventory import services as stock
 
     stock.receive(small, 1, key=f"ahead-{uuid.uuid4().hex}")
+    logistics.create_shipment_for_food_cycle(c1)  # replay não pode pegar o saldo comprado para outro ciclo
+    assert StockLevel.objects.get(sku=small).available == 1
     c2 = Cycle.objects.create(subscription=sub, number=2, price_cents=8990, status="paid")
     logistics.create_shipment_for_food_cycle(c2)
     assert not SupplyRequest.objects.filter(food_cycle=c2).exists()

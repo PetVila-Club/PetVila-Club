@@ -5,9 +5,9 @@ Nada enviado pelo navegador (preço, desconto, elegibilidade) é aceito como ver
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from apps.catalog.models import SKU
+from apps.catalog.models import ON_DEMAND_MAX_PER_ORDER, SKU
 from apps.core.exceptions import DomainError
 from apps.core.services import get_setting
 
@@ -302,6 +302,8 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
         if sku.exclusive == "members" and not member:
             problems.append(f"{sku.display_name} é exclusivo para membros do Club. Assine o Club para levar.")
             continue
+        if sku.on_demand and qty > ON_DEMAND_MAX_PER_ORDER:
+            problems.append(f"{sku.display_name}: limite de {ON_DEMAND_MAX_PER_ORDER} unidade(s) por pedido.")
         if not sku.on_demand and sku.available_quantity() < qty:
             problems.append(f"{sku.display_name}: só {sku.available_quantity()} unidade(s) disponível(is).")
         lines.append(QuoteLine(sku=sku, quantity=qty, list_price_cents=sku.price_cents,
@@ -332,9 +334,13 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
 
     supply_days = extra_days_for([line.sku for line in lines])
     eta = delivery.eta_days + supply_days if delivery.eta_days is not None else None
+    shipping_options = (
+        [replace(opt, eta_days=opt.eta_days + supply_days) if opt.eta_days is not None else opt
+         for opt in delivery.options] if supply_days else delivery.options
+    )
     return Quote(lines=lines, member_pricing=member, shipping_cents=shipping, eta_days=eta,
                  problems=problems, coupon=coupon, subscriber=member or has_kit_subscription(user),
-                 shipping_provider=delivery.provider, shipping_options=delivery.options,
+                 shipping_provider=delivery.provider, shipping_options=shipping_options,
                  shipping_service_id=delivery.service_id, shipping_service=delivery.label,
                  shipping_quoted_cents=delivery.quoted_cents, free_shipping_rule=delivery.free_rule,
                  other_side_shipping_cents=other_side)

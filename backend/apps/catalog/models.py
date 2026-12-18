@@ -368,6 +368,9 @@ STORE_PURPOSES = ("store", "store_box", "members")
 CATALOG_PURPOSES = ("store", "store_box", "members", "box")
 
 
+ON_DEMAND_MAX_PER_ORDER = 10
+
+
 class SupplyMode(models.TextChoices):
     """Modelo de abastecimento (18/12/2026). Extensível: outros produtos podem passar a ser sob demanda."""
 

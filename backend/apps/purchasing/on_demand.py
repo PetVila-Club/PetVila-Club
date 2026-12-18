@@ -14,6 +14,7 @@ Regras:
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from hashlib import sha256
 
 from django.db import transaction
 from django.db.models import Prefetch
@@ -340,6 +341,17 @@ def mark_requested(req: SupplyRequest, *, actor, supplier_order_ref: str = "", e
     return req
 
 
+def _receipt_reserve_key(req: SupplyRequest, receipt_key: str) -> str:
+    digest = sha256(receipt_key.encode()).hexdigest()
+    return f"supply:{req.pk}:partial:{digest}"
+
+
+def _release_partial_receipts(req: SupplyRequest, *, actor, reason: str) -> None:
+    for receipt in req.history or []:
+        if receipt.get("partial_reserve_key"):
+            stock.release(receipt["partial_reserve_key"], actor=actor, reason=reason)
+
+
 @transaction.atomic
 def receive(req: SupplyRequest, *, actor, quantity: int, rejected: int = 0, reject_reason: str = "",
             unit_cost_cents: int | None = None, invoice_ref: str = "", lot_code: str = "",
@@ -347,13 +359,13 @@ def receive(req: SupplyRequest, *, actor, quantity: int, rejected: int = 0, reje
     """Recebimento físico (total ou parcial). Unidades boas entram no estoque e, completas, ficam reservadas ao pedido
     de origem. Recusadas (avaria, produto incorreto) não entram e o item volta a aguardar o fornecedor."""
     req = _lock(req.pk)
-    if req.status in (S.CANCELED, S.RECEIVED, S.RELEASED):
-        raise DomainError("Esta necessidade já foi recebida ou cancelada.")
     if not key:
         raise DomainError("Chave do recebimento ausente.")
     done = [h for h in req.history or [] if h.get("key") == key]
     if done:
         return req  # mesmo envio repetido (duplo clique, rede): não recebe duas vezes
+    if req.status in (S.CANCELED, S.RECEIVED, S.RELEASED):
+        raise DomainError("Esta necessidade já foi recebida ou cancelada.")
     quantity, rejected = int(quantity or 0), int(rejected or 0)
     if quantity < 0 or rejected < 0 or quantity + rejected <= 0:
         raise DomainError("Informe quantas unidades chegaram.")
@@ -386,9 +398,15 @@ def receive(req: SupplyRequest, *, actor, quantity: int, rejected: int = 0, reje
     entry = {"at": timezone.now().isoformat(), "key": key,
              "by": (getattr(actor, "full_name", "") or getattr(actor, "email", "")) if actor else "Sistema",
              "text": text[:300]}
+    if quantity and req.pending_quantity > 0:
+        partial_key = _receipt_reserve_key(req, key)
+        stock.reserve(req.sku, quantity, key=partial_key, reference=ref, actor=actor,
+                      reason=f"Recebimento parcial para {ref}")
+        entry["partial_reserve_key"] = partial_key
     req.history = [*(req.history or []), entry]
     if req.pending_quantity == 0:
-        # Fica reservado ao pedido de origem pela chave da expedição: ninguém mais compra estas unidades.
+        # Consolida as reservas sob a chave da expedição, na mesma transação da entrada física.
+        _release_partial_receipts(req, actor=actor, reason="Consolidação do recebimento na reserva da expedição")
         stock.reserve(req.sku, req.quantity, key=req.reserve_key, reference=ref,
                       reason=f"Abastecimento recebido para {ref}")
         req.status = S.RECEIVED
@@ -476,6 +494,7 @@ def cancel(req: SupplyRequest, *, actor, reason: str) -> SupplyRequest:
         return req
     if req.status == S.RELEASED and req.order_id and req.order.status not in ("canceled", "refunded"):
         raise DomainError("Item já liberado para expedição. Cancele o pedido para desfazer.")
+    _release_partial_receipts(req, actor=actor, reason=f"Necessidade de compra cancelada: {reason}")
     req.status = S.CANCELED
     req.canceled_at = timezone.now()
     text = f"Cancelado: {reason}"
@@ -494,7 +513,7 @@ def cancel_for_order(order, *, actor, reason: str) -> None:
 
 
 def blocking_requests(*, order=None, cycle=None):
-    qs = SupplyRequest.objects.exclude(status__in=(S.RELEASED, S.CANCELED))
+    qs = SupplyRequest.objects.exclude(status=S.RELEASED)
     if order is not None:
         return qs.filter(order=order)
     return qs.filter(food_cycle=cycle)
