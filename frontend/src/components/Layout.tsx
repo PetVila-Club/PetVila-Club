@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useMatch, useSearchParams } from 'react-router-dom';
 import type { Department, ProductSummary } from '../api/types';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
@@ -9,32 +9,8 @@ import { useApi } from '../lib/useApi';
 import { useContacts } from '../lib/contacts';
 import { DogArt, Logo } from './Brand';
 import { CampaignInvite } from './CampaignInvite';
+import { SearchBox } from './SearchBox';
 import './layout.css';
-
-function SearchBox({ id }: { id: string }) {
-  const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const location = useLocation();
-  const current = location.pathname === '/loja' ? params.get('q') || '' : '';
-  const [value, setValue] = useState(current);
-  useEffect(() => setValue(current), [current]);
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const q = value.trim();
-    navigate(q ? `/loja?q=${encodeURIComponent(q)}` : '/loja');
-  };
-
-  return (
-    <form className="search" role="search" onSubmit={submit}>
-      <label htmlFor={id} className="visually-hidden">Buscar produtos</label>
-      <input id={id} type="search" value={value} onChange={(e) => setValue(e.target.value)} placeholder="O que o seu cão precisa hoje?" />
-      <button type="submit" aria-label="Buscar">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" /><path d="m16 16 4.5 4.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
-      </button>
-    </form>
-  );
-}
 
 /** Painel que abre ao passar o mouse (ou focar) num departamento: subcategorias e alguns produtos. */
 function MegaPanel({ department, products, onPick }: { department: Department; products: ProductSummary[]; onPick: () => void }) {
