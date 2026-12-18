@@ -9,6 +9,7 @@ import type { SearchResult } from '../components/SearchBox';
 import { useAuth } from '../lib/auth';
 import { findSection } from '../lib/departments';
 import { useApi } from '../lib/useApi';
+import { EMPTY_FOOD, FoodFilters, matchesFood, type FoodFilter } from '../components/FoodFilters';
 import './store.css';
 
 type Sort = 'relevance' | 'price-asc' | 'price-desc' | 'member';
@@ -33,7 +34,11 @@ export default function Store() {
 
   const hasMember = (p: ProductSummary) => p.from_member_price_cents !== null
     || (p.from_price_cents !== null && p.from_list_price_cents !== null && p.from_price_cents < p.from_list_price_cents);
-  const list = (products.data || []).filter((p) => !onlyMember || hasMember(p));
+  const [food, setFood] = useState<FoodFilter>(EMPTY_FOOD);
+  const foodProducts = (products.data || []).filter((p) => p.food);
+  // Filtros de ração aparecem quando a vitrine tem ração (Alimentos, Ração seca ou uma busca por ração).
+  const showFood = foodProducts.length > 0;
+  const list = (products.data || []).filter((p) => (!onlyMember || hasMember(p)) && (!showFood || matchesFood(p, food)));
   const price = (p: ProductSummary) => p.from_price_cents ?? Number.MAX_SAFE_INTEGER;
   const sorted = sort === 'relevance' ? list : [...list].sort((a, b) => {
     if (sort === 'price-asc') return price(a) - price(b);
@@ -120,6 +125,7 @@ export default function Store() {
             <input type="checkbox" checked={onlyMember} onChange={(e) => setOnlyMember(e.target.checked)} />
             Só produtos com preço de membro
           </label>
+          {showFood && <FoodFilters products={foodProducts} value={food} onChange={setFood} />}
         </aside>
 
         <section className="shop__results" aria-label="Produtos">

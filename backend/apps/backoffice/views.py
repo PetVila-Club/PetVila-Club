@@ -85,6 +85,8 @@ def me(request):
                          "purchasing_receive": has_role(request.user, Roles.GESTOR, Roles.OPERACAO),
                          "costs_central": has_role(request.user, Roles.GESTOR, Roles.FINANCEIRO),
                          "payables": has_role(request.user, Roles.GESTOR, Roles.FINANCEIRO),
+                         # Rações sob demanda (Produtos › Rações)
+                         "food_view": has_role(request.user, *ALL_STAFF),
                      }})
 
 

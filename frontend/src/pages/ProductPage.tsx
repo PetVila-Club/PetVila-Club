@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { Product, ProductSummary } from '../api/types';
+import type { FoodInfo, Product, ProductSummary } from '../api/types';
 import { boxesLabel, ProductPicture, ProductRow } from '../components/Cards';
 import { ClubNote } from '../components/Club';
 import { Alert, Spinner } from '../components/common';
@@ -70,7 +70,7 @@ export default function ProductPage() {
         {sc && <> / <Link to={`/loja?section=${sc.slug}`}>{sc.name}</Link></>}
       </nav>
       <div className="pdp__grid">
-        <div className="pdp__media"><Gallery product={product} /></div>
+        <div className="pdp__media"><Gallery product={product} variantImage={sku?.image ?? null} /></div>
         <div className="pdp__info">
           <p className="pdp__cat vila-label">{sc?.name ?? product.category.name}</p>
           <h1 className="pdp__name">{product.name}</h1>
@@ -101,7 +101,7 @@ export default function ProductPage() {
           {sku && !boxOnly && !membersLocked && <ClubNote listCents={promo ? sku.price_cents : sku.list_price_cents} memberCents={sku.member_price_cents} promo={promo} />}
           {product.skus.length > 1 && (
             <fieldset>
-              <legend>Variante</legend>
+              <legend>{product.food ? 'Peso' : 'Variante'}</legend>
               <div className="choice-grid">
                 {product.skus.map((s) => (
                   <label className="choice" key={s.id}>
@@ -136,7 +136,7 @@ export default function ProductPage() {
               <div className="qty" aria-label="Quantidade">
                 <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="Diminuir">−</button>
                 <span aria-live="polite">{qty}</span>
-                <button type="button" onClick={() => setQty((q) => Math.min(sku.available, q + 1))} aria-label="Aumentar">+</button>
+                <button type="button" onClick={() => setQty((q) => Math.min(sku.max_quantity ?? sku.available, q + 1))} aria-label="Aumentar">+</button>
               </div>
               <button type="button" className="btn vila-button pdp__buy" onClick={() => start('buy')}>Comprar</button>
               <button type="button" className="btn btn--ghost pdp__add" onClick={() => start('cart')}>Adicionar ao carrinho</button>
@@ -167,6 +167,7 @@ export default function ProductPage() {
             <p style={{ whiteSpace: 'pre-line' }}>{product.description}</p>
             {sku && sku.contains.length > 0 && <p className="small"><strong>Composição/materiais:</strong> {sku.contains.map((t) => t.name).join(', ')}</p>}
             {sku && sku.suitable_sizes.length > 0 && <p className="small"><strong>Indicado para porte:</strong> {sku.suitable_sizes.map((s) => SIZE_LABEL[s] || s).join(', ')}</p>}
+            {product.food && <FoodFacts food={product.food} />}
             {product.conservation && <p className="small"><strong>Conservação:</strong> {product.conservation}</p>}
             <p className="small muted">Informações de produto não substituem orientação veterinária.</p>
           </div>
@@ -186,10 +187,33 @@ export default function ProductPage() {
   );
 }
 
+const STAGE: Record<string, string> = { filhote: 'Filhote', adulto: 'Adulto', senior: 'Sênior' };
+const FOOD_SIZE: Record<string, string> = { mini: 'Mini', pequeno: 'Pequeno', medio: 'Médio', grande: 'Grande', gigante: 'Gigante', todos: 'Todos os portes' };
+
+/** Ficha da ração: o que o fabricante informa. Campo vazio não aparece. */
+function FoodFacts({ food }: { food: FoodInfo }) {
+  const facts: [string, string][] = [
+    ['Marca', food.brand], ['Linha', food.line], ['Sabor', food.flavor],
+    ['Fase da vida', food.life_stages.map((s) => STAGE[s] || s).join(', ')], ['Porte', food.sizes.map((s) => FOOD_SIZE[s] || s).join(', ')],
+    ['Raça', food.breed], ['Características', food.features.join(', ')],
+  ].filter(([, v]) => v) as [string, string][];
+  return (
+    <>
+      {facts.length > 0 && <p className="small">{facts.map(([k, v], i) => <span key={k}>{i > 0 && ' · '}<strong>{k}:</strong> {v}</span>)}</p>}
+      {food.composition && <p className="small" style={{ whiteSpace: 'pre-line' }}><strong>Composição:</strong> {food.composition}</p>}
+      {food.nutrition && <p className="small" style={{ whiteSpace: 'pre-line' }}><strong>Níveis de garantia:</strong> {food.nutrition}</p>}
+      {food.feeding_guide && <p className="small" style={{ whiteSpace: 'pre-line' }}><strong>Quanto servir:</strong> {food.feeding_guide}</p>}
+    </>
+  );
+}
+
 /** Foto principal + miniaturas (até 5). Sem fotos, a arte padrão. */
-function Gallery({ product }: { product: Product }) {
-  const images = product.images?.length ? product.images : product.picture ? [product.picture] : [];
+function Gallery({ product, variantImage }: { product: Product; variantImage: string | null }) {
+  const base = product.images?.length ? product.images : product.picture ? [product.picture] : [];
+  // Ração: a foto da embalagem do peso escolhido (se houver) vem na frente.
+  const images = variantImage ? [variantImage, ...base.filter((u) => u !== variantImage)] : base;
   const [active, setActive] = useState(0);
+  useEffect(() => { setActive(0); }, [variantImage]);
   if (images.length === 0) return <ProductPicture product={product} large />;
   const current = images[Math.min(active, images.length - 1)];
   return (

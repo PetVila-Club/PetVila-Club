@@ -238,6 +238,11 @@ class PurchaseInvoiceItem(models.Model):
         return self.quantity * self.conversion_factor
 
 
+class LeadUnit(models.TextChoices):
+    HOURS = "hours", "Horas"
+    DAYS = "days", "Dias"
+
+
 class SupplierProductLink(TimeStampedModel):
     """Associação aprendida: código (ou EAN) de um fornecedor → SKU da PetVila, com o fator de conversão."""
 
@@ -251,16 +256,169 @@ class SupplierProductLink(TimeStampedModel):
     last_cost_cents = models.PositiveIntegerField("último custo efetivo", null=True, blank=True)
     last_invoice = models.ForeignKey(PurchaseInvoice, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
+    # Oferta comercial do fornecedor (18/12/2026): usada pelos produtos sob demanda (rações). O vínculo aprendido pela
+    # NF-e continua valendo como antes; estes campos ficam vazios para ele até alguém preencher.
+    is_primary = models.BooleanField("fornecedor principal", default=False)
+    is_active = models.BooleanField("vínculo ativo", default=True)
+    cost_cents = models.PositiveIntegerField("custo de aquisição combinado (centavos)", null=True, blank=True)
+    inbound_freight_cents = models.PositiveIntegerField("frete de abastecimento por unidade (centavos)", default=0)
+    lead_time_value = models.PositiveIntegerField("prazo de fornecimento", default=72)
+    lead_time_unit = models.CharField("unidade do prazo", max_length=6, choices=LeadUnit.choices, default=LeadUnit.HOURS)
+    lead_time_business = models.BooleanField(
+        "prazo em dias/horas úteis", default=True,
+        help_text="Desmarcado = corridos. Na loja o prazo é sempre arredondado para cima em dias úteis.")
+    available = models.BooleanField("fornecedor tem o produto", default=True)
+    min_order_qty = models.PositiveIntegerField("pedido mínimo (unidades)", null=True, blank=True)
+    commercial_terms = models.CharField("condições comerciais", max_length=300, blank=True)
+    cost_updated_at = models.DateTimeField("custo atualizado em", null=True, blank=True)
+    cost_updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                        related_name="+", verbose_name="custo atualizado por")
+
     class Meta:
         verbose_name = "produto do fornecedor"
         verbose_name_plural = "produtos dos fornecedores"
         constraints = [
             models.UniqueConstraint(fields=["supplier", "supplier_code"], condition=~models.Q(supplier_code=""),
                                     name="purch_link_supplier_code_unique"),
+            models.UniqueConstraint(fields=["sku"], condition=models.Q(is_primary=True, is_active=True),
+                                    name="purch_link_one_primary_per_sku"),
         ]
 
     def __str__(self):
         return f"{self.supplier} {self.supplier_code or self.gtin} → {self.sku.code}"
+
+    @property
+    def effective_cost_cents(self) -> int | None:
+        """Custo por unidade posta na PetVila: custo combinado + frete de abastecimento."""
+        return None if self.cost_cents is None else self.cost_cents + (self.inbound_freight_cents or 0)
+
+    @property
+    def lead_time_days(self) -> int:
+        """Prazo em dias úteis, sempre arredondado para cima (72 h = 3 dias). Corridos contam como úteis: promete
+        no máximo o que o fornecedor garante, nunca menos."""
+        value = self.lead_time_value or 0
+        if self.lead_time_unit == LeadUnit.HOURS:
+            return -(-value // 24)
+        return value
+
+    @property
+    def lead_time_label(self) -> str:
+        unit = "h" if self.lead_time_unit == LeadUnit.HOURS else (" dia" if self.lead_time_value == 1 else " dias")
+        kind = "úteis" if self.lead_time_business else "corridos"
+        if self.lead_time_unit == LeadUnit.HOURS:
+            return f"{self.lead_time_value} h {kind}"
+        return f"{self.lead_time_value}{unit} {kind}"
+
+
+class SupplierCostChange(models.Model):
+    """Histórico do custo combinado com o fornecedor (cotação). Não mexe em pedidos já feitos: cada linha de pedido
+    guarda o custo do momento da venda e a necessidade de compra guarda o custo previsto e o real."""
+
+    link = models.ForeignKey(SupplierProductLink, on_delete=models.CASCADE, related_name="cost_changes")
+    before_cents = models.PositiveIntegerField("custo antes", null=True, blank=True)
+    after_cents = models.PositiveIntegerField("custo depois", null=True, blank=True)
+    freight_before_cents = models.PositiveIntegerField("frete antes", default=0)
+    freight_after_cents = models.PositiveIntegerField("frete depois", default=0)
+    reason = models.CharField("motivo", max_length=255, blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name = "mudança de custo do fornecedor"
+        verbose_name_plural = "histórico de custos dos fornecedores"
+        ordering = ["-created_at", "-id"]
+
+
+class SupplyRequest(TimeStampedModel):
+    """Necessidade de compra de um item sob demanda, criada quando o pagamento é confirmado.
+
+    Uma por linha de pedido (ou por ciclo de ração recorrente): eventos de pagamento repetidos não duplicam a compra.
+    Complementa a situação do pedido, sem substituí-la: o pedido continua "Pago"; a expedição só começa quando todos
+    os itens sob demanda dele estão liberados.
+    """
+
+    class Status(models.TextChoices):
+        AWAITING_PURCHASE = "awaiting_purchase", "Aguardando compra"
+        REQUESTED = "requested", "Solicitado ao fornecedor"
+        AWAITING_RECEIPT = "awaiting_receipt", "Aguardando recebimento"
+        RECEIVED = "received", "Recebido"
+        RELEASED = "released", "Liberado para expedição"
+        PROBLEM = "problem", "Problema de abastecimento"
+        CANCELED = "canceled", "Cancelado"
+
+    class Problem(models.TextChoices):
+        NONE = "", "—"
+        SUPPLIER_OUT = "supplier_out", "Fornecedor sem o produto"
+        LATE = "late", "Atraso do fornecedor"
+        WRONG_PRODUCT = "wrong_product", "Produto incorreto"
+        DAMAGED = "damaged", "Avaria"
+        PARTIAL = "partial", "Recebimento parcial"
+        OTHER = "other", "Outro"
+
+    order = models.ForeignKey("orders.Order", null=True, blank=True, on_delete=models.PROTECT,
+                              related_name="supply_requests", verbose_name="pedido")
+    order_line = models.OneToOneField("orders.OrderLine", null=True, blank=True, on_delete=models.PROTECT,
+                                      related_name="supply_request")
+    food_cycle = models.OneToOneField("subscriptions.Cycle", null=True, blank=True, on_delete=models.PROTECT,
+                                      related_name="supply_request", verbose_name="ciclo de ração recorrente")
+    reserve_key = models.CharField("chave da reserva do item", max_length=120,
+                                   help_text="A mesma da linha da expedição: ao receber, a ração fica reservada ao "
+                                             "pedido por ela.")
+    sku = models.ForeignKey("catalog.SKU", on_delete=models.PROTECT, related_name="supply_requests")
+    quantity = models.PositiveIntegerField("quantidade")
+    supplier = models.ForeignKey(Supplier, null=True, blank=True, on_delete=models.PROTECT,
+                                 related_name="supply_requests", verbose_name="fornecedor")
+    supplier_link = models.ForeignKey(SupplierProductLink, null=True, blank=True, on_delete=models.SET_NULL,
+                                      related_name="+")
+    supplier_code = models.CharField("código no fornecedor", max_length=60, blank=True)
+    expected_unit_cost_cents = models.PositiveIntegerField("custo previsto por unidade", null=True, blank=True)
+    actual_unit_cost_cents = models.PositiveIntegerField("custo real por unidade", null=True, blank=True)
+    status = models.CharField("situação", max_length=20, choices=Status.choices, default=Status.AWAITING_PURCHASE,
+                              db_index=True)
+    sold_at = models.DateTimeField("venda confirmada em")
+    due_at = models.DateTimeField("receber até", null=True, blank=True,
+                                  help_text="Venda + prazo do fornecedor. Passou e não chegou = atraso.")
+    requested_at = models.DateTimeField("solicitado ao fornecedor em", null=True, blank=True)
+    supplier_order_ref = models.CharField("pedido no fornecedor", max_length=80, blank=True)
+    expected_at = models.DateField("previsão de recebimento", null=True, blank=True)
+    received_quantity = models.PositiveIntegerField("unidades recebidas", default=0)
+    rejected_quantity = models.PositiveIntegerField("unidades recusadas (avaria/incorreto)", default=0)
+    received_at = models.DateTimeField("recebido em", null=True, blank=True)
+    invoice_ref = models.CharField("documento fiscal", max_length=80, blank=True)
+    invoice = models.ForeignKey(PurchaseInvoice, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    lot_code = models.CharField("lote", max_length=60, blank=True)
+    expires_on = models.DateField("validade", null=True, blank=True)
+    released_at = models.DateTimeField("liberado em", null=True, blank=True)
+    canceled_at = models.DateTimeField("cancelado em", null=True, blank=True)
+    problem = models.CharField("problema", max_length=16, choices=Problem.choices, blank=True, default="")
+    problem_note = models.CharField("detalhe do problema", max_length=500, blank=True)
+    notes = models.CharField("observações", max_length=500, blank=True)
+    history = models.JSONField("histórico", default=list, blank=True)
+
+    class Meta:
+        verbose_name = "necessidade de compra (sob demanda)"
+        verbose_name_plural = "abastecimento sob demanda"
+        ordering = ["sold_at", "id"]
+
+    def __str__(self):
+        return f"{self.quantity} × {self.sku.code} ({self.get_status_display()})"
+
+    OPEN = ("awaiting_purchase", "requested", "awaiting_receipt", "problem")
+
+    @property
+    def is_late(self) -> bool:
+        from django.utils import timezone
+
+        if self.status not in self.OPEN:
+            return False
+        now = timezone.now()
+        if self.expected_at and self.expected_at < timezone.localdate():
+            return True
+        return bool(self.due_at and self.due_at < now)
+
+    @property
+    def pending_quantity(self) -> int:
+        return max(0, self.quantity - self.received_quantity)
 
 
 class GoodsReceipt(models.Model):
