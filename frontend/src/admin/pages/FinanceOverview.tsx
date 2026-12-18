@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
-import { type FinanceOverview as Data, useAdminApi } from '../api';
+import { adminApi, type FinanceOverview as Data, type Scenario, useAdminApi } from '../api';
 import { BarChart } from '../charts';
-import { Badge, Card, ErrorBox, fmt, Kpi, Loading, PageHeader } from '../ui';
+import { Badge, Card, ErrorBox, fmt, Kpi, Loading, PageHeader, useAction } from '../ui';
 
 // Visão geral do Financeiro (PDR, etapa 6). Realizado (DRE) e projetado (Simulador) ficam sempre separados.
 
@@ -11,11 +11,21 @@ function delta(cur: number, prev: number): number | null {
 
 export default function FinanceOverview() {
   const { data, error, reload } = useAdminApi<Data>('/admin/finance/overview/');
+  const scenarios = useAdminApi<Scenario[]>('/admin/scenarios/');
+  const { busy, run } = useAction();
   if (error) return <ErrorBox error={error} retry={reload} />;
   if (!data) return <Loading />;
   const cur = data.realized.current;
   const prev = data.realized.previous;
   const series = data.realized.series;
+  const source = data.projected.source;
+  // Troca o cenário que alimenta o "Projetado": marcar um desmarca os outros; vazio volta à base padrão.
+  const chooseScenario = (id: string) => run(async () => {
+    if (id) await adminApi.patch(`/scenarios/${id}/`, { use_in_overview: true });
+    else if (source.scenario_id) await adminApi.patch(`/scenarios/${source.scenario_id}/`, { use_in_overview: false });
+    scenarios.reload();
+    reload();
+  }, id ? 'A projeção passa a usar o cenário escolhido' : 'A projeção voltou para a base padrão');
   return (
     <div>
       <PageHeader title="Visão geral do financeiro"
@@ -63,7 +73,16 @@ export default function FinanceOverview() {
         </Card>
       </div>
 
-      <h2 className="adm-section-title">Projetado · próximos 3 meses</h2>
+      <div className="adm-row" style={{ justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '0.6rem' }}>
+        <h2 className="adm-section-title">Projetado · próximos 3 meses</h2>
+        <label className="adm-row" style={{ gap: '0.4rem' }}>
+          <span className="adm-cell-sub">Premissas</span>
+          <select value={source.scenario_id ?? ''} disabled={busy} onChange={(e) => chooseScenario(e.target.value)} aria-label="Premissas da projeção">
+            <option value="">Base padrão (dados reais de hoje)</option>
+            {scenarios.data?.map((s) => <option key={s.id} value={s.id}>Cenário: {s.name}</option>)}
+          </select>
+        </label>
+      </div>
       <Card flush subtitle={data.projected.note}>
         <table className="adm-table">
           <thead><tr><th>Mês</th><th className="r">Assinantes</th><th className="r">Receita projetada</th><th className="r">Resultado projetado</th></tr></thead>
@@ -74,7 +93,7 @@ export default function FinanceOverview() {
             ))}
           </tbody>
         </table>
-        <p className="adm-note" style={{ padding: '0.6rem 1rem' }}><Link to="/admin/financeiro/projecao">Abrir o Simulador para mudar as premissas</Link></p>
+        <p className="adm-note" style={{ padding: '0.6rem 1rem' }}><Link to="/admin/financeiro/projecao">{source.kind === 'scenario' ? 'Abrir o Simulador para editar o cenário' : 'Abrir o Simulador para mudar as premissas'}</Link></p>
       </Card>
 
       <h2 className="adm-section-title">Preços e margens</h2>

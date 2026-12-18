@@ -49,10 +49,50 @@ def _realized(r: dict) -> dict:
     }
 
 
+BASE_NOTE = ("Simulador com as premissas reais de hoje (assinantes, churn, novos por mês, custos). "
+             "Não é resultado realizado.")
+
+
+def _base_inputs() -> dict:
+    inputs = finance.projection_defaults()
+    # Na base padrão a loja entra pela média real dos últimos 3 meses (store_revenue_cents), não pelas premissas
+    # detalhadas do Simulador, que usam referências sem histórico.
+    inputs.pop("store", None)
+    return inputs
+
+
+def _projected(last_month) -> dict:
+    """Próximos 3 meses. Usa o cenário salvo marcado para a Visão geral; sem cenário marcado, a base padrão."""
+    from apps.core.exceptions import DomainError
+
+    from . import simulator
+    from .models import ProjectionScenario
+
+    scenario = ProjectionScenario.objects.filter(use_in_overview=True).order_by("-updated_at").first()
+    source = {"kind": "base", "scenario_id": None, "scenario_name": None}
+    note = BASE_NOTE
+    proj = None
+    if scenario:
+        # O cenário vale como foi salvo no Simulador (inclusive as premissas da loja), só com horizonte de 3 meses.
+        try:
+            proj = simulator.run({**scenario.inputs, "horizon_months": 3})
+            source = {"kind": "scenario", "scenario_id": scenario.id, "scenario_name": scenario.name}
+            note = (f"Premissas do cenário salvo \"{scenario.name}\" (Simulador). Não é resultado realizado.")
+        except (DomainError, KeyError, TypeError, ValueError):
+            note = (f"O cenário \"{scenario.name}\" tem premissas que o Simulador não aceita mais; mostrando a base "
+                    "padrão. Abra o cenário no Simulador e salve de novo. Não é resultado realizado.")
+            source["invalid_scenario_name"] = scenario.name
+    if proj is None:
+        proj = simulator.run({**_base_inputs(), "horizon_months": 3})
+    months = [{"month": finance.add_months(last_month, m["month"]).isoformat()[:7], "revenue_cents": m["revenue"],
+               "result_cents": m["result"], "subscribers": round(m["totalSubscribers"])} for m in proj["months"]]
+    return {"months": months, "note": note, "source": source}
+
+
 def overview() -> dict:
     from apps.plans.models import OfferVersion
 
-    from . import costs, plan_pricing, product_pricing, simulator
+    from . import costs, plan_pricing, product_pricing
     from .models import PriceProposal
 
     today = timezone.localdate()
@@ -61,16 +101,7 @@ def overview() -> dict:
     current = _realized(finance.month_result(months[-1]))
     previous = _realized(finance.month_result(months[-2]))
 
-    # projeção: próximos 3 meses com as premissas reais de hoje (mesmo modelo do Simulador)
-    inputs = finance.projection_defaults()
-    inputs["horizon_months"] = 3
-    # A visão geral só projeta com números realizados: a loja entra pela média real dos últimos 3 meses
-    # (store_revenue_cents), não pelas premissas detalhadas do Simulador, que usam referências sem histórico.
-    inputs.pop("store", None)
-    proj = simulator.run(inputs)
-    projected = [{"month": finance.add_months(months[-1], m["month"]).isoformat()[:7], "revenue_cents": m["revenue"],
-                  "result_cents": m["result"], "subscribers": round(m["totalSubscribers"])} for m in proj["months"]]
-
+    projected = _projected(months[-1])
     plans = plan_pricing.overview()
     target = plan_pricing.target_margin_bp()
     products = product_pricing.list_rows({})["summary"]
@@ -108,8 +139,7 @@ def overview() -> dict:
                        "to": "/admin/planos"})
     return {
         "today": today.isoformat(), "realized": {"current": current, "previous": previous, "series": series},
-        "projected": {"months": projected, "note": "Simulador com as premissas reais de hoje (assinantes, churn, "
-                                                   "novos por mês, custos). Não é resultado realizado."},
+        "projected": projected,
         "pricing": {"plans": plans, "target_margin_bp": target, "products": products},
         "pending": pending, "alerts": alerts,
     }

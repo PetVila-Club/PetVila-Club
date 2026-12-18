@@ -443,8 +443,17 @@ class ScenarioViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
     write_roles = FINANCE
     queryset = ProjectionScenario.objects.select_related("created_by")
 
+    @staticmethod
+    def _only_one_in_overview(scenario):
+        # Só um cenário alimenta a Visão geral: marcar um desmarca os outros.
+        if scenario.use_in_overview:
+            ProjectionScenario.objects.exclude(pk=scenario.pk).filter(use_in_overview=True).update(use_in_overview=False)
+
     def perform_create(self, serializer):
-        serializer.save(created_by=self.request.user)
+        self._only_one_in_overview(serializer.save(created_by=self.request.user))
+
+    def perform_update(self, serializer):
+        self._only_one_in_overview(serializer.save())
 
 
 # ---------------------------------------------------------------- catálogo

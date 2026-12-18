@@ -200,7 +200,7 @@ class ScenarioSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ProjectionScenario
-        fields = ["id", "name", "inputs", "notes", "created_by_name", "updated_at"]
+        fields = ["id", "name", "inputs", "notes", "use_in_overview", "created_by_name", "updated_at"]
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.email) if obj.created_by else None

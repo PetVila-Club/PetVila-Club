@@ -366,6 +366,8 @@ class ProjectionScenario(TimeStampedModel):
     name = models.CharField("nome", max_length=120)
     inputs = models.JSONField("premissas", default=dict)
     notes = models.TextField("observações", blank=True)
+    # Cenário que a Visão geral do Financeiro usa no "Projetado". No máximo um marcado; nenhum = base padrão.
+    use_in_overview = models.BooleanField("usar na visão geral", default=False)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
     class Meta:

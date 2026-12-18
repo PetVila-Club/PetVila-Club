@@ -418,7 +418,7 @@ export interface ProjectionStoreInputs {
   /** De onde veio cada premissa padrão: real (90 dias), catalog, costs ou reference. */
   source?: Record<string, 'real' | 'catalog' | 'costs' | 'reference'>;
 }
-export interface Scenario { id: number; name: string; inputs: ProjectionInputs; notes: string; created_by_name: string | null; updated_at: string }
+export interface Scenario { id: number; name: string; inputs: ProjectionInputs; notes: string; use_in_overview: boolean; created_by_name: string | null; updated_at: string }
 
 export type RemoveResult = { result: 'deleted' | 'archived'; message: string };
 export type PurgePreview = {
@@ -681,7 +681,10 @@ export type RealizedMonth = {
 export type FinanceOverview = {
   today: string;
   realized: { current: RealizedMonth; previous: RealizedMonth; series: { month: string; revenue: { total: number }; contribution: number; result: number }[] };
-  projected: { months: { month: string; revenue_cents: number; result_cents: number; subscribers: number }[]; note: string };
+  projected: {
+    months: { month: string; revenue_cents: number; result_cents: number; subscribers: number }[]; note: string;
+    source: { kind: 'base' | 'scenario'; scenario_id: number | null; scenario_name: string | null; invalid_scenario_name?: string };
+  };
   pricing: { plans: PlanPricingRow[]; target_margin_bp: number; products: ProductPricingList['summary'] };
   pending: { price_proposals: number; offers_in_review: number };
   alerts: { level: 'danger' | 'warn' | 'info'; text: string; to: string }[];

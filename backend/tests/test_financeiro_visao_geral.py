@@ -29,3 +29,29 @@ def test_price_history_lists_proposals_and_price_changes(seeded, auth, staff):
     assert {"price_proposal_created", "price_proposal_approve", "price_proposal_publish", "sku_price_changed"} <= actions
     changed = next(r for r in rows if r["action"] == "sku_price_changed")
     assert changed["changes"]["price_cents"] == [sku.price_cents, sku.price_cents + 100]
+
+
+def test_overview_uses_scenario_marked_for_overview(seeded, auth, staff):
+    client = auth(staff["financeiro"])
+    base = client.get("/api/v1/admin/finance/overview/").json()["projected"]
+    assert base["source"]["kind"] == "base"
+    inputs = client.get("/api/v1/admin/projection/defaults/").json()
+    inputs["plans"] = [{**p, "current_subscribers": 0, "new_per_month": 0} for p in inputs["plans"]]
+    inputs["plans"][0]["new_per_month"] = 50
+    a = client.post("/api/v1/admin/scenarios/", {"name": "Lançamento", "inputs": inputs, "use_in_overview": True},
+                    format="json").json()
+    proj = client.get("/api/v1/admin/finance/overview/").json()["projected"]
+    assert proj["source"] == {"kind": "scenario", "scenario_id": a["id"], "scenario_name": "Lançamento"}
+    assert proj["months"][0]["subscribers"] == 50 and "Lançamento" in proj["note"]
+
+    # marcar outro desmarca o primeiro; desmarcar volta para a base padrão
+    b = client.post("/api/v1/admin/scenarios/", {"name": "Outro", "inputs": inputs, "use_in_overview": True},
+                    format="json").json()
+    assert not client.get(f"/api/v1/admin/scenarios/{a['id']}/").json()["use_in_overview"]
+    client.patch(f"/api/v1/admin/scenarios/{b['id']}/", {"use_in_overview": False}, format="json")
+    assert client.get("/api/v1/admin/finance/overview/").json()["projected"]["source"]["kind"] == "base"
+
+    # cenário com premissas que o simulador recusa cai na base padrão, avisando
+    client.patch(f"/api/v1/admin/scenarios/{a['id']}/", {"use_in_overview": True, "inputs": {"plans": "x"}}, format="json")
+    proj = client.get("/api/v1/admin/finance/overview/").json()["projected"]
+    assert proj["source"]["kind"] == "base" and proj["source"]["invalid_scenario_name"] == "Lançamento"
