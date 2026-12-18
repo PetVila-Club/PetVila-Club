@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  adminApi, type PriceProposalData, type ProductPricingList, type ProductPricingRow, type ProductSimulation, useAdminApi,
+  adminApi, BOX_MOD_LABEL, type PriceProposalData, type ProductPricingList, type ProductPricingRow, type ProductSimulation, useAdminApi,
 } from '../api';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, useAction, useAdmin } from '../ui';
 
@@ -45,7 +45,9 @@ export default function ProductPricing() {
             <Kpi label="Abaixo da meta" value={fmt.num(data.summary.warn)} hint="preço público" tone={data.summary.warn ? 'warn' : 'ok'} />
             <Kpi label="Propostas abertas" value={fmt.num(data.summary.pending)} hint={`${data.summary.promo} em promoção · ${data.summary.without_cost} sem custo`} />
             <Kpi label="Produtos dos boxes fora da regra" value={fmt.num(data.summary.box_below ?? 0)}
-              hint={`a soma na loja precisa ficar ${fmt.pct((data.box_premium_bp ?? 3000) / 10000, 0)} acima do box · ${data.summary.in_boxes ?? 0} produtos em boxes`}
+              hint={data.box_value_basis === 'off'
+                ? `comparação desligada em Preço dos boxes · ${data.summary.in_boxes ?? 0} produtos em boxes`
+                : `a soma na loja precisa ficar ${fmt.pct((data.box_premium_bp ?? 3000) / 10000, 0)} acima do box ${data.box_value_basis === 'cheapest' || !data.box_value_basis ? '(modalidade mais barata)' : `(${BOX_MOD_LABEL[data.box_value_basis]})`} · ${data.summary.in_boxes ?? 0} produtos em boxes`}
               tone={data.summary.box_below ? 'warn' : 'ok'} />
           </div>
 
@@ -89,7 +91,7 @@ export default function ProductPricing() {
                     <tr key={r.id}>
                       <td><div className="adm-cell-title">{r.name} {!r.is_active && <Badge tone="warn">rascunho</Badge>}
                         {r.exclusive === 'box' && <Badge tone="info">só no box</Badge>}{r.exclusive === 'members' && <Badge tone="info">só membros</Badge>}</div>
-                        {r.box && <div className="adm-cell-sub">No {r.box.plans.join(', ')} {r.box.ok ? <Badge tone="ok">box vale mais</Badge> : <Badge tone="warn">box abaixo da regra</Badge>}</div>}
+                        {r.box && <div className="adm-cell-sub">No {r.box.plans.join(', ')} {data.box_value_basis === 'off' ? null : r.box.ok ? <Badge tone="ok">box vale mais</Badge> : <Badge tone="warn">box abaixo da regra</Badge>}</div>}
                         <div className="adm-cell-sub">{r.code} · {r.category}{r.brand ? ` · ${r.brand}` : ''}{r.supplier ? ` · ${r.supplier}` : ''}</div></td>
                       <td className="r">{r.cost_cents ? fmt.money(r.cost_cents) : <Badge tone="warn">sem custo</Badge>}</td>
                       <td className="r">{fmt.money(r.price_cents)}<div><Margin v={r.margins.price?.contribution} target={r.target_bp} /></div></td>
@@ -264,7 +266,8 @@ function SimulateDrawer({ row, paymentMethod, onClose, onSaved }: { row: Product
               {(sim.boxes ?? []).map((b) => (
                 <div key={b.plan} className={`adm-callout ${b.ok ? '' : 'adm-callout--warn'}`} style={{ marginBottom: '0.4rem' }}>
                   <strong>{b.plan}</strong>: com estes preços, os produtos do box somam {fmt.money(b.store_total_cents)} na loja,{' '}
-                  {(b.value_pct ?? 0) >= 0 ? '+' : ''}{fmt.pct(b.value_pct)} vs. o box de {fmt.money(b.box_price_cents)} (meta +{fmt.pct(b.premium_bp / 10000, 0)}, hoje {(b.current_value_pct ?? 0) >= 0 ? '+' : ''}{fmt.pct(b.current_value_pct)}).
+                  {(b.value_pct ?? 0) >= 0 ? '+' : ''}{fmt.pct(b.value_pct)} vs. o box {b.box_price_label ? `${b.box_price_label} ` : ''}de {fmt.money(b.box_price_cents)}
+                  {b.enabled ? <> (meta +{fmt.pct(b.premium_bp / 10000, 0)}, hoje {(b.current_value_pct ?? 0) >= 0 ? '+' : ''}{fmt.pct(b.current_value_pct)}).</> : <> (comparação desligada, só para consulta).</>}
                   {b.min_store_cents && <> Para o box chegar na meta, todos os produtos dele precisam subir {fmt.pct(b.raise_pct, 0)}: este iria para <strong>{fmt.money(b.min_store_cents)}</strong>.{' '}
                     <Btn size="sm" onClick={() => setVals((cur) => cur && raiseForBox(cur, b.min_store_cents as number))}>Usar no preço</Btn></>}
                 </div>

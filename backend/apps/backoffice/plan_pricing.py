@@ -295,16 +295,18 @@ def plan_pricing(plan, params: dict) -> dict:
                                                      f"{m['contribution_margin'] * 100:.1f}%, abaixo da meta.".replace(".", ",", 1)})
     from .box_value import box_value
 
-    store_value = box_value(plan, price_cents=price or None)
+    store_value = box_value(plan, price_cents=price or None, commitment_months=commitment)
     store_value.pop("skus", None)
-    if store_value["box_price_cents"] and store_value["store_total_cents"] and not store_value["ok"]:
+    if store_value["enabled"] and store_value["box_price_cents"] and store_value["store_total_cents"] \
+            and not store_value["ok"]:
         if store_value["lines_without_price"]:
             alerts.append({"level": "info", "text": "Valor na loja incompleto: sem produto com preço na loja em "
                                                      + ", ".join(store_value["lines_without_price"]) + "."})
         else:
             alerts.append({"level": "warn", "text": (
                 f"Valor do box na loja: os produtos somam {_brl(store_value['store_total_cents'])}, "
-                f"{_vs_box(store_value['value_pct'])}. A meta é "
+                f"{_vs_box(store_value['value_pct'])} ({store_value['box_price_label']}, "
+                f"{_brl(store_value['box_price_cents'])}). A meta é "
                 f"{store_value['premium_bp'] / 100:.0f}% ({_brl(store_value['required_cents'])}): subir os produtos do box "
                 f"em {store_value['raise_pct'] * 100:.0f}% na loja, ou rever o preço do box.")})
     for m in probe["missing"]:
@@ -347,6 +349,7 @@ def overview() -> list[dict]:
                     "contribution_margin": b["contribution_margin"] if b else None,
                     "after_allocation_margin": b["after_allocation_margin"] if b else None,
                     "store_value_pct": data["store_value"]["value_pct"], "store_value_ok": data["store_value"]["ok"],
+                    "store_value_enabled": data["store_value"]["enabled"],
                     "store_total_cents": data["store_value"]["store_total_cents"],
                     "alerts": len([a for a in data["alerts"] if a["level"] in ("danger", "warn")])})
     return out

@@ -566,12 +566,16 @@ export function uploadCommunityMedia(fields: Record<string, string>, file: File,
 export type PlanPricingRow = {
   id: number; code: string; name: string; tagline: string; price_cents: number; product_cost_cents: number;
   cost_basis: string; contribution_margin: number | null; after_allocation_margin: number | null; alerts: number;
-  store_value_pct?: number | null; store_value_ok?: boolean; store_total_cents?: number | null;
+  store_value_pct?: number | null; store_value_ok?: boolean; store_total_cents?: number | null; store_value_enabled?: boolean;
 };
-export type PlanPricingOverview = { target_margin_bp: number; box_value_premium_bp: number; plans: PlanPricingRow[] };
+/** Com qual preço do box a soma na loja é comparada: o mais barato à venda, uma modalidade fixa, ou desligado. */
+export type BoxValueBasis = 'cheapest' | '1' | '3' | '6' | '12' | 'off';
+export const BOX_MOD_LABEL: Record<string, string> = { 1: 'Mensal', 3: 'Trimestral', 6: 'Semestral', 12: 'Anual' };
+export type PlanPricingOverview = { target_margin_bp: number; box_value_premium_bp: number; box_value_basis: BoxValueBasis; plans: PlanPricingRow[] };
 /** Valor do box na loja: soma dos produtos do box no preço que o assinante vê, comparada ao preço do box. */
 export type BoxStoreValue = {
   plan: { id: number; code: string; name: string }; box_price_cents: number | null; premium_bp: number;
+  box_price_label: string | null; box_price_months: number | null; basis_mode: BoxValueBasis; enabled: boolean;
   store_total_cents: number | null; required_cents: number | null; value_pct: number | null; ok: boolean; raise_pct: number | null;
   lines: { label: string; quantity: number; products: number; unit_store_cents: number | null; store_cents: number | null; cost_basis: string }[];
   lines_without_price: string[];
@@ -630,7 +634,7 @@ export type ProductPricingList = {
   categories: { id: number; name: string; margin_target_bp: number | null; margin_min_bp: number | null; skus: number }[];
   brands: string[]; suppliers: string[];
   summary: { skus: number; danger: number; warn: number; promo: number; without_cost: number; pending: number; in_boxes?: number; box_below?: number };
-  box_premium_bp?: number;
+  box_premium_bp?: number; box_value_basis?: BoxValueBasis;
   rows: ProductPricingRow[];
 };
 export type ProductSimulation = {
@@ -639,7 +643,7 @@ export type ProductSimulation = {
   items_per_order: number; targets: { target_bp: number; min_bp: number; source: string };
   points: { key: string; label: string; price_cents: number; breakdown: PriceBreakdownData }[];
   errors: string[]; suggested_price_cents: number | null; floor_price_cents: number | null;
-  boxes?: { plan: string; box_price_cents: number | null; premium_bp: number; store_total_cents: number | null; required_cents: number | null;
+  boxes?: { plan: string; box_price_cents: number | null; premium_bp: number; box_price_label: string | null; enabled: boolean; store_total_cents: number | null; required_cents: number | null;
     value_pct: number | null; ok: boolean; current_value_pct: number | null; raise_pct: number | null; min_store_cents: number | null }[];
 };
 export type PriceProposalData = {
