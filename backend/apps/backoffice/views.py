@@ -143,6 +143,19 @@ def pricing_plans(request):
             defaults={"value": premium, "description": "Quanto a soma na loja dos produtos do box fica acima do box (bp)."})
         audit(request.user, "box_value_premium_changed", OperationalSetting.objects.get(key="box_value_premium_bp"),
               reason=str(request.data.get("reason", ""))[:500], changes={"de": before, "para": premium})
+    if request.method == "POST" and "box_value_basis" in (request.data or {}):
+        # Com qual preço do box a soma na loja é comparada, ou regra desligada (Felipe, 18/12/2026).
+        from . import box_value
+
+        mode = str(request.data.get("box_value_basis") or "")
+        if mode not in box_value.BASIS_CHOICES:
+            raise DomainError("Escolha de comparação do valor do box inválida.")
+        before = box_value.basis_mode()
+        OperationalSetting.objects.update_or_create(
+            key="box_value_basis",
+            defaults={"value": mode, "description": "Base do valor do box na loja: cheapest, 1, 3, 6, 12 ou off."})
+        audit(request.user, "box_value_basis_changed", OperationalSetting.objects.get(key="box_value_basis"),
+              reason=str(request.data.get("reason", ""))[:500], changes={"de": before, "para": mode})
     if request.method == "POST" and "target_margin_bp" in (request.data or {}):
         try:
             target = int(request.data.get("target_margin_bp"))
@@ -156,9 +169,10 @@ def pricing_plans(request):
             defaults={"value": target, "description": "Meta de margem após custos variáveis dos boxes (bp)."})
         audit(request.user, "plan_margin_target_changed", OperationalSetting.objects.get(key="plan_margin_target_bp"),
               reason=str(request.data.get("reason", ""))[:500], changes={"de": before, "para": target})
-    from .box_value import premium_bp
+    from .box_value import basis_mode, premium_bp
 
     return Response({"target_margin_bp": plan_pricing.target_margin_bp(), "box_value_premium_bp": premium_bp(),
+                     "box_value_basis": basis_mode(),
                      "plans": plan_pricing.overview()})
 
 

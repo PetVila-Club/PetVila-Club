@@ -30,10 +30,23 @@ def _make_member(user):
 # ---------------------------------------------------------------- valor do box na loja
 
 
+def _cheapest_on_sale(plan):
+    return min(r["price_cents"] for r in plan.store_price_table(plan.current_offer()) if r["price_cents"])
+
+
+def _set_basis(mode):
+    from apps.core.models import OperationalSetting
+
+    OperationalSetting.objects.update_or_create(key="box_value_basis", defaults={"value": mode})
+
+
 def test_box_value_compares_store_sum_with_box_price(seeded):
     care = _care()
     v = box_value.box_value(care)
-    assert v["box_price_cents"] == care.current_offer().price_for(1)
+    # Base padrão (Felipe, 18/12/2026): a modalidade mais barata à venda, não o Mensal.
+    assert v["basis_mode"] == "cheapest" and v["enabled"] is True
+    assert v["box_price_cents"] == _cheapest_on_sale(care) < care.current_offer().price_for(1)
+    assert v["box_price_label"] in ("Trimestral", "Semestral", "Anual")
     assert v["required_cents"] == box_value.round_up_10(v["box_price_cents"] * 1.3)
     assert v["store_total_cents"] == sum(line["store_cents"] or 0 for line in v["lines"])
     # No seed a soma na loja fica abaixo do box: a regra acusa e diz quanto os produtos precisam subir.
@@ -86,12 +99,15 @@ def test_plan_pricing_shows_store_value_and_alerts(auth, staff):
     client = auth(staff["financeiro"])
     data = client.post(f"/api/v1/admin/pricing/plans/{care.pk}/", {}, format="json").json()
     sv = data["store_value"]
-    assert sv["box_price_cents"] == data["params"]["price_cents"] and sv["ok"] is False
-    assert any("Valor do box na loja" in a["text"] for a in data["alerts"])
-    # Simular um preço de box bem menor faz o valor na loja passar da meta.
+    # A tela simula o Mensal, mas a base do valor na loja é a modalidade mais barata à venda.
+    assert data["params"]["commitment_months"] == 1
+    assert sv["box_price_cents"] == _cheapest_on_sale(care) < data["params"]["price_cents"] and sv["ok"] is False
+    assert any("Valor do box na loja" in a["text"] and sv["box_price_label"] in a["text"] for a in data["alerts"])
+    # Simular um preço de box bem menor (no Mensal) faz ele virar o mais barato e o valor na loja passar da meta.
     cheap = data["store_value"]["store_total_cents"] // 2
     sim = client.post(f"/api/v1/admin/pricing/plans/{care.pk}/", {"price_cents": cheap}, format="json").json()
     assert sim["store_value"]["box_price_cents"] == cheap and sim["store_value"]["ok"] is True
+    assert sim["store_value"]["box_price_label"] == "Mensal"
     overview = client.get("/api/v1/admin/pricing/plans/").json()
     row = next(p for p in overview["plans"] if p["code"] == "care")
     assert row["store_value_ok"] is False and row["store_total_cents"] == sv["store_total_cents"]
@@ -112,6 +128,48 @@ def test_product_pricing_flags_box_products_and_simulates(auth, staff):
     box = sim["boxes"][0]
     assert box["plan"] in row["box"]["plans"]
     assert box["value_pct"] > box["current_value_pct"] and box["min_store_cents"] == row["box"]["min_store_cents"]
+
+
+def test_cheapest_ignores_modalities_off_the_store(seeded):
+    care = _care()
+    offer = care.current_offer()
+    table = care.store_price_table(offer)
+    cheapest = min(table, key=lambda r: r["price_cents"])
+    care.hidden_commitments = [cheapest["commitment_months"]]
+    care.save()
+    v = box_value.box_value(care)
+    assert v["box_price_cents"] > cheapest["price_cents"]
+    assert v["box_price_cents"] == min(r["price_cents"] for r in care.store_price_table(offer))
+
+
+def test_basis_can_be_a_fixed_modality_or_off(seeded):
+    care = _care()
+    _set_basis("1")
+    v = box_value.box_value(care)
+    assert v["box_price_cents"] == care.current_offer().price_for(1) and v["box_price_label"] == "Mensal"
+    _set_basis("off")
+    off = box_value.box_value(care)
+    # Desligada: a soma segue para consulta, mas nada fica "abaixo da regra" nem pede alta de preço.
+    assert off["enabled"] is False and off["ok"] is True and off["raise_pct"] is None and off["required_cents"] is None
+    assert off["store_total_cents"] == v["store_total_cents"]
+    rules = box_value.sku_box_rules()
+    assert rules and all(r["ok"] and not r["raise_pct"] for r in rules.values())
+
+
+def test_basis_is_editable_and_audited(auth, staff):
+    from apps.core.models import AuditLog
+
+    client = auth(staff["financeiro"])
+    r = client.post("/api/v1/admin/pricing/plans/", {"box_value_basis": "off", "reason": "vou acompanhar"}, format="json")
+    assert r.status_code == 200, r.content
+    assert r.json()["box_value_basis"] == "off" and box_value.basis_mode() == "off"
+    assert AuditLog.objects.filter(action="box_value_basis_changed").exists()
+    care = _care()
+    data = client.post(f"/api/v1/admin/pricing/plans/{care.pk}/", {}, format="json").json()
+    assert not any("Valor do box na loja" in a["text"] for a in data["alerts"])
+    products = client.get("/api/v1/admin/pricing/products/").json()
+    assert products["box_value_basis"] == "off" and products["summary"]["box_below"] == 0
+    assert client.post("/api/v1/admin/pricing/plans/", {"box_value_basis": "2"}, format="json").status_code == 400
 
 
 # ---------------------------------------------------------------- exclusividades

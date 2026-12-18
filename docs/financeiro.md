@@ -112,8 +112,11 @@ Simular nunca muda preço, custo ou assinatura.
 ## Valor do box na loja e exclusividades (17/12/2026)
 
 - **Regra**: a soma, na loja, dos produtos de um box (no preço que o assinante vê: preço de membro, sem promoção) tem que
-  ficar pelo menos X% acima do preço mensal do box. X fica em Financeiro › Preço dos boxes › "Valor na loja" (padrão 30%,
+  ficar pelo menos X% acima do preço do box. X fica em Financeiro › Preço dos boxes › "Valor na loja" (padrão 30%,
   `box_value_premium_bp`). Código em `apps/backoffice/box_value.py`.
+- Preço do box usado na comparação (18/12/2026, `box_value_basis`, no mesmo botão "Valor na loja"): padrão a modalidade
+  mais barata por mês entre as ligadas na loja; dá para fixar Mensal/Trimestral/Semestral/Anual ou desligar a regra
+  (a soma na loja continua aparecendo, sem alertas nem selo "box abaixo da regra"). Mudança fica na auditoria.
 - Produtos de cada vaga: os mesmos do custo do box (escolhidos com estoque > em estoque > cadastro). Valor da vaga = média
   dos preços × quantidade. Exclusivo do box não tem preço na loja e fica fora da soma.
 - Preço dos boxes mostra o card "Valor do box na loja" e alerta; Preço dos produtos marca os produtos dos boxes, tem o

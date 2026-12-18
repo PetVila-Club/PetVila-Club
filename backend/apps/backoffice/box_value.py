@@ -2,13 +2,16 @@
 
 Regra: se o assinante procurar na loja os produtos que recebeu no box, a soma dos preços tem que ficar claramente
 acima do que ele paga pelo box. "Claramente" é a meta configurável `box_value_premium_bp` (padrão 30%): a soma na
-loja precisa ser pelo menos o preço mensal do box + 30%.
+loja precisa ser pelo menos o preço do box + 30%.
 
 Como a conta é feita, sem cadastro paralelo:
 - produtos de cada vaga: os mesmos que o custo do box usa (escolhidos com estoque > em estoque > cadastro);
 - preço de cada produto: o que o assinante vê na loja, sem promoção (preço de membro, ou o público se não houver);
 - valor da vaga: média desses preços × quantidade da vaga. Exclusivo do box não tem preço na loja e fica fora;
-- preço do box: o Mensal da oferta publicada (o mais caro; se a regra vale nele, vale nas outras modalidades).
+- preço do box: escolhido no /admin (setting `box_value_basis`, Felipe, 18/12/2026). Padrão "cheapest": o mais barato
+  por mês entre as modalidades à venda na loja, que é o que paga o assinante que mais economiza (se a regra vale nele,
+  vale em todas). Também dá para fixar uma modalidade ("1", "3", "6", "12") ou desligar a regra ("off"): desligada, a
+  soma na loja continua aparecendo para consulta, mas nada é marcado como abaixo da meta.
 
 Quando a soma não chega na meta, a sugestão é subir todos os produtos do box na mesma proporção, o que mantém a
 relação de preço entre eles. Só calcula: nenhum preço muda sozinho (o preço muda pela proposta de preço).
@@ -21,6 +24,8 @@ import math
 from apps.core.services import get_setting
 
 DEFAULT_PREMIUM_BP = 3000
+DEFAULT_BASIS = "cheapest"
+BASIS_CHOICES = ("cheapest", "1", "3", "6", "12", "off")
 
 
 def premium_bp() -> int:
@@ -28,6 +33,11 @@ def premium_bp() -> int:
         return int(get_setting("box_value_premium_bp", DEFAULT_PREMIUM_BP))
     except (TypeError, ValueError):
         return DEFAULT_PREMIUM_BP
+
+
+def basis_mode() -> str:
+    value = str(get_setting("box_value_basis", DEFAULT_BASIS) or DEFAULT_BASIS)
+    return value if value in BASIS_CHOICES else DEFAULT_BASIS
 
 
 def round_up_10(cents: float) -> int:
@@ -47,19 +57,49 @@ def store_price(row: dict) -> int | None:
     return row["price_cents"]
 
 
-def box_price(plan) -> int | None:
+COMMITMENT_LABELS = {1: "Mensal", 3: "Trimestral", 6: "Semestral", 12: "Anual"}
+
+
+def box_price_basis(plan, *, price_cents: int | None = None, commitment_months: int | None = None,
+                    mode: str | None = None) -> dict | None:
+    """Preço do box usado na comparação, conforme a escolha no /admin.
+
+    "cheapest" (ou "off", que só informa): o menor preço por mês entre as modalidades ligadas para a loja (todas as
+    da oferta se nenhuma estiver ligada). "1"/"3"/"6"/"12": aquela modalidade. `price_cents` com `commitment_months`
+    troca o preço daquela modalidade (simulação na tela de preço do box).
+    """
+    mode = mode or basis_mode()
     offer = plan.current_offer()
-    if not offer:
+    prices: dict[int, int] = {}
+    if offer:
+        if mode.isdigit():
+            months = int(mode)
+            prices = {months: offer.price_for(months)} if offer.price_for(months) else {}
+        else:
+            table = plan.store_price_table(offer) or offer.price_table() or [
+                {"commitment_months": 1, "price_cents": offer.price_cents}]
+            prices = {r["commitment_months"]: r["price_cents"] for r in table if r["price_cents"]}
+    if price_cents and commitment_months and (not mode.isdigit() or int(mode) == commitment_months):
+        prices[commitment_months] = price_cents
+    if not prices:
         return None
-    if offer.price_for(1):
-        return offer.price_for(1)
-    prices = [offer.price_for(m) for m in (3, 6, 12) if offer.price_for(m)]
-    return max(prices) if prices else None
+    months = min(prices, key=lambda m: (prices[m], -m))
+    return {"commitment_months": months, "label": COMMITMENT_LABELS.get(months, f"{months} meses"),
+            "price_cents": prices[months]}
 
 
-def box_value(plan, *, price_cents: int | None = None, overrides: dict[int, int] | None = None, stock=None) -> dict:
+def box_price(plan) -> int | None:
+    basis = box_price_basis(plan)
+    return basis["price_cents"] if basis else None
+
+
+def box_value(plan, *, price_cents: int | None = None, commitment_months: int | None = None,
+              overrides: dict[int, int] | None = None, stock=None) -> dict:
     """Soma na loja dos produtos do box comparada ao preço do box.
 
+    O box entra pelo preço escolhido em `box_value_basis` (padrão: a modalidade mais barata à venda na loja).
+    `price_cents` + `commitment_months` simula o preço de uma modalidade (a base continua a escolhida);
+    `price_cents` sozinho compara com esse preço direto.
     `overrides` troca o preço de loja de SKUs (simulação de preço de um produto); `stock` reaproveita um retrato
     do estoque já calculado.
     """
@@ -67,7 +107,13 @@ def box_value(plan, *, price_cents: int | None = None, overrides: dict[int, int]
 
     overrides = overrides or {}
     premium = premium_bp()
-    price = price_cents or box_price(plan)
+    mode = basis_mode()
+    enabled = mode != "off"
+    if price_cents and not commitment_months:
+        base = {"commitment_months": None, "label": "preço simulado", "price_cents": price_cents}
+    else:
+        base = box_price_basis(plan, price_cents=price_cents, commitment_months=commitment_months, mode=mode)
+    price = base["price_cents"] if base else None
     comp = plan.current_composition()
     data = stock if stock is not None else (composition_stock(comp) if comp else None)
     lines, total, missing, skus = [], 0, [], {}
@@ -90,12 +136,14 @@ def box_value(plan, *, price_cents: int | None = None, overrides: dict[int, int]
             skus[r["sku_id"]] = {"name": r["name"], "store_cents": v}
         lines.append({"label": ls["label"], "quantity": qty, "products": len(priced), "unit_store_cents": unit,
                       "store_cents": line_total if unit is not None else None, "cost_basis": ls["cost_basis"]})
-    required = round_up_10(price * (10000 + premium) / 10000) if price else None
-    ok = bool(price and total and total >= required and not missing)
-    uplift = (required / total) if (price and total and total < required) else None
+    required = round_up_10(price * (10000 + premium) / 10000) if (price and enabled) else None
+    ok = (not enabled) or bool(price and total and total >= required and not missing)
+    uplift = (required / total) if (required and total and total < required) else None
     return {
         "plan": {"id": plan.pk, "code": plan.code, "name": plan.name},
-        "box_price_cents": price, "premium_bp": premium,
+        "box_price_cents": price, "box_price_label": base["label"] if base else None,
+        "box_price_months": base["commitment_months"] if base else None, "basis_mode": mode,
+        "enabled": enabled, "premium_bp": premium,
         "store_total_cents": total or None, "required_cents": required,
         "value_pct": ((total - price) / price) if (price and total) else None,
         "ok": ok, "raise_pct": (uplift - 1) if uplift else None,
@@ -120,7 +168,8 @@ def sku_box_rules(plans=None) -> dict[int, dict]:
         for sku_id, info in v["skus"].items():
             rule = out.setdefault(sku_id, {"plans": [], "min_store_cents": None, "ok": True, "raise_pct": None,
                                            "premium_bp": v["premium_bp"]})
-            rule["plans"].append({"id": plan.pk, "name": plan.name, "ok": v["ok"], "value_pct": v["value_pct"]})
+            rule["plans"].append({"id": plan.pk, "name": plan.name, "ok": v["ok"], "value_pct": v["value_pct"],
+                                  "box_price_cents": v["box_price_cents"], "box_price_label": v["box_price_label"]})
             if v["raise_pct"]:
                 need = round_up_10(info["store_cents"] * (1 + v["raise_pct"]))
                 rule["min_store_cents"] = max(rule["min_store_cents"] or 0, need)
