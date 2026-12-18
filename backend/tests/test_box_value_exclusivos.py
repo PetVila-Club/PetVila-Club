@@ -227,3 +227,23 @@ def test_admin_saves_exclusivity_on_sku(auth, staff):
     assert r.status_code == 200, r.content
     s.refresh_from_db()
     assert s.purpose == "members" and s.exclusive == "members"
+
+
+def test_solo_price_suggestion_reaches_the_goal_and_is_stable(auth, staff):
+    """Bug de 18/12/2026: usar a sugestão no preço e o aviso continuar pedindo mais (R$ 42,40 → R$ 49,90)."""
+    client = auth(staff["financeiro"])
+    row = client.get("/api/v1/admin/pricing/products/", {"box": "below"}).json()["rows"][0]
+    sku = SKU.objects.get(pk=row["id"])
+    box = client.post(f"/api/v1/admin/pricing/products/{sku.pk}/simulate/",
+                      {"price_cents": sku.price_cents, "member_price_cents": None}, format="json").json()["boxes"][0]
+    assert box["ok"] is False and box["solo_store_cents"] > sku.price_cents
+    # Usar o preço sugerido para este produto sozinho: o box chega na meta.
+    sim = client.post(f"/api/v1/admin/pricing/products/{sku.pk}/simulate/",
+                      {"price_cents": box["solo_store_cents"], "member_price_cents": None}, format="json").json()
+    after = next(b for b in sim["boxes"] if b["plan"] == box["plan"])
+    assert after["ok"] is True and after["solo_store_cents"] is None
+    # Salvo o preço, o aviso do produto some (não pede outra alta em cima da anterior).
+    sku.price_cents, sku.member_price_cents = box["solo_store_cents"], None
+    sku.save()
+    rules = box_value.sku_box_rules()
+    assert all(p["ok"] for p in rules[sku.pk]["plans"] if p["name"] == box["plan"])

@@ -644,7 +644,7 @@ export type ProductSimulation = {
   points: { key: string; label: string; price_cents: number; breakdown: PriceBreakdownData }[];
   errors: string[]; suggested_price_cents: number | null; floor_price_cents: number | null;
   boxes?: { plan: string; box_price_cents: number | null; premium_bp: number; box_price_label: string | null; enabled: boolean; store_total_cents: number | null; required_cents: number | null;
-    value_pct: number | null; ok: boolean; current_value_pct: number | null; raise_pct: number | null; min_store_cents: number | null }[];
+    value_pct: number | null; ok: boolean; current_value_pct: number | null; raise_pct: number | null; min_store_cents: number | null; solo_store_cents: number | null }[];
 };
 export type PriceProposalData = {
   id: number; sku_id: number; sku_code: string; sku_name: string; status: string; status_label: string;
