@@ -65,6 +65,15 @@ export default function Projection() {
     }, 'Cenário salvo');
   };
 
+  const current = scenarioId ? scenarios.data?.find((s) => s.id === scenarioId) : undefined;
+  const toggleOverview = () => {
+    if (!current) return;
+    run(async () => {
+      await adminApi.patch(`/scenarios/${current.id}/`, { use_in_overview: !current.use_in_overview });
+      scenarios.reload();
+    }, current.use_in_overview ? 'A Visão geral voltou para a base padrão' : 'A Visão geral passa a usar este cenário');
+  };
+
   const load = (id: string) => {
     if (!id) {
       setScenarioId(null);
@@ -97,9 +106,12 @@ export default function Projection() {
         actions={<>
           <select value={scenarioId ?? ''} onChange={(e) => load(e.target.value)} aria-label="Cenário">
             <option value="">Dados atuais (sem salvar)</option>
-            {scenarios.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {scenarios.data?.map((s) => <option key={s.id} value={s.id}>{s.name}{s.use_in_overview ? ' (na Visão geral)' : ''}</option>)}
           </select>
           <Btn onClick={saveAs} busy={busy}>Salvar cenário</Btn>
+          {current && (
+            <Btn onClick={toggleOverview} busy={busy}>{current.use_in_overview ? 'Tirar da Visão geral' : 'Usar na Visão geral'}</Btn>
+          )}
           <select value={inputs.horizon_months} onChange={(e) => set({ horizon_months: Number(e.target.value) })} aria-label="Horizonte">
             {[6, 12, 18, 24, 36].map((h) => <option key={h} value={h}>{h} meses</option>)}
           </select>
