@@ -298,7 +298,16 @@ class AdminProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = ["id", "name", "slug", "category", "category_name", "in_store_menu",
                   "short_description", "description", "conservation", "image_url", "picture", "images", "is_active",
-                  "is_recurring_food", "brand", "supplier", "skus", "updated_at"]
+                  "is_recurring_food", "recurring_frequencies", "brand", "supplier", "skus", "updated_at"]
+
+    def validate_recurring_frequencies(self, value):
+        from apps.catalog.models import FOOD_FREQUENCY_LABELS
+
+        if not isinstance(value, list) or any(isinstance(v, bool) or v not in FOOD_FREQUENCY_LABELS for v in value):
+            raise serializers.ValidationError("Escolha entre quinzenal (14 dias), todo mês (30) e a cada 60 dias.")
+        if not value:
+            raise serializers.ValidationError("Marque ao menos uma frequência para a recorrência.")
+        return sorted(set(value))
 
     def get_images(self, obj):
         imgs = [{"id": i.pk, "url": i.image.url} for i in obj.images.all() if i.image]

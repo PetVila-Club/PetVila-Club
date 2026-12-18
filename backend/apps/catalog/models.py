@@ -2,6 +2,15 @@ from django.db import models
 
 from apps.core.models import TimeStampedModel
 
+# Ração recorrente: frequências que cada ração pode oferecer (dias entre entregas). 14 = quinzenal no Asaas
+# (BIWEEKLY, a cada 14 dias), 30 = mensal, 60 = a cada 60 dias (BIMONTHLY).
+FOOD_FREQUENCY_LABELS = {14: "Quinzenal (a cada 14 dias)", 30: "Todo mês", 60: "A cada 60 dias"}
+DEFAULT_FOOD_FREQUENCIES = [30]
+
+
+def default_food_frequencies() -> list[int]:
+    return list(DEFAULT_FOOD_FREQUENCIES)
+
 
 class DogSize(models.TextChoices):
     PEQUENO = "pequeno", "Pequeno"
@@ -185,6 +194,9 @@ class Product(TimeStampedModel):
     is_recurring_food = models.BooleanField(
         "pode virar pedido recorrente", default=False,
         help_text="Ração: ao pôr no carrinho, o cliente escolhe receber todo mês com o desconto de recorrência.")
+    recurring_frequencies = models.JSONField(
+        "frequências da recorrência", default=default_food_frequencies, blank=True,
+        help_text="Dias entre entregas que o cliente pode escolher: 14 (quinzenal), 30 (mensal), 60.")
     is_originals = models.BooleanField("PetVila Originals", default=False)
     brand = models.CharField("marca", max_length=80, blank=True)
     supplier = models.CharField("fornecedor", max_length=120, blank=True)
@@ -196,6 +208,17 @@ class Product(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+    @property
+    def offered_frequencies(self) -> list[int]:
+        """Frequências válidas desta ração, em ordem (mensal quando nada válido foi marcado)."""
+        valid = sorted({f for f in (self.recurring_frequencies or []) if f in FOOD_FREQUENCY_LABELS})
+        return valid or list(DEFAULT_FOOD_FREQUENCIES)
+
+    @property
+    def default_frequency(self) -> int:
+        offered = self.offered_frequencies
+        return 30 if 30 in offered else offered[0]
 
     @property
     def picture(self) -> str:

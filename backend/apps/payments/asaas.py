@@ -190,7 +190,8 @@ class FakeAsaasClient:
     def create_subscription(self, *, customer, billing_type, value_cents, next_due_date, cycle, description, external_reference,
                             callback_url="") -> dict:
         sid = self._id("sub")
-        self.calls.append(("create_subscription", {"id": sid, "value_cents": value_cents, "callback_url": callback_url}))
+        self.calls.append(("create_subscription", {"id": sid, "value_cents": value_cents, "callback_url": callback_url,
+                                                   "cycle": cycle}))
         first = self._payment(customer=customer, billing_type=billing_type, value_cents=value_cents, due_date=next_due_date,
                               description=description, external_reference=external_reference, subscription=sid)
         self._first_payments = getattr(self, "_first_payments", {})

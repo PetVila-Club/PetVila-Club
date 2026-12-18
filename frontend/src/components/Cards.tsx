@@ -3,6 +3,7 @@ import type { Plan, ProductSummary } from '../api/types';
 import { useAuth } from '../lib/auth';
 import { departmentOf, hueFor, productLabel } from '../lib/departments';
 import { money } from '../lib/format';
+import { recurringFlag } from '../lib/foodFrequency';
 import { DogArt } from './Brand';
 import { PromoPrice, PromoTag } from './PromoPrice';
 import './cards.css';
@@ -43,7 +44,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
             {promo && <PromoTag off={promo.off_pct} />}
             {boxOnly && <span className="flag flag--excl">Só no box</span>}
             {membersOnly && <span className="flag flag--excl">Exclusivo para membros</span>}
-            {product.is_recurring_food && <span className="flag">Receba todo mês</span>}
+            {product.is_recurring_food && <span className="flag">{recurringFlag(product.recurring_frequencies)}</span>}
             {!product.sellable && !boxOnly && <span className="flag flag--off">Esgotado</span>}
           </div>
         </div>

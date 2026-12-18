@@ -154,6 +154,8 @@ class QuoteLine:
             "available": self.sku.available_quantity(),
             # Ração que pode virar pedido recorrente mensal: preço por unidade com o desconto de recorrência.
             "recurring_unit_price_cents": recurring_unit_price(self.sku, self.member) if recurring_eligible(self.sku) else None,
+            # Frequências que esta ração oferece na recorrência (dias: 14, 30, 60), escolhidas no /admin.
+            "recurring_frequencies": self.sku.product.offered_frequencies if recurring_eligible(self.sku) else [],
         }
 
 

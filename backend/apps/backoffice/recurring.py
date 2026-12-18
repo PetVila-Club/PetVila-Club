@@ -5,7 +5,6 @@ A ração vira pedido recorrente mensal no carrinho da loja. O desconto é um pa
 """
 from __future__ import annotations
 
-from django.db.models import Count, Sum
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
@@ -41,11 +40,14 @@ def _payload(request) -> dict:
             "recurring_price_cents": recurring, "recurring_member_price_cents": recurring_member,
             "cost_cents": sku.cost_cents, "recurring_margin": _margin(recurring, sku.cost_cents),
             "recurring_member_margin": _margin(recurring_member, sku.cost_cents),
+            "frequencies": sku.product.offered_frequencies,
         })
     live = Subscription.objects.filter(kind=Subscription.Kind.FOOD,
                                        status__in=[Subscription.Status.ACTIVE, Subscription.Status.PAST_DUE,
                                                    Subscription.Status.PAUSED, Subscription.Status.PENDING])
-    totals = live.filter(status=Subscription.Status.ACTIVE).aggregate(n=Count("id"), mrr=Sum("price_cents"))
+    active = list(live.filter(status=Subscription.Status.ACTIVE).values_list("price_cents", "frequency_days"))
+    # Receita por mês: quinzenal conta ~2,1 entregas por mês; a cada 60 dias, meia.
+    totals = {"n": len(active), "mrr": int(sum(p * 30 / (f or 30) for p, f in active))}
     return {
         "discount_rate": recurring_discount_rate(),
         "with_member_price": bool(get_setting(STACK_KEY)),
