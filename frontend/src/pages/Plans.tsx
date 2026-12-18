@@ -8,9 +8,11 @@ import { PlanCard } from '../components/Cards';
 import { Alert, Spinner } from '../components/common';
 import { CampaignPromoNote } from '../components/CampaignInvite';
 import { useApi } from '../lib/useApi';
+import { ClubCalculator, useClubAdvantage } from '../components/ClubCalculator';
 
 export default function Plans() {
   const { data, loading, error } = useApi<Plan[]>('/plans/');
+  const advantage = useClubAdvantage();
 
   return (
     <>
@@ -23,6 +25,7 @@ export default function Plans() {
       {loading && <Spinner />}
       {error && <Alert tone="error">{error.message}</Alert>}
       {data && <div className="grid grid--3">{data.map((p) => <PlanCard key={p.code} plan={p} />)}</div>}
+      {advantage && <ClubCalculator data={advantage} />}
       {data && data.some((p) => p.offer) && <PriceTable plans={data} />}
       <p className="small muted" style={{ marginTop: '1.5rem' }}>A curadoria respeita as restrições declaradas de cada cão, mas não substitui orientação veterinária.</p>
     </div>

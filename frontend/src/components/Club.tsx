@@ -4,6 +4,7 @@ import { useAuth } from '../lib/auth';
 import { money } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { BoxArt } from './Brand';
+import { useClubAdvantage } from './ClubCalculator';
 import './club.css';
 
 const BENEFITS = [
@@ -27,7 +28,10 @@ export function ClubBand() {
             <li key={b.title}><strong>{b.title}</strong><span>{b.copy}</span></li>
           ))}
         </ul>
-        <Link to="/planos" className="btn btn--brand">Conhecer os boxes</Link>
+        <div className="btn-row">
+          <Link to="/planos" className="btn btn--brand">Conhecer os boxes</Link>
+          <Link to="/planos#calculadora" className="ccalc-teaser" style={{ color: 'inherit' }}>Calcular minha economia ↗</Link>
+        </div>
       </div>
       <div className="club-band__plans">
         {plans.data?.map((p) => (
@@ -45,6 +49,8 @@ export function ClubBand() {
 /** Caixa compacta na página de produto: quanto o membro paga e como virar membro. */
 export function ClubNote({ listCents, memberCents, promo = false }: { listCents: number | null; memberCents: number | null; promo?: boolean }) {
   const { user } = useAuth();
+  const adv = useClubAdvantage();
+  const calc = adv?.show_in_product ? <Link to="/planos#calculadora">Calcular quanto economizo no mês</Link> : null;
   if (user?.is_member) {
     if (promo) return null; // a promoção ficou abaixo do preço de membro: é ela que está valendo
     return memberCents ? <p className="club-note club-note--on">Você é membro: o preço de membro já está aplicado.</p> : null;
@@ -52,16 +58,21 @@ export function ClubNote({ listCents, memberCents, promo = false }: { listCents:
   if (!memberCents || listCents === null || memberCents >= listCents) {
     return (
       <div className="club-note">
-        <p><strong>Membros do Club</strong> pagam preço de membro em produtos selecionados da loja.</p>
+        <p><strong>Membros do Club</strong> pagam preço de membro em produtos selecionados da loja{adv?.shipping.per_order_cents ? ' e têm frete grátis' : ''}.</p>
         <Link to="/planos">Conhecer o Club</Link>
+        {calc}
       </div>
     );
   }
   return (
     <div className="club-note">
       <p className="club-note__price"><b>{money(memberCents)}</b> para membros do Club</p>
-      <p className="small">Assine um box do Club e pague o preço de membro neste e em outros produtos.</p>
+      <p className="small">
+        Assine um box do Club e pague o preço de membro neste e em outros produtos
+        {adv?.shipping.per_order_cents ? ', com frete grátis nas compras da loja' : ''}. Aqui são {money(listCents - memberCents)} a menos.
+      </p>
       <Link to="/planos">Conhecer o Club</Link>
+      {calc}
     </div>
   );
 }
@@ -95,6 +106,7 @@ export function ClubCartOffer({ quote, food, compact = false }: { quote?: Quote 
     ? 'Com o Club, a sua ração todo mês sai ainda mais barata.'
     : (offer.department_slug && HOOK[offer.department_slug]) || 'Faça parte do Club e pague preço de membro.';
   const rate = Math.round((food?.discount_rate ?? 0) * 100);
+  const freight = quote?.club_advantage?.shipping_cents ?? 0;
 
   return (
     <section className={`club-offer ${compact ? 'club-offer--compact' : ''}`} aria-labelledby="club-offer-title">
@@ -115,11 +127,14 @@ export function ClubCartOffer({ quote, food, compact = false }: { quote?: Quote 
           <span className="club-offer__save">Mais {money(foodSavings)} de economia por mês na ração</span>
         </div>
       )}
-      {savings > 0 && (
+      {(savings > 0 || freight > 0) && (
         <div className="club-offer__deal">
-          <span>{food ? 'Compra única com preço de membro' : 'Este pedido com preço de membro'}</span>
-          <span className="club-offer__prices"><s>{money(now)}</s> <b>{money(quote?.member_merchandise_cents)}</b></span>
-          <span className="club-offer__save">Você economiza {money(savings)} já nesta compra</span>
+          <span>{food ? 'Compra única no Club' : 'Este pedido no Club'}</span>
+          {savings > 0 && <span className="club-offer__prices"><s>{money(now)}</s> <b>{money(quote?.member_merchandise_cents)}</b></span>}
+          {freight > 0 && (
+            <span className="club-offer__funnel-row"><span>Frete grátis do Club</span><span><s>{money(freight)}</s> <b>Grátis</b></span></span>
+          )}
+          <span className="club-offer__save">Você economiza {money(savings + freight)} já nesta compra</span>
         </div>
       )}
       {!compact && (cheaper.length > 0 || foodCheaper.length > 0) && (
@@ -136,8 +151,25 @@ export function ClubCartOffer({ quote, food, compact = false }: { quote?: Quote 
         <Link to={`/assinar/${offer.plan_code}?carrinho=1`} className="btn btn--brand">
           {food ? 'Assinar o Club e levar a ração' : savings > 0 ? `Assinar e levar por ${money(quote?.member_merchandise_cents)}` : `Assinar o ${offer.plan_name}`}
         </Link>
-        <span className="small">{offer.plan_name}: a partir de {money(offer.from_price_cents)} por mês, por cão, com frete grátis. <Link to="/planos">Comparar planos</Link></span>
+        <span className="small">{offer.plan_name}: a partir de {money(offer.from_price_cents)} por mês, por cão, com frete grátis. <Link to="/planos">Comparar planos</Link> · <Link to="/planos#calculadora">Calcular a economia no mês</Link></span>
       </div>
     </section>
+  );
+}
+
+/**
+ * Vantagem de ser da Vila neste pedido, para quem já é membro: preço de membro e frete grátis do Club somados.
+ * Reforça, na hora de pagar, por que vale continuar no Club. Some quando não há economia.
+ */
+export function ClubGain({ quote }: { quote?: Quote | null }) {
+  const adv = quote?.club_advantage;
+  const config = useClubAdvantage();
+  if (!adv || !adv.member || adv.total_cents <= 0 || (config && !config.show_in_cart)) return null;
+  return (
+    <div className="club-gain club-gain--on" role="note">
+      <span className="club-gain__title"><span>Sendo da Vila, você economiza</span><b>{money(adv.total_cents)}</b></span>
+      {adv.price_cents > 0 && <span className="club-gain__row"><span>Preço de membro</span><span>− {money(adv.price_cents)}</span></span>}
+      {adv.shipping_cents > 0 && <span className="club-gain__row"><span>Frete grátis do Club</span><span>− {money(adv.shipping_cents)}</span></span>}
+    </div>
   );
 }

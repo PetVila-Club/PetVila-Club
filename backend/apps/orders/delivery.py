@@ -88,6 +88,29 @@ def quote_delivery(cep: str | None, items: list[tuple], *, merchandise_cents: in
                     free_rule=rule.name if rule else "")
 
 
+def price_for(delivery: Delivery, *, cep: str | None, merchandise_cents: int, member: bool) -> int | None:
+    """Quanto a mesma entrega (mesma opção escolhida) custaria para um membro do Club ou para quem não é.
+
+    Reaplica as regras de frete grátis sobre a cotação já feita, sem chamar o Melhor Envio de novo. Serve para
+    mostrar no carrinho/checkout o frete que o Club deixa de cobrar. None quando ainda não há frete calculado.
+    """
+    from .free_shipping import active_rules, matching_rule
+
+    digits = cep_digits(cep)
+    if not delivery.provider or delivery.problem or len(digits) != 8:
+        return None
+    if delivery.provider == "melhorenvio":
+        if delivery.chosen is None:
+            return None
+        full = delivery.chosen.full_price_cents
+        cheapest = full == min(o.full_price_cents for o in delivery.options)
+    else:
+        full, cheapest = delivery.quoted_cents, True
+    rule = matching_rule(active_rules(), quote_cents=full, cheapest=cheapest, merchandise_cents=merchandise_cents,
+                         cep=digits, member=member)
+    return 0 if rule else full
+
+
 def check_served(cep: str | None) -> str:
     """Mensagem de problema se não há como entregar no CEP (boxes e ração), ou "" se atende."""
     from apps.logistics import shipping as me_shipping
