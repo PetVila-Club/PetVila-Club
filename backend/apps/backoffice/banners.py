@@ -34,6 +34,44 @@ def autoplay_seconds() -> int:
     return value if value >= 3 else 0
 
 
+PROMO_MENU_KEY = "store_promo_menu"
+PROMO_VISIBILITY = {
+    "auto": "Só quando houver produto em promoção",
+    "always": "Sempre",
+    "off": "Nunca (esconder o link)",
+}
+PROMO_MENU_DEFAULT = {
+    "label": "Promoções",
+    "visibility": "auto",
+    "title": "Promoções",
+    "emphasis": "da Vila.",
+    "intro": "Por tempo limitado",
+    "description": "Todos os produtos com preço promocional, num lugar só. Quando a promoção acaba, o produto sai daqui.",
+}
+PROMO_MENU_LIMITS = {"label": 30, "title": 60, "emphasis": 60, "intro": 60, "description": 300}
+
+
+def promo_menu() -> dict:
+    """Link Promoções do menu/rodapé da loja e cabeçalho padrão da vitrine, com o padrão onde não foi editado."""
+    saved = get_setting(PROMO_MENU_KEY, {}) or {}
+    data = dict(PROMO_MENU_DEFAULT)
+    if isinstance(saved, dict):
+        data.update({k: v for k, v in saved.items() if k in PROMO_MENU_DEFAULT and isinstance(v, str)})
+    if data["visibility"] not in PROMO_VISIBILITY:
+        data["visibility"] = "auto"
+    if not data["label"].strip():
+        data["label"] = PROMO_MENU_DEFAULT["label"]
+    return data
+
+
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+def public_promo_menu(request):
+    """Texto do link Promoções, quando ele aparece (auto/always/off) e o cabeçalho padrão da vitrine."""
+    return Response(promo_menu())
+
+
 def status_of(banner: HomeBanner, now=None) -> tuple[str, str]:
     now = now or timezone.now()
     if not banner.is_active:
@@ -216,6 +254,8 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
         departments = [{"slug": c.slug, "name": c.name, **dept_counts.get(c.slug, {"total": 0, "live": 0})}
                        for c in Category.objects.filter(parent__isnull=True, show_in_store=True, is_archived=False)]
         return Response({"autoplay_seconds": autoplay_seconds(), "autoplay_choices": AUTOPLAY_CHOICES,
+                         "promo_menu": promo_menu(),
+                         "promo_visibility_choices": [{"value": k, "label": v} for k, v in PROMO_VISIBILITY.items()],
                          "sections": [{"value": v, "label": l, **counts[v]} for v, l in HomeBanner.Section.choices],
                          "departments": departments,
                          "all_store": dept_counts.get("", {"total": 0, "live": 0}),
@@ -342,6 +382,29 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
         obj, _ = OperationalSetting.objects.update_or_create(
             key=AUTOPLAY_KEY, defaults={"value": seconds, "description": DEFAULT_SETTINGS[AUTOPLAY_KEY][1]})
         audit(request.user, "setting_changed", obj, changes={"value": seconds})
+        return self._listing(*self._scope(request.data))
+
+    @action(detail=False, methods=["post"], url_path="promo-menu")
+    def save_promo_menu(self, request):
+        """{"label", "visibility", "title", "emphasis", "intro", "description"}: link Promoções do menu e
+        cabeçalho padrão da vitrine. Campo vazio volta ao padrão (menos destaque e frase, que podem ficar vazios)."""
+        data = promo_menu()
+        for key, limit in PROMO_MENU_LIMITS.items():
+            if key in request.data:
+                value = str(request.data.get(key) or "").strip()
+                if len(value) > limit:
+                    raise DomainError(f"Texto longo demais (máximo {limit} caracteres).")
+                data[key] = value
+        if "visibility" in request.data:
+            if request.data["visibility"] not in PROMO_VISIBILITY:
+                raise DomainError("Escolha quando o link aparece.")
+            data["visibility"] = request.data["visibility"]
+        for key in ("label", "title"):
+            if not data[key]:
+                data[key] = PROMO_MENU_DEFAULT[key]
+        obj, _ = OperationalSetting.objects.update_or_create(
+            key=PROMO_MENU_KEY, defaults={"value": data, "description": DEFAULT_SETTINGS[PROMO_MENU_KEY][1]})
+        audit(request.user, "setting_changed", obj, changes=data)
         return self._listing(*self._scope(request.data))
 
     @action(detail=False, methods=["get"], url_path="products")

@@ -100,8 +100,12 @@ export interface AdminHomeBanner {
   status: 'live' | 'scheduled' | 'ended' | 'off' | 'no_picture'; status_label: string; updated_at: string;
 }
 interface BannerCount { total: number; live: number }
+export type { PromoMenu } from '../lib/promoMenu';
+import type { PromoMenu } from '../lib/promoMenu';
+
 export interface AdminHomeBanners {
   autoplay_seconds: number; autoplay_choices: number[]; banners: AdminHomeBanner[];
+  promo_menu: PromoMenu; promo_visibility_choices: { value: PromoMenu['visibility']; label: string }[];
   sections: ({ value: StoreSection; label: string } & BannerCount)[];
   departments: ({ slug: string; name: string } & BannerCount)[];
   all_store: BannerCount;
@@ -480,6 +484,7 @@ export interface SubscriptionDetail {
   created_at: string; next_billing_date: string | null; cancel_requested_at: string | null;
   cancel_effective_date: string | null; paused_at: string | null; asaas_subscription_id: string | null;
   pix_auto_status: string; pix_auto_label: string; pix_auto_updated_at: string | null;
+  card_last4?: string; card_refused_at?: string | null;
   delivery_day: number | null; delivery_transit_days: number | null;
   delivery_day_options: { can_change: boolean; allowed: number[]; max_day: number; next_delivery_on: string | null } | null;
   allowed_actions: string[];

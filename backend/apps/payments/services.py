@@ -218,6 +218,13 @@ def _resolve_unknown_payment(payment_data: dict) -> Payment | None:
     sub_id = payment_data.get("subscription")
     if sub_id:
         sub = Subscription.objects.filter(asaas_subscription_id=sub_id).first()
+        if sub is None:
+            # Assinatura criada pelo checkout de cartão do Asaas (1º pagamento, troca de cartão ou Pix → cartão).
+            from apps.subscriptions.billing_change import adopt_provider_subscription, find_checkout_subscription
+
+            sub = find_checkout_subscription(payment_data)
+            if sub is not None:
+                sub = adopt_provider_subscription(sub, payment_data)
         if sub is None and ref.startswith("subscription:"):
             sub = Subscription.objects.filter(pk=ref.split(":", 1)[1]).first()
         if sub:
@@ -298,8 +305,15 @@ def _apply_event(event_type: str, payment_data: dict) -> str:
                     detail=f"Evento {event_type} sem pedido ou assinatura correspondente.",
                     dedupe_key=f"unknown-payment:{payment_data['id']}")
         return "unknown_payment"
-    return apply_status(payment, _status_from_event(event_type, payment_data), payment_data,
-                        refund_event=event_type in REFUND_EVENTS)
+    result = apply_status(payment, _status_from_event(event_type, payment_data), payment_data,
+                          refund_event=event_type in REFUND_EVENTS)
+    if event_type == "PAYMENT_CREDIT_CARD_CAPTURE_REFUSED" and payment.subscription_id and not payment.is_paid:
+        # O Asaas ainda tenta de novo, então o status não muda; o aviso sai já na primeira recusa.
+        from apps.subscriptions.billing_change import on_card_refused
+
+        refused = on_card_refused(payment)
+        result = refused if result == "noop" else f"{result}+{refused}"
+    return result
 
 
 def apply_status(payment: Payment, new_status: str, payment_data: dict | None = None, *, refund_event: bool = False) -> str:

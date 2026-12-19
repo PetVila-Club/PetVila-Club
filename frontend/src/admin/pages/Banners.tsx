@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { HomeBanner, StoreSection } from '../../api/types';
 import { CampaignSlide } from '../../components/CampaignCarousel';
-import { adminApi, type AdminHomeBanner, type BannerImageSlot, type AdminHomeBanners, type Campaign, uploadBannerImage, useAdminApi } from '../api';
+import { adminApi, type AdminHomeBanner, type BannerImageSlot, type AdminHomeBanners, type Campaign, type PromoMenu, uploadBannerImage, useAdminApi } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Loading, PageHeader, useAction, useAdmin } from '../ui';
 
 const THEMES = [
@@ -30,7 +30,7 @@ export const BANNER_SECTIONS: { value: StoreSection; path: string; label: string
   { value: 'produto', path: 'produto', label: 'Produto', where: 'Em todas as páginas de produto, numa faixa abaixo do produto, antes de “Você também pode gostar”.', empty: 'Sem banner no ar, a faixa não aparece.' },
   { value: 'carrinho', path: 'carrinho', label: 'Carrinho', where: 'No carrinho, numa faixa abaixo dos itens (e abaixo do aviso de carrinho vazio).', empty: 'Sem banner no ar, a faixa não aparece.' },
   { value: 'ajuda', path: 'ajuda', label: 'Ajuda', where: 'No topo da página de Ajuda, no lugar do cabeçalho.', empty: 'Sem banner no ar, a página mostra o cabeçalho padrão “Como podemos ajudar?”.' },
-  { value: 'promocoes', path: 'promocoes', label: 'Promoções', where: 'No topo da vitrine de Promoções (/promocoes), a página que junta sozinha todos os produtos com preço promocional vigente.', empty: 'Sem banner no ar, a vitrine mostra o cabeçalho padrão “Promoções da Vila”. Para usar o mesmo banner da Home, abra a aba Home e use “Copiar para… Promoções”.' },
+  { value: 'promocoes', path: 'promocoes', label: 'Promoções', where: 'No topo da vitrine de Promoções (/promocoes), a página que junta sozinha todos os produtos com preço promocional vigente.', empty: 'Sem banner no ar, a vitrine mostra o cabeçalho padrão, editável em “Link no menu e cabeçalho da vitrine” abaixo. Para usar o mesmo banner da Home, abra a aba Home e use “Copiar para… Promoções”.' },
   { value: 'minha_vila', path: 'minha-vila', label: 'Minha Vila', where: 'Na área do cliente, numa faixa logo abaixo do “Oi, nome”. Bom para recados aos assinantes.', empty: 'Sem banner no ar, a faixa não aparece.' },
 ];
 type ColorField = 'bg_color' | 'text_color' | 'emphasis_color' | 'button_color' | 'button_text_color';
@@ -113,6 +113,51 @@ function Preview({ banner }: { banner: HomeBanner }) {
   );
 }
 
+/** Link Promoções do menu, do menu do celular e do rodapé da loja, e o cabeçalho padrão da vitrine /promocoes. */
+function PromoMenuCard({ data, canEdit, onSaved }: { data: AdminHomeBanners; canEdit: boolean; onSaved: (d: AdminHomeBanners) => void }) {
+  const [form, setForm] = useState<PromoMenu>(data.promo_menu);
+  const { busy, run } = useAction();
+  useEffect(() => setForm(data.promo_menu), [data.promo_menu]);
+  const set = (patch: Partial<PromoMenu>) => setForm((f) => ({ ...f, ...patch }));
+  const changed = JSON.stringify(form) !== JSON.stringify(data.promo_menu);
+  const save = () => run(async () => onSaved(await adminApi.post<AdminHomeBanners>('/home-banners/promo-menu/', { section: 'promocoes', ...form })),
+    'Link de Promoções atualizado na loja');
+  return (
+    <Card className="adm-section" title="Link no menu e cabeçalho da vitrine"
+      subtitle="O link aparece no menu de categorias, no menu do celular e no rodapé da loja, e leva à vitrine /promocoes. O cabeçalho abaixo é o que a vitrine mostra quando não há banner no ar nesta aba.">
+      <div className="adm-form">
+        <Field label="Texto do link no menu" hint="Ex.: Promoções, Ofertas, Outlet, Black Friday. Vazio volta para “Promoções”.">
+          <input value={form.label} maxLength={30} disabled={!canEdit} onChange={(e) => set({ label: e.target.value })} />
+        </Field>
+        <Field label="Quando o link aparece">
+          <select value={form.visibility} disabled={!canEdit} onChange={(e) => set({ visibility: e.target.value as PromoMenu['visibility'] })}>
+            {data.promo_visibility_choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>
+        </Field>
+        <Field label="Etiqueta do cabeçalho" hint="A linha pequena acima do título.">
+          <input value={form.intro} maxLength={60} disabled={!canEdit} onChange={(e) => set({ intro: e.target.value })} />
+        </Field>
+        <Field label="Título da vitrine" hint="Vazio volta para “Promoções”.">
+          <input value={form.title} maxLength={60} disabled={!canEdit} onChange={(e) => set({ title: e.target.value })} />
+        </Field>
+        <Field label="Destaque do título" hint="A parte colorida depois do título (ex.: da Vila.). Pode ficar vazia.">
+          <input value={form.emphasis} maxLength={60} disabled={!canEdit} onChange={(e) => set({ emphasis: e.target.value })} />
+        </Field>
+        <Field label="Frase do cabeçalho" hint="Pode ficar vazia." wide>
+          <textarea value={form.description} maxLength={300} rows={2} disabled={!canEdit} onChange={(e) => set({ description: e.target.value })} />
+        </Field>
+      </div>
+      {form.visibility === 'always' && <p className="adm-cell-sub">Com “Sempre”, o link aparece mesmo sem promoção no ar; a vitrine mostra “Nenhuma promoção no ar agora”.</p>}
+      {canEdit && (
+        <div className="adm-row" style={{ marginTop: '0.75rem' }}>
+          <Btn variant="primary" disabled={busy || !changed} onClick={save}>Salvar</Btn>
+          {changed && <Btn variant="ghost" disabled={busy} onClick={() => setForm(data.promo_menu)}>Desfazer</Btn>}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export default function Banners({ section = 'home' }: { section?: StoreSection }) {
   const { me } = useAdmin();
   const canEdit = me.can.marketing_edit;
@@ -177,6 +222,7 @@ export default function Banners({ section = 'home' }: { section?: StoreSection }
               </div>
             </Card>
           )}
+          {section === 'promocoes' && <PromoMenuCard data={list.data} canEdit={canEdit} onSaved={list.setData} />}
           <Card className="adm-section" title="Passagem automática"
             subtitle={`${live} ${live === 1 ? 'banner no ar' : 'banners no ar'} em ${scopeName}. O intervalo vale para os carrosséis de todas as seções. A passagem pausa sozinha quando o cliente põe o mouse em cima, navega pelo teclado ou prefere menos movimento, e tem botão de pausa.`}>
             <div className="adm-row" role="group" aria-label="Intervalo da passagem automática">

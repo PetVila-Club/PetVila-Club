@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import type { Payment } from '../api/types';
+import type { Payment, Subscription } from '../api/types';
 import { Alert, Spinner } from '../components/common';
 import { SectionBanners } from '../components/CampaignCarousel';
 import { PageHero } from '../components/PageHero';
@@ -125,9 +125,11 @@ export function SimulatedPayment() {
 
   useEffect(() => {
     if (!user) return;
-    api<Payment[]>('/me/payments/')
-      .then((list) => {
-        const found = list.find((p) => p.external_id === id);
+    Promise.all([api<Payment[]>('/me/payments/'), api<Subscription[]>('/me/subscriptions/')])
+      .then(([list, subs]) => {
+        // Checkout de cartão de assinatura (simulado): ainda não é uma cobrança, vem da assinatura.
+        const found = list.find((p) => p.external_id === id)
+          || subs.map((s) => s.pending_payment).find((p) => p?.external_id === id);
         if (found) setPayment(found); else setError('Cobrança não encontrada para esta conta.');
       })
       .catch(() => setError('Não foi possível carregar a cobrança.'));

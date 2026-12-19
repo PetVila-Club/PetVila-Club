@@ -236,3 +236,23 @@ def test_copy_banner_to_other_section(auth, staff, seeded, api):
     orig.refresh_from_db()
     assert orig.image.storage.exists(orig.image.name)
     assert HomeBanner.objects.filter(section="home", name="Ofertas").count() == 1
+
+
+def test_promo_menu_is_editable_in_admin(api, auth, staff, seeded):
+    pub = api.get("/api/v1/store/promo-menu/").json()
+    assert pub["label"] == "Promoções" and pub["visibility"] == "auto" and pub["title"] == "Promoções"
+    body = {"section": "promocoes", "label": "Ofertas", "visibility": "always", "title": "Ofertas", "emphasis": "de Natal.",
+            "intro": "Só até o Natal", "description": ""}
+    assert auth(staff["operacao"]).post("/api/v1/admin/home-banners/promo-menu/", body, format="json").status_code == 403
+    g = auth(staff["gestor"])
+    res = g.post("/api/v1/admin/home-banners/promo-menu/", body, format="json")
+    assert res.status_code == 200 and res.json()["promo_menu"]["label"] == "Ofertas"
+    pub = api.get("/api/v1/store/promo-menu/").json()
+    assert pub == {"label": "Ofertas", "visibility": "always", "title": "Ofertas", "emphasis": "de Natal.",
+                   "intro": "Só até o Natal", "description": ""}
+    assert g.post("/api/v1/admin/home-banners/promo-menu/", {"visibility": "talvez"}, format="json").status_code == 400
+    assert g.post("/api/v1/admin/home-banners/promo-menu/", {"label": "x" * 31}, format="json").status_code == 400
+    # Vazio volta ao padrão no texto do link e no título.
+    g.post("/api/v1/admin/home-banners/promo-menu/", {"label": " ", "title": "", "visibility": "off"}, format="json")
+    pub = api.get("/api/v1/store/promo-menu/").json()
+    assert pub["label"] == "Promoções" and pub["title"] == "Promoções" and pub["visibility"] == "off"

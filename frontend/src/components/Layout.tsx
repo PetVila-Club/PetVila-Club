@@ -10,6 +10,7 @@ import { useContacts } from '../lib/contacts';
 import { DogArt, Logo } from './Brand';
 import { CampaignInvite } from './CampaignInvite';
 import { SearchBox } from './SearchBox';
+import { usePromoMenu } from '../lib/promoMenu';
 import './layout.css';
 
 /** Painel que abre ao passar o mouse (ou focar) num departamento: subcategorias e alguns produtos. */
@@ -59,8 +60,11 @@ export function Layout() {
   const contacts = useContacts();
   const products = useApi<ProductSummary[]>('/catalog/products/');
   const section = location.pathname === '/loja' ? params.get('section') || '' : '';
-  // Link "Promoções" no menu só quando há produto com promoção vigente (a vitrine se monta sozinha).
-  const hasPromo = Boolean(products.data?.some((p) => p.on_promo));
+  // Link "Promoções": texto e quando aparece vêm do /admin (Banners da store › Promoções). No modo automático
+  // ele só aparece quando há produto com promoção vigente (a vitrine se monta sozinha).
+  const promoMenu = usePromoMenu();
+  const hasPromo = promoMenu.visibility === 'always'
+    || (promoMenu.visibility === 'auto' && Boolean(products.data?.some((p) => p.on_promo)));
   const onPromoPage = location.pathname === '/promocoes';
   const activeDept = findSection(departments.data, section).department?.slug
     ?? null;
@@ -145,7 +149,7 @@ export function Layout() {
               </li>
             ))}
             {hasPromo && (
-              <li><Link to="/promocoes" className={`depts__link depts__link--promo ${onPromoPage ? 'active' : ''}`} onClick={close}>Promoções</Link></li>
+              <li><Link to="/promocoes" className={`depts__link depts__link--promo ${onPromoPage ? 'active' : ''}`} onClick={close}>{promoMenu.label}</Link></li>
             )}
           </ul>
         </nav>
@@ -164,7 +168,7 @@ export function Layout() {
             ) : (
               <Link key={d.slug} to={`/loja?section=${d.slug}`} className="mmenu__single">{d.name}</Link>
             ))}
-            {hasPromo && <Link to="/promocoes" className="mmenu__single mmenu__promo">Promoções</Link>}
+            {hasPromo && <Link to="/promocoes" className="mmenu__single mmenu__promo">{promoMenu.label}</Link>}
             <Link to="/planos" className="mmenu__single mmenu__club">Club PetVila</Link>
           </div>
         </nav>
@@ -183,7 +187,7 @@ export function Layout() {
             <p className="ftr__title">Loja</p>
             <Link to="/loja">Todos os produtos</Link>
             {departments.data?.map((d) => <Link key={d.slug} to={`/loja?section=${d.slug}`}>{d.name}</Link>)}
-            {hasPromo && <Link to="/promocoes">Promoções</Link>}
+            {hasPromo && <Link to="/promocoes">{promoMenu.label}</Link>}
           </nav>
           <nav aria-label="Club" className="ftr__col">
             <p className="ftr__title">Club</p>

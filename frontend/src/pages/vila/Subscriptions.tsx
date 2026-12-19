@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api } from '../../api/client';
+import { api, health } from '../../api/client';
 import type { BoxOption, Subscription } from '../../api/types';
 import { Alert, Empty, Spinner, StatusBadge } from '../../components/common';
+import { rememberReturn } from '../../components/PayFlow';
 import { PaymentBox } from '../../components/PaymentBox';
 import { BILLING_LABEL, commitmentLabel, date, money } from '../../lib/format';
 import { shortDay } from '../../components/DeliveryDay';
@@ -178,7 +179,101 @@ function BoxChangePanel({ sub, onChange }: { sub: Subscription; onChange: () => 
   );
 }
 
-function SubscriptionCard({ sub, onChange }: { sub: Subscription; onChange: () => void }) {
+/**
+ * Forma de pagamento da assinatura: pagar ou trocar o cartão na página segura do Asaas, ou mudar para Pix.
+ * O cartão nunca passa pela PetVila (decisão de 19/12/2026): só o final, que o Asaas informa, aparece aqui.
+ */
+function BillingPanel({ sub, recurring, onChange }: { sub: Subscription; recurring: string[]; onChange: () => void }) {
+  const [mode, setMode] = useState<'' | 'card' | 'pix'>('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const isCard = sub.billing_type === 'CREDIT_CARD';
+  const firstPayment = sub.status === 'pending';
+  // 1º pagamento no cartão com a página do Asaas ainda aberta: o botão de pagar já está logo acima.
+  const canCard = recurring.includes('CREDIT_CARD') && !(firstPayment && isCard && sub.pending_payment);
+  const canPix = recurring.includes('PIX') && isCard;
+
+  const close = () => { setMode(''); setError(''); };
+  const send = async (body: Record<string, unknown>) => {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const res = await api<{ message: string; checkout_url?: string }>(`/me/subscriptions/${sub.id}/billing/`, { body });
+      if (res.checkout_url) {
+        rememberReturn(window.location.pathname);
+        setMessage(res.message);
+        window.location.assign(res.checkout_url);
+        return;
+      }
+      setMessage(res.message);
+      close();
+      onChange();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!canCard && !canPix) return null;
+  const cardLabel = isCard && !firstPayment ? 'Trocar cartão' : 'Pagar com cartão';
+  return (
+    <div className="stack">
+      {sub.card_refused_at && isCard && (
+        <Alert tone="warn">
+          O banco recusou o cartão na última tentativa de cobrança. Vamos tentar de novo nos próximos dias. Para não perder o envio,
+          cadastre outro cartão{canPix ? ' ou mude para Pix' : ''}.
+        </Alert>
+      )}
+      {mode === '' && (
+        <div className="btn-row">
+          {canCard && (
+            <button type="button" className="btn btn--sm btn--ghost" onClick={() => { setMessage(''); setMode('card'); }}>{cardLabel}</button>
+          )}
+          {canPix && <button type="button" className="btn btn--sm btn--ghost" onClick={() => { setMessage(''); setMode('pix'); }}>Mudar para Pix</button>}
+        </div>
+      )}
+      {mode === 'pix' && (
+        <div className="alert alert--info stack">
+          <p>
+            {firstPayment
+              ? 'O 1º pagamento passa a ser por Pix: o QR Code aparece aqui mesmo. Ao pagar, o app do banco pode oferecer o Pix Automático para as próximas mensalidades saírem sozinhas.'
+              : 'A assinatura passa a ser paga por Pix, inclusive a mensalidade que estiver em aberto. Você recebe o Pix de cada mês por e-mail e, ao pagar, o app do banco pode oferecer o Pix Automático para as próximas saírem sozinhas.'}
+          </p>
+          <div className="btn-row">
+            <button type="button" className="btn btn--sm" disabled={busy} onClick={() => send({ billing_type: 'PIX' })}>Confirmar mudança para Pix</button>
+            <button type="button" className="btn btn--sm btn--ghost" onClick={close}>Voltar</button>
+          </div>
+        </div>
+      )}
+      {mode === 'card' && (
+        <div className="alert alert--info stack">
+          <p>
+            Você vai para a página segura do Asaas, nosso processador de pagamentos, e digita o cartão lá. A PetVila não vê nem guarda os dados do cartão.
+            {firstPayment
+              ? ' A 1ª mensalidade é cobrada lá e as próximas saem sozinhas no mesmo cartão.'
+              : sub.card_refused_at || sub.status === 'past_due'
+                ? ' A mensalidade em aberto é cobrada no cartão novo, e as próximas também.'
+                : ' Nada é cobrado agora: o cartão novo passa a valer a partir da próxima mensalidade.'}
+            {!isCard && !firstPayment ? ' A assinatura deixa de ser paga por Pix.' : ''}
+          </p>
+          <div className="btn-row">
+            <button type="button" className="btn btn--sm" disabled={busy} onClick={() => send({ billing_type: 'CREDIT_CARD' })}>
+              {busy ? 'Abrindo o Asaas…' : 'Ir para a página do Asaas'}
+            </button>
+            <button type="button" className="btn btn--sm btn--ghost" onClick={close}>Voltar</button>
+          </div>
+        </div>
+      )}
+      {message && <Alert tone="ok">{message}</Alert>}
+      {error && <Alert tone="error">{error}</Alert>}
+    </div>
+  );
+}
+
+function SubscriptionCard({ sub, recurring, onChange }: { sub: Subscription; recurring: string[]; onChange: () => void }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -214,7 +309,10 @@ function SubscriptionCard({ sub, onChange }: { sub: Subscription; onChange: () =
         {sub.kind === 'food' && <div className="summary__row"><span>Entrega</span><span>{sub.quantity} un. a cada {sub.frequency_days} dias</span></div>}
         {sub.commitment_months && <div className="summary__row"><span>Modalidade</span><span>{commitmentLabel(sub.commitment_months)}</span></div>}
         {sub.in_commitment && sub.commitment_ends_on && <div className="summary__row"><span>Fidelidade até</span><span>{date(sub.commitment_ends_on)}</span></div>}
-        <div className="summary__row"><span>Pagamento</span><span>{BILLING_LABEL[sub.billing_type]}</span></div>
+        <div className="summary__row">
+          <span>Pagamento</span>
+          <span>{BILLING_LABEL[sub.billing_type]}{sub.billing_type === 'CREDIT_CARD' && sub.card_last4 ? ` final ${sub.card_last4}` : ''}</span>
+        </div>
         {sub.billing_type === 'PIX' && open && (
           <div className="summary__row">
             <span>Débito automático</span>
@@ -230,6 +328,9 @@ function SubscriptionCard({ sub, onChange }: { sub: Subscription; onChange: () =
         {sub.cancel_effective_date && <div className="summary__row"><span>Cancelamento efetivo em</span><strong>{date(sub.cancel_effective_date)}</strong></div>}
       </div>
       {sub.pending_payment && <PaymentBox payment={sub.pending_payment} onChange={onChange} />}
+      {open && !sub.cancel_effective_date && ['CREDIT_CARD', 'PIX'].includes(sub.billing_type) && (
+        <BillingPanel sub={sub} recurring={recurring} onChange={onChange} />
+      )}
       {sub.delivery_day_available && ['active', 'paused'].includes(sub.status) && !sub.cancel_requested_at && <DeliveryDayPanel sub={sub} onChange={onChange} />}
       {sub.kind === 'kit' && open && <BoxChangePanel sub={sub} onChange={onChange} />}
       {sub.cycles.length > 0 && (
@@ -278,12 +379,16 @@ function SubscriptionCard({ sub, onChange }: { sub: Subscription; onChange: () =
 
 export default function Subscriptions() {
   const { data, loading, reload } = useApi<Subscription[]>('/me/subscriptions/');
+  const [recurring, setRecurring] = useState<string[]>(['CREDIT_CARD', 'PIX']);
+  useEffect(() => {
+    health().then((h) => h.billing?.recurring && setRecurring(h.billing.recurring)).catch(() => undefined);
+  }, []);
   if (loading) return <Spinner />;
   return (
     <>
       <h2 style={{ fontSize: 'var(--step-1)' }}>Assinaturas</h2>
       {!data?.length && <Empty title="Nenhuma assinatura"><Link to="/planos" className="btn">Ver os boxes</Link></Empty>}
-      {data?.map((s) => <SubscriptionCard key={s.id} sub={s} onChange={reload} />)}
+      {data?.map((s) => <SubscriptionCard key={s.id} sub={s} recurring={recurring} onChange={reload} />)}
     </>
   );
 }

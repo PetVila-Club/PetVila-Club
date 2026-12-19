@@ -8,6 +8,8 @@ from rest_framework.test import APIClient
 def _settings(settings):
     settings.ASAAS_WEBHOOK_TOKEN = "test-webhook-token"
     settings.PAYMENTS_FAKE_MODE = True
+    # Os testes antigos de assinatura pagam a 1ª mensalidade na fatura; os do checkout de cartão do Asaas ligam isto.
+    settings.ASAAS_CARD_CHECKOUT = False
     settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_CLASSES": []}
     # login e renovação têm limite próprio por minuto (escopo "auth"); zera o contador entre testes
     from django.core.cache import cache

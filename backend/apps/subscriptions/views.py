@@ -7,7 +7,7 @@ from apps.marketing.services import attribute, promo_campaign, register_promos
 from apps.orders.views import client_ip
 from apps.payments.serializers import PaymentSerializer
 
-from . import box_change
+from . import billing_change, box_change
 from .models import BoxChange, Cycle, Subscription
 from .services import (
     cancel_subscription,
@@ -72,7 +72,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
                   "box_change", "next_box_change_on", "price_cents", "shipping_cents",
                   "total_per_cycle_cents", "billing_type", "shipping_address", "started_at", "next_billing_date",
                   "next_cutoff_date", "cancel_requested_at", "cancel_effective_date", "cycles", "pending_payment",
-                  "pix_auto_status", "pix_auto_label", "delivery_day", "next_delivery_on", "delivery_day_available",
+                  "pix_auto_status", "pix_auto_label", "card_last4", "card_brand", "card_refused_at", "delivery_day", "next_delivery_on", "delivery_day_available",
                   "created_at"]
 
     def get_next_delivery_on(self, obj):
@@ -133,7 +133,20 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         soon = Q(status="OVERDUE") | Q(due_date__isnull=True) | Q(due_date__lte=date.today() + timedelta(days=10))
         payment = (obj.payments.filter(status__in=["PENDING", "OVERDUE"]).filter(soon)
                    .order_by("due_date", "-created_at").first())
-        return PaymentSerializer(payment).data if payment else None
+        if payment:
+            return PaymentSerializer(payment).data
+        if not obj.asaas_subscription_id and obj.status == Subscription.Status.PENDING:
+            # 1º pagamento no cartão: a cobrança só existe depois que o cliente paga na página do Asaas.
+            from .billing_change import open_checkout_url
+
+            url = open_checkout_url(obj)
+            if url:
+                return {"id": 0, "external_id": obj.asaas_checkout_id, "purpose": "subscription",
+                        "billing_type": "CREDIT_CARD", "status": "PENDING", "status_label": "Aguardando pagamento",
+                        "is_paid": False, "value_cents": obj.total_per_cycle_cents, "refunded_cents": 0,
+                        "due_date": None, "invoice_url": url, "bank_slip_url": "", "pix_payload": "",
+                        "pix_qr_image": "", "confirmed_at": None, "reference": obj.number, "created_at": obj.created_at}
+        return None
 
     def get_next_cutoff_date(self, obj):
         return cutoff_for(obj.next_billing_date) if obj.next_billing_date else None
@@ -192,6 +205,20 @@ class SubscriptionViewSet(viewsets.ReadOnlyModelViewSet):
         if request.method == "GET":
             return Response(dd.change_options(sub))
         result = dd.change_day(sub, request.data.get("day"), actor=request.user)
+        sub.refresh_from_db()
+        return Response({**result, "subscription": SubscriptionSerializer(sub).data})
+
+    @action(detail=True, methods=["post"])
+    def billing(self, request, pk=None):
+        """Pagar ou trocar o cartão (pela página do Asaas, devolve checkout_url) ou mudar para Pix."""
+        sub = self.get_object()
+        target = request.data.get("billing_type", "")
+        if target == Subscription.BillingType.PIX:
+            result = billing_change.change_to_pix(sub, actor=request.user)
+        elif target == Subscription.BillingType.CREDIT_CARD:
+            result = billing_change.pay_with_card(sub, actor=request.user)
+        else:
+            return Response({"detail": "Escolha cartão de crédito ou Pix."}, status=400)
         sub.refresh_from_db()
         return Response({**result, "subscription": SubscriptionSerializer(sub).data})
 

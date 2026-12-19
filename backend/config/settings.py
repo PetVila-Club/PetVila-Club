@@ -189,6 +189,9 @@ ASAAS_TIMEOUT_SECONDS = float(env("ASAAS_TIMEOUT_SECONDS", "15"))
 # O domínio precisa ser o cadastrado em Asaas > Minha Conta > Informações; se o Asaas recusar, a cobrança
 # sai sem a volta e um alerta aparece no /admin. "0" desliga.
 ASAAS_RETURN_REDIRECT = env("ASAAS_RETURN_REDIRECT", "1") != "0"
+# Assinatura no cartão (19/12/2026): o cliente paga na página de assinatura do Asaas (Checkout RECURRENT), que
+# guarda o cartão lá para as próximas mensalidades. "0" volta ao fluxo antigo (1ª mensalidade na fatura do Asaas).
+ASAAS_CARD_CHECKOUT = env("ASAAS_CARD_CHECKOUT", "1") != "0"
 PAYMENTS_FAKE_MODE = not ASAAS_API_KEY
 if PAYMENTS_FAKE_MODE and not DEBUG and not env_bool("ALLOW_FAKE_PAYMENTS", False):
     raise RuntimeError("ASAAS_API_KEY é obrigatório fora do modo DEBUG.")
