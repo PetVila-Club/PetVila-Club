@@ -4,7 +4,7 @@ from rest_framework.routers import DefaultRouter
 from apps.accounts.views import (AddressViewSet, ForgotPasswordView, LoginView, MeView, RefreshView, RegisterView,
                                  ResetPasswordView, ConfirmEmailView, ResendConfirmationView,
                                  CheckoutAccountView, SetPasswordView)
-from apps.backoffice.banners import public_banners, public_promo_menu
+from apps.backoffice.banners import public_banners, public_home_hero, public_promo_menu
 from apps.backoffice.club_advantage import public_club_advantage
 from apps.community.me_views import MuralLikeView, MyMediaViewSet, mural
 from apps.community.views import store_media
@@ -58,6 +58,7 @@ urlpatterns = [
     path("me/", MeView.as_view(), name="me"),
     path("store/banners/", public_banners, name="store-banners"),
     path("store/promo-menu/", public_promo_menu, name="store-promo-menu"),
+    path("store/home-hero/", public_home_hero, name="store-home-hero"),
     path("catalog/search/", store_search, name="store-search"),
     path("community/media/", store_media, name="community-media"),
     path("community/mural/", mural, name="community-mural-list"),

@@ -1,12 +1,15 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { Plan, ProductSummary } from '../api/types';
+import type { HomeBannersResponse, Plan, ProductSummary } from '../api/types';
 import { BoxArt, DogArt } from '../components/Brand';
+import { Carousel } from '../components/CampaignCarousel';
 import { PlanCard, ProductRow } from '../components/Cards';
 import { JoinVila } from '../components/JoinVila';
 import { PageHero } from '../components/PageHero';
 import { Alert, Spinner } from '../components/common';
 import { useClubStatus } from '../lib/club';
 import { departmentOf } from '../lib/departments';
+import { HOME_HERO_DEFAULT, type HomeHero } from '../lib/homeHero';
 import { useApi } from '../lib/useApi';
 import { HOW_IT_WORKS } from './club-content';
 import './home.css';
@@ -17,6 +20,37 @@ import './unified.css';
  * Club = assinatura de boxes com curadoria; Store = produtos avulsos. Planos e produtos vêm da API (sem preço fixo
  * no código). O CTA do Club segue o estado real do servidor (pré-lançamento, aberto, lista de espera).
  */
+/** Link interno navega sem recarregar; endereço completo abre normalmente. */
+function HeroLink({ href, className, children }: { href: string; className: string; children: ReactNode }) {
+  if (href.startsWith('/')) return <Link to={href} className={className}>{children}</Link>;
+  return <a href={href} className={className} rel="noopener">{children}</a>;
+}
+
+/**
+ * Topo da home: os banners da aba Home do /admin, quando há algum no ar; sem banner, o cabeçalho padrão, com título,
+ * texto e botões editáveis na mesma tela. Espera as duas respostas para não piscar um texto e trocar por outro.
+ */
+function HomeTop() {
+  const banners = useApi<HomeBannersResponse>('/store/banners/?section=home');
+  const saved = useApi<HomeHero>('/store/home-hero/');
+  if ((!banners.data && !banners.error) || (!saved.data && !saved.error)) {
+    return <section className="campaigns campaigns--loading" aria-busy="true" aria-label="PetVila" />;
+  }
+  if (banners.data?.banners.length) {
+    return <Carousel banners={banners.data.banners} autoplaySeconds={banners.data.autoplay_seconds || 0} />;
+  }
+  const hero = { ...HOME_HERO_DEFAULT, ...(saved.data || {}) };
+  return (
+    <PageHero tone="patinha" label={hero.label || undefined} title={hero.title} emphasis={hero.emphasis || undefined} art="dog">
+      {hero.text && <p>{hero.text}</p>}
+      <div className="btn-row">
+        <HeroLink href={hero.cta_url} className="btn btn--brand">{hero.cta_label}</HeroLink>
+        {hero.secondary_label && hero.secondary_url && <HeroLink href={hero.secondary_url} className="btn btn--ghost">{hero.secondary_label}</HeroLink>}
+      </div>
+    </PageHero>
+  );
+}
+
 export default function Home() {
   const status = useClubStatus();
   const plans = useApi<Plan[]>('/plans/');
@@ -26,13 +60,7 @@ export default function Home() {
 
   return (
     <div className="vila-home unified-home">
-      <PageHero tone="patinha" label="PetVila" title="Cuidado que faz parte" emphasis="da rotina." art="dog">
-        <p>A PetVila é uma marca de cuidados para cães. No Club, um box com curadoria chega todo mês para o seu cão. Na Store, você escolhe produtos avulsos selecionados com o mesmo olhar.</p>
-        <div className="btn-row">
-          <Link to="/club" className="btn btn--brand">Conheça o Club</Link>
-          <Link to="/store" className="btn btn--ghost">Explore a Store</Link>
-        </div>
-      </PageHero>
+      <HomeTop />
 
       <section className="wrap uh-paths" aria-label="Club e Store">
         <article className="uh-path uh-path--club">
