@@ -15,7 +15,8 @@ type ShipmentDetail = {
   created_at: string; shipped_at: string | null; delivered_at: string | null;
   lines: { id: number; sku_code: string; product_name: string; quantity: number; dog: string | null; lot: string | null }[];
   divergences: { sku: string; expected: number; counted: number; kind: string }[];
-  allowed_actions: string[]; label: LabelInfo; blocked_reason: string; fiscal_ready: boolean; fiscal_reason: string;
+  allowed_actions: string[]; label: LabelInfo; blocked_reason: string;
+  ship_on?: string | null; expected_delivery_on?: string | null; fiscal_ready: boolean; fiscal_reason: string;
   fiscal_documents: FiscalRow[];
   history: { action: string; label: string; at: string; actor: string; reason: string }[];
   incidents: IncidentRow[]; can_incident: boolean; can_resend: boolean; can_return: boolean; can_fiscal: boolean; can_issue_fiscal: boolean;
@@ -58,6 +59,9 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
       <tbody>{s.lines.map((l) => <tr key={l.id}><td><strong>{l.product_name}</strong><br />{l.sku_code}
         {l.dog && <div>Para {l.dog}</div>}{l.lot && <div>Lote: {l.lot}</div>}</td><td>{l.quantity}</td></tr>)}</tbody></table></div>
     {s.blocked_reason && <div className="adm-callout adm-callout--warn">{s.blocked_reason}</div>}
+    {s.ship_on && !['shipped', 'delivered', 'canceled'].includes(s.status) && (
+      <div className="adm-callout">Dia de receber do assinante: postar até {fmt.date(s.ship_on)} para chegar até {fmt.date(s.expected_delivery_on)}. Pode sair antes, se estiver pronto.</div>
+    )}
     {can('start') && <Btn variant="primary" busy={busy} onClick={() => act('start', {}, 'Separação iniciada e Minha Vila atualizada')}>Iniciar separação</Btn>}
     {s.divergences.length > 0 && <div className="adm-callout adm-callout--warn">Corrija as divergências antes do envio:
       <ul>{s.divergences.map((d) => <li key={d.sku}>{d.sku}: esperado {d.expected}, contado {d.counted} ({d.kind})</li>)}</ul></div>}

@@ -37,6 +37,8 @@ PLACEHOLDERS = {
     "cao": ("dog_name", "Nome do cão"),
     "valor": ("value", "Valor cobrado"),
     "proxima_cobranca": ("next_billing", "Data da próxima cobrança"),
+    "entrega_prevista": ("expected_delivery", "Entrega prevista deste ciclo (dia de receber do assinante)"),
+    "dia_de_receber": ("delivery_day", "Dia do mês que o assinante escolheu para receber"),
     "envio": ("what", "O que foi enviado (ex.: O box do Thor)"),
     "referencia": ("reference", "Número do pedido ou ciclo enviado"),
     "transportadora": ("carrier", "Transportadora"),
@@ -172,6 +174,7 @@ SAMPLE_CONTEXT = {
     "address": "Av. Paulista, 1000 · Bela Vista · São Paulo/SP · 01310100",
     "subscription_name": "Care do Thor", "subscription_number": "A000045", "dog_name": "Thor", "is_food": False,
     "value": "R$ 189,90", "next_billing": "03/01/2027", "commitment_months": 3,
+    "expected_delivery": "15/01/2027", "delivery_day": 15,
     "invoice_url": "https://www.asaas.com/i/exemplo", "what": "O box do Thor", "reference": "A000045-C01",
     "carrier": "Correios", "tracking_code": "BR123456789BR", "tracking_url": "", "is_resend": False,
     "message": "Assinatura cancelada. Nenhuma nova cobrança será feita. Ciclos já pagos serão entregues.",
@@ -406,6 +409,8 @@ def cycle_paid(cycle, payment) -> None:
            subscription_number=sub.number, subscription_name=_subscription_name(sub), is_food=sub.kind == "food",
            dog_name=sub.dog.name if sub.dog_id else "", value=money(payment.value_cents),
            next_billing=sub.next_billing_date.strftime("%d/%m/%Y") if sub.next_billing_date else "",
+           expected_delivery=cycle.expected_delivery_on.strftime("%d/%m/%Y") if cycle.expected_delivery_on else "",
+           delivery_day=sub.delivery_day or "",
            commitment_months=sub.commitment_months or 0, url=site_url("/minha-vila/assinaturas"))
 
 

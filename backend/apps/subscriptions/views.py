@@ -28,7 +28,7 @@ class CycleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Cycle
         fields = ["id", "code", "number", "status", "status_label", "billing_date", "cutoff_date", "price_cents",
-                  "shipping_cents", "paid_at"]
+                  "shipping_cents", "paid_at", "ship_on", "expected_delivery_on"]
 
 
 class BoxChangeSerializer(serializers.ModelSerializer):
@@ -62,6 +62,8 @@ class SubscriptionSerializer(serializers.ModelSerializer):
     next_cutoff_date = serializers.SerializerMethodField()
     total_per_cycle_cents = serializers.IntegerField(read_only=True)
     pix_auto_label = serializers.SerializerMethodField()
+    next_delivery_on = serializers.SerializerMethodField()
+    delivery_day_available = serializers.SerializerMethodField()
 
     class Meta:
         model = Subscription
@@ -70,7 +72,25 @@ class SubscriptionSerializer(serializers.ModelSerializer):
                   "box_change", "next_box_change_on", "price_cents", "shipping_cents",
                   "total_per_cycle_cents", "billing_type", "shipping_address", "started_at", "next_billing_date",
                   "next_cutoff_date", "cancel_requested_at", "cancel_effective_date", "cycles", "pending_payment",
-                  "pix_auto_status", "pix_auto_label", "card_last4", "card_brand", "card_refused_at", "created_at"]
+                  "pix_auto_status", "pix_auto_label", "card_last4", "card_brand", "card_refused_at", "delivery_day", "next_delivery_on", "delivery_day_available",
+                  "created_at"]
+
+    def get_next_delivery_on(self, obj):
+        """Próxima entrega prevista: a do ciclo em aberto, ou a da próxima cobrança."""
+        if not obj.delivery_day:
+            return None
+        from . import delivery_day as dd
+
+        open_cycle = next((c for c in obj.cycles.all() if c.expected_delivery_on
+                           and c.status not in ("delivered", "canceled", "shipped")), None)
+        if open_cycle:
+            return open_cycle.expected_delivery_on
+        return dd.delivery_for_billing(obj, obj.next_billing_date) if obj.next_billing_date else None
+
+    def get_delivery_day_available(self, obj) -> bool:
+        from . import delivery_day as dd
+
+        return dd.enabled() and dd.supports(obj.kind, obj.frequency_days) and obj.status not in ("canceled", "ended")
 
     def get_pix_auto_label(self, obj) -> str:
         return obj.get_pix_auto_status_display() if obj.pix_auto_status else ""
@@ -104,7 +124,15 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         return obj.sku.display_name if obj.sku_id else None
 
     def get_pending_payment(self, obj):
-        payment = obj.payments.filter(status__in=["PENDING", "OVERDUE"]).order_by("-created_at").first()
+        # A que vence primeiro: no Pix com dia de receber, a da 1ª entrega (avulsa) vem antes da do mês seguinte.
+        # Só o que já dá para pagar: a próxima mensalidade (gerada até 40 dias antes) aparece perto do vencimento.
+        from datetime import date, timedelta
+
+        from django.db.models import Q
+
+        soon = Q(status="OVERDUE") | Q(due_date__isnull=True) | Q(due_date__lte=date.today() + timedelta(days=10))
+        payment = (obj.payments.filter(status__in=["PENDING", "OVERDUE"]).filter(soon)
+                   .order_by("due_date", "-created_at").first())
         if payment:
             return PaymentSerializer(payment).data
         if not obj.asaas_subscription_id and obj.status == Subscription.Status.PENDING:
@@ -168,6 +196,18 @@ class SubscriptionViewSet(viewsets.ReadOnlyModelViewSet):
         sub.refresh_from_db()
         return Response({**result, "subscription": SubscriptionSerializer(sub).data})
 
+    @action(detail=True, methods=["get", "post"], url_path="delivery-day")
+    def delivery_day(self, request, pk=None):
+        """Dia de receber: GET mostra os dias com a próxima entrega de cada um; POST troca o dia."""
+        from . import delivery_day as dd
+
+        sub = self.get_object()
+        if request.method == "GET":
+            return Response(dd.change_options(sub))
+        result = dd.change_day(sub, request.data.get("day"), actor=request.user)
+        sub.refresh_from_db()
+        return Response({**result, "subscription": SubscriptionSerializer(sub).data})
+
     @action(detail=True, methods=["post"])
     def billing(self, request, pk=None):
         """Pagar ou trocar o cartão (pela página do Asaas, devolve checkout_url) ou mudar para Pix."""
@@ -213,6 +253,7 @@ def contract_kit_view(request):
         ip=client_ip(request),
         food=request.data.get("food") or None,
         discount_bp=campaign.subscription_discount_bp if campaign else 0,
+        delivery_day=request.data.get("delivery_day"),
     )
     if campaign is not None:
         register_promos(subs, campaign)
@@ -229,7 +270,7 @@ def contract_food_view(request):
             expected_total_cents=int(request.data.get("expected_total_cents") or -1),
             accept_terms=bool(request.data.get("accept_terms")),
             checkout_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key", ""),
-            ip=client_ip(request),
+            ip=client_ip(request), delivery_day=request.data.get("delivery_day"),
         )
         attribute(request, "subscription", user=request.user, subscriptions=subs)
         return Response({"subscriptions": SubscriptionSerializer(subs, many=True).data}, status=201)
@@ -244,7 +285,7 @@ def contract_food_view(request):
         expected_price_cents=int(request.data.get("expected_price_cents") or -1),
         accept_terms=bool(request.data.get("accept_terms")),
         checkout_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key", ""),
-        ip=client_ip(request),
+        ip=client_ip(request), delivery_day=request.data.get("delivery_day"),
     )
     attribute(request, "subscription", user=request.user, subscriptions=[sub])
     return Response({"subscriptions": [SubscriptionSerializer(sub).data]}, status=201)
@@ -256,3 +297,38 @@ def contract_food_view(request):
 def quote_food_view(request):
     """Ração marcada como "receber todo mês" no carrinho: preço por entrega com o desconto de recorrência."""
     return Response(quote_food(request.user, request.data.get("items") or [], request.data.get("cep")))
+
+
+@api_view(["POST"])
+@authentication_classes([OptionalJWTAuthentication])
+@permission_classes([permissions.AllowAny])
+def delivery_days_view(request):
+    """Dias de receber para o checkout, com a primeira entrega prevista de cada um para o CEP.
+
+    Corpo: {kind: "kit"|"food", cep, plan (kit), items (ração: [{sku_id, quantity, frequency_days}])}.
+    """
+    from apps.catalog.models import SKU
+    from apps.plans.models import Plan
+
+    from . import delivery_day as dd
+
+    kind = request.data.get("kind") or "kit"
+    cep = request.data.get("cep") or ""
+    if kind == "kit":
+        plan = Plan.objects.filter(code=request.data.get("plan") or "").first()
+        transit = dd.transit_days(cep, plan=plan) if plan else dd.reserve_transit_days()
+        return Response(dd.options(Subscription.Kind.KIT, transit))
+    rows = [r for r in (request.data.get("items") or []) if isinstance(r, dict)]
+    monthly = [r for r in rows if dd.supports(Subscription.Kind.FOOD, r.get("frequency_days") or 30)]
+    if not monthly:
+        return Response({"enabled": False, "days": [], "transit_days": None, "recommended": None,
+                         "reason": "Ração quinzenal não tem dia do mês: chega a cada 14 dias a partir da primeira."})
+    skus = {s.pk: s for s in SKU.objects.filter(pk__in=[int(r.get("sku_id") or 0) for r in monthly])}
+    items = [(skus[int(r["sku_id"])], int(r.get("quantity") or 1), skus[int(r["sku_id"])].price_cents or 0)
+             for r in monthly if int(r.get("sku_id") or 0) in skus]
+    transit = dd.transit_days(cep, items=items) if items else dd.reserve_transit_days()
+    freq = 60 if all(int(r.get("frequency_days") or 30) == 60 for r in monthly) else 30
+    data = dd.options(Subscription.Kind.FOOD, transit, frequency_days=freq,
+                      first_extra=dd.first_extra_days([sku for sku, _, _ in items]))
+    data["partial"] = len(monthly) < len(rows)
+    return Response(data)

@@ -1,5 +1,6 @@
 {% autoescape off %}{{ intro }}
 {% if is_food %}Já estamos preparando a primeira entrega. Avisamos quando ela sair.{% else %}A nossa curadoria já começou a montar o primeiro box{% if dog_name %} do {{ dog_name }}{% endif %}. Quando ele sair, você recebe o código de rastreio por aqui.{% endif %}
+{% if expected_delivery %}Entrega prevista: até {{ expected_delivery }}{% if delivery_day %} (você recebe todo dia {{ delivery_day }}){% endif %}.{% endif %}
 {% if next_billing %}
 Próxima cobrança: {{ next_billing }}.{% if commitment_months > 1 %} Modalidade de {{ commitment_months }} meses.{% endif %}{% endif %}
 

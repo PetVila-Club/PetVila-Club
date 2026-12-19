@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("subscriptions", "0005_pix_automatico"),
+        ("subscriptions", "0006_dia_de_receber"),
     ]
 
     operations = [

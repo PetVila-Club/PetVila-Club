@@ -105,6 +105,7 @@ class AsaasClient:
         return self._request("DELETE", f"/payments/{payment_id}")
 
     def update_payment(self, payment_id: str, **fields) -> dict:
+        """Altera uma cobrança pendente (ex.: dueDate, na troca do dia de receber)."""
         return self._request("POST", f"/payments/{payment_id}", json=fields)
 
     # Assinaturas
@@ -223,6 +224,10 @@ class FakeAsaasClient:
         self.calls.append(("delete_payment", {"payment_id": payment_id}))
         return {"deleted": True, "id": payment_id}
 
+    def update_payment(self, payment_id: str, **fields) -> dict:
+        self.calls.append(("update_payment", {"payment_id": payment_id, **fields}))
+        return {"id": payment_id, **fields}
+
     def create_subscription(self, *, customer, billing_type, value_cents, next_due_date, cycle, description, external_reference,
                             callback_url="") -> dict:
         sid = self._id("sub")
@@ -256,10 +261,6 @@ class FakeAsaasClient:
     def cancel_subscription(self, subscription_id: str) -> dict:
         self.calls.append(("cancel_subscription", {"id": subscription_id}))
         return {"deleted": True, "id": subscription_id}
-
-    def update_payment(self, payment_id: str, **fields) -> dict:
-        self.calls.append(("update_payment", {"id": payment_id, **fields}))
-        return {"id": payment_id, **fields}
 
     def get_subscription(self, subscription_id: str) -> dict:
         return getattr(self, "_subscriptions", {}).get(subscription_id) or {"id": subscription_id}

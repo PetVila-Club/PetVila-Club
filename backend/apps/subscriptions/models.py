@@ -59,6 +59,16 @@ class Subscription(TimeStampedModel):
     quantity = models.PositiveSmallIntegerField("quantidade por entrega", default=1)
     frequency_days = models.PositiveSmallIntegerField("frequência (dias)", default=30)
 
+    # Dia de receber (18/12/2026): o assinante escolhe o dia do mês em que quer receber, entre os dias liberados
+    # no /admin. A cobrança no Asaas e o despacho são calculados para trás a partir desse dia.
+    delivery_day = models.PositiveSmallIntegerField(
+        "dia de receber", null=True, blank=True,
+        help_text="Dia do mês (1 a 28) em que o assinante quer receber. Vazio = sem dia escolhido (cobrança no dia "
+                  "da contratação, como antes).")
+    delivery_transit_days = models.PositiveSmallIntegerField(
+        "prazo do frete (dias úteis)", null=True, blank=True,
+        help_text="Prazo de entrega para o CEP do assinante, calculado na escolha do dia.")
+
     price_cents = models.PositiveIntegerField("valor por ciclo contratado (centavos)")
     shipping_cents = models.PositiveIntegerField("frete por ciclo (centavos)", default=0)
     currency = models.CharField(max_length=3, default="BRL")
@@ -138,6 +148,9 @@ class Cycle(TimeStampedModel):
     status = models.CharField("situação", max_length=20, choices=Status.choices, default=Status.AWAITING_PAYMENT)
     billing_date = models.DateField("data de cobrança", null=True, blank=True)
     cutoff_date = models.DateField("data de corte", null=True, blank=True)
+    ship_on = models.DateField("despachar em", null=True, blank=True,
+                               help_text="Dia de postar para chegar no dia de receber do assinante.")
+    expected_delivery_on = models.DateField("entrega prevista", null=True, blank=True)
     price_cents = models.PositiveIntegerField("valor do ciclo (centavos)")
     shipping_cents = models.PositiveIntegerField("frete (centavos)", default=0)
     offer_snapshot = models.JSONField("condição comercial aplicada", default=dict)

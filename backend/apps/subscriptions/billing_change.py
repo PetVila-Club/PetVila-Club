@@ -381,7 +381,8 @@ def adopt_provider_subscription(sub: Subscription, payment_data: dict) -> Subscr
         if not old_id:
             from datetime import date
 
-            sub.next_billing_date = date.today()
+            due = payment_data.get("dueDate")
+            sub.next_billing_date = date.fromisoformat(due[:10]) if due else date.today()
         sub.save(update_fields=["asaas_subscription_id", "billing_type", "card_last4", "card_brand", "card_refused_at",
                                 "asaas_checkout_id", "checkout_expires_at", "pix_auto_status",
                                 "pix_auto_authorization_id", "next_billing_date", "updated_at"])

@@ -323,7 +323,7 @@ def test_other_customer_cannot_change(auth, api, tutor, other_tutor):
 
 def test_card_to_pix_moves_open_charges(auth, api, tutor):
     sub = active_card_sub(auth, api, tutor)
-    send(api, "PAYMENT_CREATED", sub, "pay_m2", "PENDING")
+    send(api, "PAYMENT_CREATED", sub, "pay_m2", "PENDING", due=date.today() + timedelta(days=5))
     client = get_client()
     client.calls.clear()
     res = billing(auth(tutor), sub, billing_type="PIX")
@@ -334,7 +334,7 @@ def test_card_to_pix_moves_open_charges(auth, api, tutor):
                                     "updatePendingPayments": True}) in client.calls
     m2 = Payment.objects.get(external_id="pay_m2")
     assert m2.billing_type == "PIX" and m2.pix_payload
-    assert ("update_payment", {"id": "pay_m2", "billingType": "PIX"}) in client.calls
+    assert ("update_payment", {"payment_id": "pay_m2", "billingType": "PIX"}) in client.calls
     assert res.json()["subscription"]["pending_payment"]["billing_type"] == "PIX"
 
 

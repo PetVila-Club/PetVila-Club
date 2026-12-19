@@ -43,6 +43,20 @@ const META: Record<Kind, { title: string; subtitle: string; path: string }> = {
 
 type Card = OrderCard | KitCard | ShipmentCard;
 
+/** Dia de receber do assinante: quando postar para chegar no dia escolhido. */
+function ShipOn({ shipOn, delivery }: { shipOn?: string | null; delivery?: string | null }) {
+  if (!shipOn) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const tone = shipOn < today ? 'danger' : shipOn === today ? 'warn' : 'info';
+  const label = shipOn < today ? 'atrasado: postar até' : shipOn === today ? 'postar hoje' : 'postar até';
+  return (
+    <div className="adm-tile__meta">
+      <Badge tone={tone}>{label} {fmt.date(shipOn)}</Badge>
+      {delivery && <span>cliente recebe até {fmt.date(delivery)}</span>}
+    </div>
+  );
+}
+
 export default function Boards({ kind }: { kind: Kind }) {
   const [archived, setArchived] = useState(false);
   const { data, error, loading, reload } = useAdminApi<Card[]>(META[kind].path + (archived ? '?archived=1' : ''));
@@ -115,6 +129,7 @@ export default function Boards({ kind }: { kind: Kind }) {
         <article key={k.id} className="adm-tile">
           <div className="adm-tile__top"><strong>{pick(k)} {k.dog}</strong><Badge>{k.plan}</Badge></div>
           <div className="adm-tile__meta"><span>{k.code}</span><span>{k.customer}</span></div>
+          <ShipOn shipOn={k.ship_on} delivery={k.expected_delivery_on} />
           <ul>{k.lines.slice(0, 6).map((l) => <li key={l.sku_code}>{l.quantity}× {l.name}</li>)}{k.lines.length > 6 && <li>+{k.lines.length - 6}</li>}</ul>
           <div className="adm-tile__meta">
             <span className={over ? 'adm-neg' : ''}>custo {fmt.money(k.cost_cents)}{k.max_cost_cents ? ` / teto ${fmt.money(k.max_cost_cents)}` : ''}</span>
@@ -152,6 +167,7 @@ export default function Boards({ kind }: { kind: Kind }) {
         <div className="adm-tile__top"><strong>{pick(s)} {s.number}</strong><Badge tone={s.kind === 'kit' ? 'info' : ''}>{s.kind_label}</Badge></div>
         <div>{s.customer}</div>
         <div className="adm-tile__meta"><span>{s.reference}</span><span>{s.items} {s.items === 1 ? 'item' : 'itens'}</span>{s.city && <span>{s.city}</span>}</div>
+        {!['shipped', 'delivered', 'canceled'].includes(s.status) && <ShipOn shipOn={s.ship_on} delivery={s.expected_delivery_on} />}
         {s.tracking_code && <div className="adm-tile__meta"><span>{s.carrier} · {s.tracking_code}</span></div>}
         {s.status === 'divergent' && <div className="adm-callout adm-callout--warn" style={{ fontSize: '0.78rem', padding: '0.4rem 0.55rem' }}>
           Divergência: {s.divergences.map((d) => `${d.sku} ${d.kind} (${d.counted}/${d.expected})`).join(', ')}</div>}

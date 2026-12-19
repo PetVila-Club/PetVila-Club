@@ -2,6 +2,7 @@
 
 {{ intro }}
 {% if is_food %}A próxima entrega já está sendo preparada.{% else %}O próximo box{% if dog_name %} do {{ dog_name }}{% endif %} já está em curadoria.{% endif %} Avisamos quando sair.
+{% if expected_delivery %}Entrega prevista: até {{ expected_delivery }}{% if delivery_day %} (você recebe todo dia {{ delivery_day }}){% endif %}.{% endif %}
 {% if next_billing %}Próxima cobrança: {{ next_billing }}.{% endif %}
 
 Ver minha assinatura: {{ url }}
