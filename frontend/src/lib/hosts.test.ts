@@ -9,6 +9,7 @@ describe('endereços da loja e do painel', () => {
   });
   it('leva da loja para o painel', () => {
     expect(adminUrl('store.petvilaclub.com.br')).toBe('https://gestao.petvilaclub.com.br');
+    expect(adminUrl('petvilaclub.com.br')).toBe('https://gestao.petvilaclub.com.br');
     expect(adminUrl('localhost')).toBe('');
   });
   it('leva do painel para a loja', () => {

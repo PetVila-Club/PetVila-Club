@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, newIdempotencyKey } from '../api/client';
+import { api, ApiError, newIdempotencyKey } from '../api/client';
 import type { Address, Dog, Order, Plan, Product, ProductSummary, Quote, SKU, Subscription } from '../api/types';
 import { AddressPicker, BillingPicker, CpfGate, GuestIdentity } from '../components/CheckoutParts';
 import { Alert, Spinner } from '../components/common';
@@ -12,6 +12,8 @@ import { commitmentLabel, money, SIZE_LABEL } from '../lib/format';
 import { errorMessage, useApi } from '../lib/useApi';
 import { PageHero } from '../components/PageHero';
 import { DeliveryDayPicker } from '../components/DeliveryDay';
+import { JoinVila } from '../components/JoinVila';
+import { CLUB_CLOSED_CODES, fetchClubStatus, useClubStatus, type ClubStatus } from '../lib/club';
 import './subscribe.css';
 
 interface FoodOption { product: Product; sku: SKU; list: number; member: number }
@@ -57,6 +59,10 @@ export default function SubscribePlan() {
   // Box + item avulso no mesmo fluxo: os itens do carrinho já vão junto com preço de assinante (regra de 11/12/2026).
   const [takeCart, setTakeCart] = useState(params.get('carrinho') !== '0');
   const [cartQuote, setCartQuote] = useState<Quote | null>(null);
+  const loadedStatus = useClubStatus();
+  // O Club pode fechar no meio do checkout: o servidor responde club_full/club_prelaunch e mostramos a lista.
+  const [closedNow, setClosedNow] = useState<ClubStatus | null>(null);
+  const clubStatus = closedNow ?? loadedStatus;
 
   const cartItems = cart.oneTime.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
 
@@ -76,15 +82,16 @@ export default function SubscribePlan() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, cart.items]);
 
-  if (plan.loading || authLoading || (dogs.loading && !dogs.data)) return <Spinner />;
+  if (plan.loading || authLoading || (dogs.loading && !dogs.data) || !clubStatus) return <Spinner />;
   const p = plan.data;
   if (!p) return <div className="wrap page"><Alert tone="error">Plano não encontrado.</Alert></div>;
+  if (!clubStatus.accepting) return <ClubClosed status={clubStatus} plan={p} />;
   if (!p.available || !p.offer) {
     return (
       <div className="wrap page stack">
         <h1>{p.name}</h1>
         <Alert tone="info">Este plano ainda não está disponível para contratação: o preço está em aprovação. Avisaremos quando abrir.</Alert>
-        <Link to="/planos" className="btn btn--ghost">Ver planos</Link>
+        <Link to="/club" className="btn btn--ghost">Ver planos</Link>
       </div>
     );
   }
@@ -144,6 +151,10 @@ export default function SubscribePlan() {
       }
       navigate(`/assinatura/confirmada?${next.toString()}`, { replace: true });
     } catch (err) {
+      if (err instanceof ApiError && err.code && CLUB_CLOSED_CODES.includes(err.code)) {
+        setClosedNow(await fetchClubStatus(true));  // nada foi cobrado: mostra a lista de espera
+        return;
+      }
       setError(errorMessage(err));
       plan.reload();
     } finally {
@@ -321,6 +332,26 @@ export default function SubscribePlan() {
         </aside>
       </div>
     </div>
+    </>
+  );
+}
+
+
+/** Club sem novas adesões (pré-lançamento ou lista de espera): o plano continua visível, sem cobrança. */
+function ClubClosed({ status, plan }: { status: ClubStatus; plan: Plan }) {
+  const prelaunch = status.state === 'pre_launch';
+  return (
+    <>
+      <PageHero tone="terra" compact art="boxes" label="Club PetVila" title={plan.name}>
+        <p>{plan.tagline} {status.message}</p>
+      </PageHero>
+      <div className="wrap page stack">
+        <JoinVila mode={prelaunch ? 'interest' : 'waitlist'} source={prelaunch ? 'assinar-pre-lancamento' : 'assinar-lista-de-espera'}
+          defaultPlan={plan.code} id={prelaunch ? 'faca-parte' : 'lista-de-espera'}
+          title={prelaunch ? 'Quero ser um dos primeiros membros' : undefined}
+          intro={prelaunch ? 'O Club ainda não abriu. Deixe seu contato e avisamos quando as assinaturas começarem. Nada é cobrado agora.' : undefined} />
+        <Link to="/club" className="btn btn--ghost">Ver os planos do Club</Link>
+      </div>
     </>
   );
 }

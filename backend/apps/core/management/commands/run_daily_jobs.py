@@ -32,6 +32,9 @@ class Command(BaseCommand):
         from apps.subscriptions.pix_auto import sync_open_authorizations
 
         pix_auto = sync_open_authorizations()
+        from apps.subscriptions.admission import release_expired
+
+        slots = release_expired()  # depois da conciliação: pagamento que entrou já confirmou a vaga
         expired = expire_unpaid_orders()
         canceled = apply_scheduled_cancellations()
         renewed = renew_commitments()
@@ -57,7 +60,8 @@ class Command(BaseCommand):
             f"e-mails reenviados={mails['sent']} com falha={mails['failed']} "
             f"etiquetas consultadas={labels['checked']} com falha={labels['failed']} "
             f"NF-e consultadas={nfe['checked']} com falha={nfe['failed']} "
-            f"vídeos da comunidade reprocessados={videos}"
+            f"vídeos da comunidade reprocessados={videos} "
+            f"vagas do Club liberadas={slots['released']} mantidas sem resposta do Asaas={slots['kept']}"
         )
 
     def melhorenvio(self) -> dict:

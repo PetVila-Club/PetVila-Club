@@ -387,7 +387,7 @@ export default function Subscriptions() {
   return (
     <>
       <h2 style={{ fontSize: 'var(--step-1)' }}>Assinaturas</h2>
-      {!data?.length && <Empty title="Nenhuma assinatura"><Link to="/planos" className="btn">Ver os boxes</Link></Empty>}
+      {!data?.length && <Empty title="Nenhuma assinatura"><Link to="/club" className="btn">Ver os boxes</Link></Empty>}
       {data?.map((s) => <SubscriptionCard key={s.id} sub={s} recurring={recurring} onChange={reload} />)}
     </>
   );

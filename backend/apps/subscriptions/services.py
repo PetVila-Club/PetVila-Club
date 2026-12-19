@@ -266,9 +266,14 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
     if discount_bp:
         accepted["campaign_discount"] = {"percent_bp": discount_bp, "full_price_cents": full_price,
                                          "price_cents": price}
+    from . import admission
+
     subs = []
-    for dog in dogs:
-        with transaction.atomic():
+    # Vagas do Club (PDR pré-lançamento): as assinaturas e as reservas de vaga nascem na mesma transação, com a
+    # configuração de vagas travada. Sem vaga para todos os cães, nada é criado e nada é cobrado.
+    with transaction.atomic():
+        cfg = admission.get_config(lock=True)
+        for dog in dogs:
             sub, created = Subscription.objects.get_or_create(
                 user=user, checkout_key=checkout_key, dog=dog, kind=Subscription.Kind.KIT,
                 defaults=dict(
@@ -282,11 +287,17 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
             if created:
                 log_event(sub, "contracted", actor=user, offer_version=offer.version)
                 audit(user, "subscription_contracted", sub, changes={"offer": offer.pk, "dog": dog.pk})
-            elif not sub.asaas_subscription_id and sub.billing_type != billing_type:
-                _retry_with_billing(sub, billing_type)  # o cliente voltou e trocou o meio antes de pagar
+            subs.append(sub)
+        admission.reserve_for_checkout(cfg, [s for s in subs if s.started_at is None])
+    for sub in subs:
+        if not sub.asaas_subscription_id and sub.billing_type != billing_type and sub.started_at is None:
+            _retry_with_billing(sub, billing_type)  # o cliente voltou e trocou o meio antes de pagar
         if not sub.asaas_subscription_id:
-            _start_provider_subscription(sub, f"PetVila Club · {plan.name} · {dog.name}", "MONTHLY")
-        subs.append(sub)
+            try:
+                _start_provider_subscription(sub, f"PetVila Club · {plan.name} · {sub.dog.name}", "MONTHLY")
+            except DomainError:
+                admission.release(sub, "o provedor não criou a cobrança")
+                raise
     if food:
         subs.append(contract_food(
             user, sku_id=int(food["sku_id"]), quantity=int(food.get("quantity") or 1), frequency_days=food_frequency,
@@ -577,6 +588,21 @@ def get_or_create_cycle_for_payment(payment) -> Cycle:
 
 def on_cycle_paid(payment) -> None:
     cycle = payment.cycle or get_or_create_cycle_for_payment(payment)
+    sub = Subscription.objects.get(pk=cycle.subscription_id)
+    if sub.kind == Subscription.Kind.KIT and sub.started_at is None:
+        # 1º pagamento do box: confirma a vaga do Club. Sem vaga (reserva vencida e lote cheio), o box não é
+        # ativado nem montado; o gestor decide em Club › Adesões (vaga extra ou estorno).
+        from . import admission
+
+        if not admission.admit_on_first_payment(sub):
+            log_event(sub, "admission_exception", payment=payment.external_id)
+            return
+        from apps.marketing.crm import on_subscriber
+
+        try:
+            on_subscriber(sub)  # CRM: a lista de espera vira "assinante" só aqui, com o pagamento confirmado
+        except Exception:  # noqa: BLE001 - o CRM nunca atrapalha a ativação do box
+            logger.exception("CRM: falha ao marcar conversão de %s", sub.number)
     with transaction.atomic():
         sub = Subscription.objects.select_for_update().get(pk=cycle.subscription_id)
         cycle = Cycle.objects.select_for_update().get(pk=cycle.pk)

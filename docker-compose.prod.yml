@@ -14,6 +14,9 @@ services:
       DJANGO_HSTS_SECONDS: "31536000"
       # Painel de gestão em subdomínio próprio (registro DNS apontando para a VPS, ver docs/admin-subdominio.md).
       ADMIN_DOMAIN: ${ADMIN_DOMAIN:-gestao.petvilaclub.com.br}
+      # Importação da base da landing para o CRM (manage.py import_legacy_leads, ver docs/lancamento-dominio.md).
+      LEADS_SHEETS_URL: ${LEADS_SHEETS_URL:-}
+      LEADS_SHEETS_TOKEN: ${LEADS_SHEETS_TOKEN:-}
   scheduler:
     environment:
       ADMIN_DOMAIN: ${ADMIN_DOMAIN:-gestao.petvilaclub.com.br}

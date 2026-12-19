@@ -45,6 +45,8 @@ import Subscriptions from './pages/Subscriptions';
 import Support from './pages/Support';
 import Taxonomy from './pages/Taxonomy';
 import Contacts from './pages/Contacts';
+import ClubAdmission from './pages/ClubAdmission';
+import Crm, { Waitlist } from './pages/Crm';
 import Team from './pages/Team';
 import { AdminContext, Loading, Section, type SectionTab, useToasts } from './ui';
 
@@ -52,6 +54,15 @@ interface NavItem { to: string; label: string; icon: string; show?: (me: AdminMe
 
 /** Seções com abas: telas pequenas ou parecidas ficam juntas num só item do menu. */
 const SECTIONS: Record<string, SectionTab[]> = {
+  planos: [
+    { path: '', label: 'Boxes e preços', element: <Plans /> },
+    { path: 'vagas', label: 'Vagas do Club', element: <ClubAdmission />, show: (me) => me.can.marketing_view || me.can.operations || me.can.plans_edit },
+  ],
+  campanhas: [
+    { path: '', label: 'Campanhas e cupons', element: <Campaigns />, show: (me) => me.can.marketing_view },
+    { path: 'crm', label: 'CRM', element: <Crm />, show: (me) => me.can.marketing_view },
+    { path: 'lista-de-espera', label: 'Lista de espera', element: <Waitlist />, show: (me) => me.can.marketing_view },
+  ],
   home: [
     { path: '', label: 'Resumo', element: <Dashboard /> },
     { path: 'alertas', label: 'Alertas', element: <Alerts /> },
@@ -143,7 +154,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Marketing',
     items: [
-      { to: '/admin/campanhas', label: 'Campanhas e cupons', icon: '✚', show: (me) => me.can.marketing_view },
+      { to: '/admin/campanhas', label: 'Campanhas, CRM e espera', icon: '✚', show: anyTab('campanhas') },
       { to: '/admin/banners', label: 'Banners da store', icon: '▭' },
       { to: '/admin/comunidade', label: 'Fotos da Vila', icon: '❤' },
       { to: '/admin/emails', label: 'E-mails', icon: '✉', show: (me) => !!me.can.emails_view },
@@ -279,8 +290,6 @@ export default function AdminApp() {
                 <Route key={`${key}/${t.path}`} path={t.path ? `${key}/${t.path}` : key}
                   element={<Section base={`/admin/${key}`} tabs={tabs} active={t.path} />} />
               )))}
-              <Route path="planos" element={<Plans />} />
-              <Route path="campanhas" element={<Campaigns />} />
               <Route path="cobrancas" element={<Payments />} />
               <Route path="emails" element={<Emails />} />
               <Route path="auditoria" element={<Audit />} />

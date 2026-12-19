@@ -9,8 +9,8 @@ import './campaign-carousel.css';
 
 /** Usados só se a API não responder ou não houver nenhum banner no ar: a home nunca fica sem capa. */
 export const FALLBACK_BANNERS: HomeBanner[] = [
-  { id: -1, title: 'Tudo o que o seu cão', emphasis: 'ama.', intro: 'Escolhido com cuidado.', description: 'Brinquedos, snacks, higiene e alimentação, com o mesmo olhar da curadoria PetVila.', cta_label: 'Explorar a loja', cta_url: '/loja', secondary_label: 'Conheça o Club', secondary_url: '/planos', theme: 'patinha', visual: 'boxes', picture: '', image_alt: '' },
-  { id: -2, title: 'Um box por mês.', emphasis: 'Do jeito dele.', intro: 'Conheça o Club PetVila.', description: 'Escolha seu box e cadastre o perfil do seu cão. A curadoria cuida da seleção, e você acompanha tudo na Minha Vila.', cta_label: 'Conhecer os boxes', cta_url: '/planos', secondary_label: '', secondary_url: '', theme: 'terra', visual: 'boxes', picture: '', image_alt: '' },
+  { id: -1, title: 'Tudo o que o seu cão', emphasis: 'ama.', intro: 'Escolhido com cuidado.', description: 'Brinquedos, snacks, higiene e alimentação, com o mesmo olhar da curadoria PetVila.', cta_label: 'Explorar a loja', cta_url: '/loja', secondary_label: 'Conheça o Club', secondary_url: '/club', theme: 'patinha', visual: 'boxes', picture: '', image_alt: '' },
+  { id: -2, title: 'Um box por mês.', emphasis: 'Do jeito dele.', intro: 'Conheça o Club PetVila.', description: 'Escolha seu box e cadastre o perfil do seu cão. A curadoria cuida da seleção, e você acompanha tudo na Minha Vila.', cta_label: 'Conhecer os boxes', cta_url: '/club', secondary_label: '', secondary_url: '', theme: 'terra', visual: 'boxes', picture: '', image_alt: '' },
 ];
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;

@@ -1,0 +1,12 @@
+User-agent: *
+Disallow: /admin
+Disallow: /minha-vila
+Disallow: /carrinho
+Disallow: /checkout
+Disallow: /pedido/
+Disallow: /pagamento
+Disallow: /assinatura/
+Disallow: /api/
+Allow: /
+
+Sitemap: https://petvilaclub.com.br/sitemap.xml

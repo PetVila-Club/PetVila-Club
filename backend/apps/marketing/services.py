@@ -155,6 +155,9 @@ def save_lead(campaign: Campaign | None, *, name: str, email: str, phone: str, e
             lead.gift = campaign.lead_gift.strip() or lead.gift
         lead.user = lead.user or get_user_model().objects.filter(email__iexact=email).first()
         lead.save()
+    from .crm import record_campaign_lead
+
+    record_campaign_lead(lead)  # CRM central: o lead da campanha também é um contato
     return lead, created
 
 
@@ -162,6 +165,9 @@ def link_user(user) -> None:
     """Liga ao cliente os leads deixados antes com o mesmo e-mail."""
     if user and user.email:
         Lead.objects.filter(email=user.email.strip().lower(), user__isnull=True).update(user=user)
+        from .crm import link_user as link_contact
+
+        link_contact(user)
 
 
 # ------------------------------------------------------------------ atribuição (cadastro, pedido, assinatura)

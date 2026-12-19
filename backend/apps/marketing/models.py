@@ -55,6 +55,8 @@ class Lead(TimeStampedModel):
     gift_delivered_at = models.DateTimeField("brinde entregue em", null=True, blank=True)
     contacted_at = models.DateTimeField("contatado em", null=True, blank=True)
     notes = models.TextField("observações", blank=True)
+    contact = models.ForeignKey("Contact", null=True, blank=True, on_delete=models.SET_NULL, related_name="leads",
+                                verbose_name="contato do CRM")
 
     class Meta:
         verbose_name = "lead"
@@ -126,3 +128,123 @@ class SubscriptionPromo(models.Model):
 
     def __str__(self):
         return f"{self.subscription} · {self.percent_bp / 100:g}%"
+
+
+class Contact(TimeStampedModel):
+    """CRM central (PDR pré-lançamento): uma pessoa por e-mail. Junta interesse no Club, na Store e em novidades,
+    lista de espera, leads de campanha e a conta da loja, sem um status único que apague o histórico.
+
+    Origem (first_*) é a da primeira entrada conhecida e não é sobrescrita por cadastros seguintes.
+    Opt-in de e-mail e de WhatsApp são separados, desmarcados por padrão e nunca presumidos.
+    """
+
+    class Interest(models.TextChoices):
+        CLUB = "club", "Club (assinatura)"
+        STORE = "store", "Store (loja)"
+        NEWS = "news", "Novidades"
+
+    email = models.EmailField("e-mail", unique=True)
+    name = models.CharField("nome", max_length=160, blank=True)
+    phone = models.CharField("WhatsApp", max_length=20, blank=True, db_index=True, help_text="Só dígitos, com DDD.")
+    interests = models.JSONField("interesses", default=list, blank=True)
+    preferred_plan = models.CharField("plano de interesse", max_length=20, blank=True)
+    first_seen_at = models.DateTimeField("primeiro cadastro", null=True, blank=True,
+                                         help_text="Data original da primeira entrada. Vazia quando não se sabe.")
+    first_source = models.CharField("origem", max_length=60, blank=True)
+    first_page = models.CharField("página de origem", max_length=200, blank=True)
+    first_campaign = models.ForeignKey("backoffice.Campaign", null=True, blank=True, on_delete=models.SET_NULL,
+                                       related_name="+", verbose_name="campanha de origem")
+    first_utm = models.JSONField("UTMs da origem", default=dict, blank=True)
+    last_seen_at = models.DateTimeField("último cadastro", null=True, blank=True)
+    email_opt_in = models.BooleanField("aceita e-mail de novidades", default=False)
+    email_opt_in_at = models.DateTimeField("opt-in de e-mail em", null=True, blank=True)
+    whatsapp_opt_in = models.BooleanField("aceita WhatsApp de novidades", default=False)
+    whatsapp_opt_in_at = models.DateTimeField("opt-in de WhatsApp em", null=True, blank=True)
+    unsubscribed_at = models.DateTimeField("descadastro de comunicações em", null=True, blank=True)
+    privacy_version = models.CharField("versão do aviso de privacidade", max_length=20, blank=True)
+    privacy_text = models.TextField("texto aceito", blank=True)
+    privacy_accepted_at = models.DateTimeField("aceite em", null=True, blank=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                             related_name="crm_contacts", verbose_name="conta na loja")
+    notes = models.TextField("observações", blank=True)
+
+    class Meta:
+        verbose_name = "contato do CRM"
+        verbose_name_plural = "contatos do CRM"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.name} <{self.email}>"
+
+    def save(self, *args, **kwargs):
+        self.email = (self.email or "").strip().lower()
+        super().save(*args, **kwargs)
+
+
+class ContactEvent(models.Model):
+    """Histórico do contato: cada cadastro, entrada/saída da lista de espera, convite, conversão e importação."""
+
+    class Kind(models.TextChoices):
+        SIGNUP = "signup", "Cadastro de interesse"
+        WAITLIST_JOIN = "waitlist_join", "Entrou na lista de espera"
+        WAITLIST_LEAVE = "waitlist_leave", "Saiu da lista de espera"
+        INVITED = "invited", "Convidado para assinar"
+        CONVERTED = "converted", "Virou assinante"
+        CAMPAIGN_LEAD = "campaign_lead", "Lead de campanha (QR)"
+        IMPORTED = "imported", "Importado da landing"
+        OPT_OUT = "opt_out", "Descadastro de comunicações"
+        NOTE = "note", "Anotação"
+
+    contact = models.ForeignKey(Contact, on_delete=models.CASCADE, related_name="events", verbose_name="contato")
+    kind = models.CharField("tipo", max_length=20, choices=Kind.choices)
+    source = models.CharField("origem", max_length=60, blank=True)
+    page = models.CharField("página", max_length=200, blank=True)
+    campaign = models.ForeignKey("backoffice.Campaign", null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name="+", verbose_name="campanha")
+    data = models.JSONField("detalhes", default=dict, blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name="+", verbose_name="feito por")
+    dedupe_key = models.CharField(max_length=120, unique=True, null=True, blank=True)
+    created_at = models.DateTimeField("quando", db_index=True)
+
+    class Meta:
+        verbose_name = "evento do contato"
+        verbose_name_plural = "eventos do contato"
+        ordering = ["-created_at", "-pk"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} · {self.contact_id}"
+
+
+class WaitlistEntry(TimeStampedModel):
+    """Inscrição na lista de espera do Club. Uma ativa (inscrito ou convidado) por contato; as antigas ficam."""
+
+    class Status(models.TextChoices):
+        WAITING = "waiting", "Inscrito"
+        INVITED = "invited", "Convidado"
+        CONVERTED = "converted", "Virou assinante"
+        REMOVED = "removed", "Saiu da lista"
+
+    contact = models.ForeignKey(Contact, on_delete=models.CASCADE, related_name="waitlist", verbose_name="contato")
+    status = models.CharField("situação", max_length=20, choices=Status.choices, default=Status.WAITING,
+                              db_index=True)
+    preferred_plan = models.CharField("plano de interesse", max_length=20, blank=True)
+    source = models.CharField("origem", max_length=60, blank=True)
+    joined_at = models.DateTimeField("entrou em", db_index=True)
+    invited_at = models.DateTimeField("convidado em", null=True, blank=True)
+    converted_at = models.DateTimeField("virou assinante em", null=True, blank=True)
+    removed_at = models.DateTimeField("saiu em", null=True, blank=True)
+    subscription = models.ForeignKey("subscriptions.Subscription", null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name="+", verbose_name="assinatura")
+
+    class Meta:
+        verbose_name = "inscrição na lista de espera"
+        verbose_name_plural = "lista de espera"
+        ordering = ["joined_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["contact"], condition=Q(status__in=["waiting", "invited"]),
+                                    name="waitlist_one_active_per_contact"),
+        ]
+
+    def __str__(self):
+        return f"{self.contact} · {self.get_status_display()}"

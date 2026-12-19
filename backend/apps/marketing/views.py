@@ -133,3 +133,40 @@ def subscription_promo(request):
     if campaign is None:
         return Response({"promo": None})
     return Response({"promo": {**services.promo_offer(campaign), "label": services.promo_label(campaign)}})
+
+
+class SignupSerializer(LeadSerializer):
+    """Formulário "Faça parte da Vila" e lista de espera (home e /club)."""
+
+    interests = serializers.ListField(child=serializers.CharField(max_length=20), required=False, max_length=5)
+    plan = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    waitlist = serializers.BooleanField(default=False)
+    source = serializers.CharField(max_length=60, required=False, allow_blank=True)
+    page = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    utm = serializers.DictField(child=serializers.CharField(max_length=120, allow_blank=True), required=False)
+    website = serializers.CharField(max_length=200, required=False, allow_blank=True)  # honeypot
+
+
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+@throttle_classes([LeadThrottle])
+def crm_signup(request):
+    """Cadastro de interesse/novidades/lista de espera. Não cria conta, não cobra, não reserva vaga.
+
+    A resposta é a mesma para e-mail novo ou já conhecido (não revela quem é cliente)."""
+    from . import crm
+
+    data = SignupSerializer(data=request.data)
+    data.is_valid(raise_exception=True)
+    v = data.validated_data
+    if (v.get("website") or "").strip():
+        return Response({"ok": True, "waitlist": bool(v.get("waitlist"))}, status=201)  # robô: descarta
+    campaign = services.find_campaign((v.get("utm") or {}).get("utm_campaign") or v.get("campaign"))
+    result = crm.signup(
+        email=v["email"], name=v["name"], phone=v.get("phone", ""), interests=v.get("interests") or [],
+        plan=v.get("plan", ""), waitlist=v["waitlist"], email_opt_in=v["email_opt_in"],
+        whatsapp_opt_in=v["whatsapp_opt_in"], source=(v.get("source") or "site").strip(), page=v.get("page", ""),
+        campaign=campaign, utm=v.get("utm") or {},
+    )
+    return Response({"ok": True, "waitlist": result["waitlist"]}, status=201)

@@ -21,9 +21,9 @@ export function QrLanding() {
         rememberCampaign(res.campaign);
         markSeen(res.campaign);
         saveArrival({ campaign: res.campaign, name: res.name, offer: res.offer });
-        navigate(res.destination || '/planos', { replace: true });
+        navigate(res.destination || '/club', { replace: true });
       })
-      .catch(() => { if (!done) navigate('/planos', { replace: true }); });
+      .catch(() => { if (!done) navigate('/club', { replace: true }); });
     return () => { done = true; };
   }, [code, navigate]);
   return <div className="wrap page"><Spinner label="Abrindo a PetVila" /></div>;
@@ -126,7 +126,7 @@ export function CampaignInvite() {
           ) : <p className="small">Guardamos seu contato. Mandamos as novidades nos canais que você escolheu.</p>}
           {offer.subscription_promo && <p className="small"><strong>Assinando o Club por aqui:</strong> {offer.subscription_promo}{result.gift ? ` e ${result.gift}` : ''}.</p>}
           <div className="invite__actions">
-            {offer.subscription_promo && <Link to="/planos" className="btn btn--brand btn--sm" onClick={later}>Ver os boxes</Link>}
+            {offer.subscription_promo && <Link to="/club" className="btn btn--brand btn--sm" onClick={later}>Ver os boxes</Link>}
             <Link to="/loja" className="btn btn--ghost btn--sm" onClick={later}>Ir para a loja</Link>
           </div>
         </div>

@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { QrLanding } from './components/CampaignInvite';
 import { RequireAuth } from './components/common';
@@ -10,6 +10,8 @@ import PaymentReturn from './pages/PaymentReturn';
 import Cart from './pages/Cart';
 import Checkout from './pages/Checkout';
 import Home from './pages/Home';
+import StoreHome from './pages/StoreHome';
+import About from './pages/About';
 import OrderConfirmation from './pages/OrderConfirmation';
 import Plans from './pages/Plans';
 import ProductPage from './pages/ProductPage';
@@ -40,7 +42,11 @@ export default function App() {
             <Route path="q/:code" element={<QrLanding />} />
             <Route element={<Layout />}>
               <Route index element={<Home />} />
-              <Route path="planos" element={<Plans />} />
+              <Route path="store" element={<StoreHome />} />
+              <Route path="club" element={<Plans />} />
+              <Route path="sobre" element={<About />} />
+              {/* /planos virou /club (PDR pré-lançamento): links antigos, e-mails e QR Codes continuam valendo. */}
+              <Route path="planos" element={<KeepQuery to="/club" />} />
               <Route path="loja" element={<Store />} />
               <Route path="loja/:slug" element={<ProductPage />} />
               <Route path="promocoes" element={<Promotions />} />
@@ -87,4 +93,10 @@ export default function App() {
 function LegacyFoodRedirect() {
   const { slug } = useParams();
   return <Navigate to={`/loja/${slug}`} replace />;
+}
+
+/** Redireciona mantendo parâmetros (UTMs, ?plano=) e âncora. */
+function KeepQuery({ to }: { to: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={`${to}${search}${hash}`} replace />;
 }

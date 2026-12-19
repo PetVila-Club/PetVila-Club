@@ -89,7 +89,7 @@ export default function Overview() {
         <div className="card card--dark stack">
           <h2 style={{ fontSize: 'var(--step-1)' }}>Ainda sem assinatura</h2>
           <p>Conheça os planos e receba uma curadoria por mês para cada cão.</p>
-          <Link to="/planos" className="btn btn--brand">Ver planos</Link>
+          <Link to="/club" className="btn btn--brand">Ver planos</Link>
         </div>
       )}
     </>

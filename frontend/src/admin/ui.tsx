@@ -27,6 +27,9 @@ export const fmt = {
     const [, m, d] = iso.slice(0, 10).split('-');
     return `${d}/${m}`;
   },
+  dateTime: (iso: string | null | undefined) => (iso
+    ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : '—'),
   date: (iso: string | null | undefined) => {
     if (!iso) return '—';
     const [y, m, d] = iso.slice(0, 10).split('-');

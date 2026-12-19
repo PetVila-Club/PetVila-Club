@@ -30,13 +30,13 @@ export function ClubBand() {
           ))}
         </ul>
         <div className="btn-row">
-          <Link to="/planos" className="btn btn--brand">Conhecer os boxes</Link>
-          <Link to="/planos#calculadora" className="ccalc-teaser" style={{ color: 'inherit' }}>Calcular minha economia ↗</Link>
+          <Link to="/club" className="btn btn--brand">Conhecer os boxes</Link>
+          <Link to="/club#calculadora" className="ccalc-teaser" style={{ color: 'inherit' }}>Calcular minha economia ↗</Link>
         </div>
       </div>
       <div className="club-band__plans">
         {plans.data?.map((p) => (
-          <Link key={p.code} to="/planos" className={`club-plan ${p.highlight ? 'club-plan--core' : ''}`}>
+          <Link key={p.code} to="/club" className={`club-plan ${p.highlight ? 'club-plan--core' : ''}`}>
             <span className="club-plan__name">{p.name}</span>
             <span className="club-plan__tag">{p.tagline}</span>
             <span className="club-plan__price">{p.offer ? <><small>a partir de </small>{money(p.offer.from_price_cents)}<small>/mês</small></> : 'Preço em breve'}</span>
@@ -51,7 +51,7 @@ export function ClubBand() {
 export function ClubNote({ listCents, memberCents, promo = false }: { listCents: number | null; memberCents: number | null; promo?: boolean }) {
   const { user } = useAuth();
   const adv = useClubAdvantage();
-  const calc = adv?.show_in_product ? <Link to="/planos#calculadora">Calcular quanto economizo no mês</Link> : null;
+  const calc = adv?.show_in_product ? <Link to="/club#calculadora">Calcular quanto economizo no mês</Link> : null;
   if (user?.is_member) {
     if (promo) return null; // a promoção ficou abaixo do preço de membro: é ela que está valendo
     return memberCents ? <p className="club-note club-note--on">Você é membro: o preço de membro já está aplicado.</p> : null;
@@ -60,7 +60,7 @@ export function ClubNote({ listCents, memberCents, promo = false }: { listCents:
     return (
       <div className="club-note">
         <p><strong>Membros do Club</strong> pagam preço de membro em produtos selecionados da loja{adv?.shipping.per_order_cents ? ' e têm frete grátis' : ''}.</p>
-        <Link to="/planos">Conhecer o Club</Link>
+        <Link to="/club">Conhecer o Club</Link>
         {calc}
       </div>
     );
@@ -72,7 +72,7 @@ export function ClubNote({ listCents, memberCents, promo = false }: { listCents:
         Assine um box do Club e pague o preço de membro neste e em outros produtos
         {adv?.shipping.per_order_cents ? ', com frete grátis nas compras da loja' : ''}. Aqui são {money(listCents - memberCents)} a menos.
       </p>
-      <Link to="/planos">Conhecer o Club</Link>
+      <Link to="/club">Conhecer o Club</Link>
       {calc}
     </div>
   );
@@ -152,7 +152,7 @@ export function ClubCartOffer({ quote, food, compact = false }: { quote?: Quote 
         <Link to={`/assinar/${offer.plan_code}?carrinho=1`} className="btn btn--brand">
           {food ? 'Assinar o Club e levar a ração' : savings > 0 ? `Assinar e levar por ${money(quote?.member_merchandise_cents)}` : `Assinar o ${offer.plan_name}`}
         </Link>
-        <span className="small">{offer.plan_name}: a partir de {money(offer.from_price_cents)} por mês, por cão, com frete grátis. <Link to="/planos">Comparar planos</Link> · <Link to="/planos#calculadora">Calcular a economia no mês</Link></span>
+        <span className="small">{offer.plan_name}: a partir de {money(offer.from_price_cents)} por mês, por cão, com frete grátis. <Link to="/club">Comparar planos</Link> · <Link to="/club#calculadora">Calcular a economia no mês</Link></span>
       </div>
     </section>
   );

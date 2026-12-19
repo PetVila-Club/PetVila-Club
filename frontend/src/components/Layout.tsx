@@ -11,6 +11,7 @@ import { DogArt, Logo } from './Brand';
 import { CampaignInvite } from './CampaignInvite';
 import { SearchBox } from './SearchBox';
 import { usePromoMenu } from '../lib/promoMenu';
+import { usePageMeta } from '../lib/pageMeta';
 import './layout.css';
 
 /** Painel que abre ao passar o mouse (ou focar) num departamento: subcategorias e alguns produtos. */
@@ -55,6 +56,7 @@ export function Layout() {
   const [open, setOpen] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
   const location = useLocation();
+  usePageMeta(location.pathname);
   const [params] = useSearchParams();
   const departments = useApi<Department[]>('/catalog/departments/');
   const contacts = useContacts();
@@ -105,7 +107,7 @@ export function Layout() {
                   {user?.is_member ? (
                     <>Você é membro do Club: o preço de membro já aparece nos produtos.</>
                   ) : (
-                    <>Membros do Club pagam <strong>preço de membro</strong> em produtos da loja. <Link to="/planos" tabIndex={duplicate || repeat > 0 ? -1 : undefined}>Conheça o Club</Link></>
+                    <>Membros do Club pagam <strong>preço de membro</strong> em produtos da loja. <Link to="/club" tabIndex={duplicate || repeat > 0 ? -1 : undefined}>Conheça o Club</Link></>
                   )}
                 </p>
               ))}
@@ -113,7 +115,7 @@ export function Layout() {
           ))}
         </div>
       </div>
-      <header className={`hdr ${location.pathname === '/' ? 'hdr--home' : ''}`} onMouseLeave={() => setHover(null)}>
+      <header className={`hdr ${['/', '/store'].includes(location.pathname) ? 'hdr--home' : ''}`} onMouseLeave={() => setHover(null)}>
         <div className="hdr__in wrap">
           <button type="button" className="hdr__icon hdr__menu" aria-expanded={open} aria-controls="menu-mobile" onClick={() => setOpen((v) => !v)}>
             <span className="visually-hidden">Categorias</span>
@@ -122,7 +124,8 @@ export function Layout() {
           <Link to="/" className="hdr__home" aria-label="PetVila Club, início"><Logo height="2.1rem" /></Link>
           <div className="hdr__search"><SearchBox id="busca-topo" /></div>
           <div className="hdr__actions">
-            <Link to="/planos" className="hdr__club">Club PetVila</Link>
+            <NavLink to="/club" className="hdr__club">Club</NavLink>
+            <NavLink to="/store" className="hdr__club hdr__store">Store</NavLink>
             <NavLink to={user ? '/minha-vila' : '/entrar'} className="hdr__icon" aria-label={user ? 'Minha Vila' : 'Entrar'}>
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
               <span className="hdr__icon-label">{user ? 'Minha Vila' : 'Entrar'}</span>
@@ -169,7 +172,9 @@ export function Layout() {
               <Link key={d.slug} to={`/loja?section=${d.slug}`} className="mmenu__single">{d.name}</Link>
             ))}
             {hasPromo && <Link to="/promocoes" className="mmenu__single mmenu__promo">{promoMenu.label}</Link>}
-            <Link to="/planos" className="mmenu__single mmenu__club">Club PetVila</Link>
+            <Link to="/club" className="mmenu__single mmenu__club">Club PetVila</Link>
+            <Link to="/store" className="mmenu__single">Store PetVila</Link>
+            <Link to="/sobre" className="mmenu__single">Sobre a PetVila</Link>
           </div>
         </nav>
       </header>
@@ -191,7 +196,9 @@ export function Layout() {
           </nav>
           <nav aria-label="Club" className="ftr__col">
             <p className="ftr__title">Club</p>
-            <Link to="/planos">Planos</Link>
+            <Link to="/club">Club e planos</Link>
+            <Link to="/store">Store</Link>
+            <Link to="/sobre">Sobre a PetVila</Link>
             <Link to="/minha-vila">Minha Vila</Link>
           </nav>
           <nav aria-label="Ajuda" className="ftr__col">

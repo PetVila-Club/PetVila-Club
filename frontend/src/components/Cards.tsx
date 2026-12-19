@@ -6,6 +6,7 @@ import { money } from '../lib/format';
 import { recurringFlag } from '../lib/foodFrequency';
 import { DogArt } from './Brand';
 import { PromoPrice, PromoTag } from './PromoPrice';
+import { planCta, useClubStatus } from '../lib/club';
 import './cards.css';
 
 
@@ -102,6 +103,14 @@ export function ProductRow({ title, link, products }: { title: string; link?: st
   );
 }
 
+/** CTA do plano conforme o estado do Club (pré-lançamento, aberto, lista de espera), vindo do servidor. */
+function PlanCta({ plan }: { plan: Plan }) {
+  const status = useClubStatus();
+  if (!plan.available) return <span className="btn btn--ghost btn--block" aria-disabled="true">Em breve</span>;
+  const target = planCta(status, plan);
+  return <Link to={target.to} className={`btn btn--block ${status && !status.accepting ? 'btn--ghost' : 'btn--brand'}`}>{target.label}</Link>;
+}
+
 export function PlanCard({ plan, cta = true }: { plan: Plan; cta?: boolean }) {
   const items = plan.composition?.items ?? (plan.composition?.categories ?? []).map((name) => ({ name, quantity: 0 }));
   const total = plan.composition?.total_items ?? 0;
@@ -134,11 +143,7 @@ export function PlanCard({ plan, cta = true }: { plan: Plan; cta?: boolean }) {
         ) : (
           <p className="price__note">Preço em aprovação. Em breve disponível para assinatura.</p>
         )}
-        {cta && (plan.available ? (
-          <Link to={`/assinar/${plan.code}`} className="btn btn--brand btn--block">Assinar o {plan.name}</Link>
-        ) : (
-          <span className="btn btn--ghost btn--block" aria-disabled="true">Em breve</span>
-        ))}
+        {cta && <PlanCta plan={plan} />}
       </div>
     </article>
   );

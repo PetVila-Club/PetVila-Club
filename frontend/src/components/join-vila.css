@@ -1,0 +1,15 @@
+.join-vila { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); padding: clamp(1.25rem, 3vw, 2.5rem); }
+@media (min-width: 900px) { .join-vila { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); align-items: start; } }
+.join-vila h2 { margin: 0 0 .5rem; }
+.join-vila__form { display: grid; gap: 1rem; }
+.join-vila__row { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 600px) { .join-vila__row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.join-vila__interests { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+.join-vila__interests legend { font-weight: 600; margin-bottom: .4rem; }
+.join-vila__consents { display: grid; gap: .5rem; }
+.join-vila .check { display: flex; gap: .55rem; align-items: flex-start; cursor: pointer; }
+.join-vila .check input { margin-top: .2rem; width: 1.05rem; height: 1.05rem; flex: none; }
+.join-vila__hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.join-vila__done { padding: 1rem 1.25rem; border-radius: 1rem; background: var(--surface-2, #f6f1e8); }
+.join-vila__done p { margin: .35rem 0 0; }
+.join-vila .btn { justify-self: start; }

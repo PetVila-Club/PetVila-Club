@@ -1,0 +1,28 @@
+/* Home unificada, /club e /sobre (PDR pré-lançamento). */
+.uh-section { padding-block: clamp(2.5rem, 5vw, 4.5rem); }
+.uh-paths { display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1fr); padding-block: clamp(2rem, 4vw, 3.5rem); }
+@media (min-width: 800px) { .uh-paths { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.uh-path { position: relative; overflow: hidden; border-radius: 1.75rem; padding: clamp(1.5rem, 3vw, 2.5rem); display: flex; flex-direction: column; gap: .6rem; min-height: 19rem; }
+.uh-path--club { background: var(--terra); color: #fff; }
+.uh-path--club .vila-label { color: inherit; opacity: .85; }
+.uh-path--store { background: var(--chamego); }
+.uh-path h2 { font-size: clamp(1.6rem, 2.6vw, 2.3rem); margin: 0; max-width: 18ch; }
+.uh-path p:not(.vila-label) { max-width: 34rem; margin: 0; }
+.uh-path .btn { margin-top: auto; align-self: flex-start; }
+.uh-path__art { position: absolute; right: -1rem; bottom: -1rem; width: 9rem; opacity: .9; pointer-events: none; }
+.uh-path__art svg, .uh-path__art img { width: 100%; height: auto; }
+@media (max-width: 600px) { .uh-path__art { width: 6rem; opacity: .35; } }
+.uh-status { margin-top: 1rem; }
+.uh-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 800px) { .uh-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.uh-step { background: var(--surface, #fff); border-radius: 1.25rem; padding: 1.5rem; box-shadow: 0 1px 0 rgba(0,0,0,.05); }
+.uh-step__n { display: inline-grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: var(--patinha); font-weight: 700; margin-bottom: .75rem; }
+.uh-step h3 { margin: 0 0 .4rem; font-size: 1.2rem; }
+.uh-step p { margin: 0; }
+.uh-moments { list-style: none; padding: 0; margin: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+.uh-moments li { background: var(--chamego); border-radius: 1rem; padding: 1.1rem 1.25rem; }
+.uh-moments strong { display: block; margin-bottom: .25rem; }
+.uh-prose { max-width: 44rem; }
+.uh-prose p { font-size: 1.1rem; }
+.uh-path > :not(.uh-path__art) { position: relative; z-index: 1; }
+@media (min-width: 800px) { .uh-path { padding-right: 9rem; } }

@@ -332,3 +332,15 @@ def delivery_days_view(request):
                       first_extra=dd.first_extra_days([sku for sku, _, _ in items]))
     data["partial"] = len(monthly) < len(rows)
     return Response(data)
+
+
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+def club_status_view(request):
+    """Estado público do Club para os CTAs da loja: pré-lançamento, aberto ou lista de espera. Sem números."""
+    from . import admission
+
+    response = Response(admission.public_state())
+    response["Cache-Control"] = "no-store"
+    return response
