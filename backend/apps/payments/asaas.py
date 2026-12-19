@@ -1,8 +1,10 @@
 """
 Cliente da API do Asaas (v3) e um provedor simulado para desenvolvimento local.
 
-Nunca trafegamos dados de cartão: cartão é pago na fatura hospedada pelo Asaas
-(invoiceUrl). Guardamos só IDs externos e referências (PAG-01).
+Nunca trafegamos dados de cartão: cartão é pago em página hospedada pelo Asaas. Compras avulsas na fatura
+(invoiceUrl); assinaturas no cartão, desde 19/12/2026, no checkout de assinatura do Asaas (Checkout com
+chargeTypes RECURRENT), que guarda o cartão no Asaas para as próximas mensalidades. Guardamos só IDs externos e
+referências (PAG-01).
 """
 
 from __future__ import annotations
@@ -131,6 +133,37 @@ class AsaasClient:
     def cancel_subscription(self, subscription_id: str) -> dict:
         return self._request("DELETE", f"/subscriptions/{subscription_id}")
 
+    def get_subscription(self, subscription_id: str) -> dict:
+        return self._request("GET", f"/subscriptions/{subscription_id}")
+
+    # Checkout de assinatura no cartão (página do Asaas; o cartão nunca passa pela PetVila)
+    def create_checkout(self, *, customer: str, value_cents: int, name: str, description: str, cycle: str,
+                        next_due_date: date, external_reference: str, success_url: str, cancel_url: str,
+                        expired_url: str, minutes_to_expire: int = 60) -> dict:
+        """Cria o checkout RECURRENT só com cartão. Depois de pago, o Asaas cria a assinatura (com o cartão
+        guardado lá) e manda os eventos PAYMENT_* das cobranças dela, com o id da assinatura nova."""
+        body = {
+            "billingTypes": ["CREDIT_CARD"],
+            "chargeTypes": ["RECURRENT"],
+            "minutesToExpire": minutes_to_expire,
+            "externalReference": external_reference[:200],
+            "customer": customer,
+            "callback": {"successUrl": success_url, "cancelUrl": cancel_url, "expiredUrl": expired_url},
+            "items": [{"name": name[:30], "description": description[:150], "quantity": 1,
+                       "value": cents_to_value(value_cents)}],
+            "subscription": {"cycle": cycle, "nextDueDate": f"{next_due_date.isoformat()} 00:00:00"},
+        }
+        data = self._request("POST", "/checkouts", json=body)
+        data.setdefault("link", self.checkout_link(data.get("id", "")))
+        return data
+
+    def cancel_checkout(self, checkout_id: str) -> dict:
+        return self._request("POST", f"/checkouts/{checkout_id}/cancel")
+
+    def checkout_link(self, checkout_id: str) -> str:
+        host = "https://sandbox.asaas.com" if "sandbox" in self.base_url else "https://www.asaas.com"
+        return f"{host}/checkoutSession/show?id={checkout_id}"
+
     # Pix Automático: o Asaas cria sozinho a autorização nas assinaturas por Pix (oferta automática, "Jornada 4")
     def list_pix_automatic_authorizations(self, subscription_id: str) -> list[dict]:
         return self._request("GET", "/pix/automatic/authorizations",
@@ -228,6 +261,38 @@ class FakeAsaasClient:
     def cancel_subscription(self, subscription_id: str) -> dict:
         self.calls.append(("cancel_subscription", {"id": subscription_id}))
         return {"deleted": True, "id": subscription_id}
+
+    def get_subscription(self, subscription_id: str) -> dict:
+        return getattr(self, "_subscriptions", {}).get(subscription_id) or {"id": subscription_id}
+
+    def create_checkout(self, **kwargs) -> dict:
+        cid = self._id("chk")
+        self.calls.append(("create_checkout", {"id": cid, **kwargs}))
+        self._checkouts = getattr(self, "_checkouts", {})
+        self._checkouts[cid] = kwargs
+        return {"id": cid, "status": "ACTIVE", "link": self.checkout_link(cid)}
+
+    def cancel_checkout(self, checkout_id: str) -> dict:
+        self.calls.append(("cancel_checkout", {"id": checkout_id}))
+        return {"id": checkout_id, "status": "CANCELED"}
+
+    def checkout_link(self, checkout_id: str) -> str:
+        return f"{settings.FRONTEND_URL}/pagamento-simulado/{checkout_id}"
+
+    def pay_checkout(self, checkout_id: str, *, last4: str = "4242", status: str = "CONFIRMED") -> dict:
+        """Simula o cliente pagando o checkout: devolve a 1ª cobrança da assinatura que o Asaas criaria
+        (sem externalReference, como no pior caso do Asaas real)."""
+        data = getattr(self, "_checkouts", {})[checkout_id]
+        sid = self._id("sub")
+        first = self._payment(customer=data["customer"], billing_type="CREDIT_CARD", value_cents=data["value_cents"],
+                              due_date=data["next_due_date"], description=data["description"], external_reference="",
+                              subscription=sid)
+        first.update(status=status, externalReference=None,
+                     creditCard={"creditCardNumber": last4, "creditCardBrand": "VISA"})
+        self._subscriptions = getattr(self, "_subscriptions", {})
+        self._subscriptions[sid] = {"id": sid, "customer": data["customer"], "billingType": "CREDIT_CARD",
+                                    "value": first["value"], "externalReference": None}
+        return first
 
 
 _fake_singleton: FakeAsaasClient | None = None

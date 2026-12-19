@@ -298,7 +298,7 @@ export default function SubscribePlan() {
             )}
           </div>
           <p className="small">
-            <strong>Cobrança automática no cartão de crédito</strong> todo mês, uma por cão{food ? ' e uma da ração' : ''}.
+            <strong>{billing === 'CREDIT_CARD' ? 'Cobrança automática no cartão de crédito' : 'Mensalidade por Pix'}</strong> todo mês, uma por cão{food ? ' e uma da ração' : ''}.
             {commitmentValue && commitmentValue > 1
               ? ` Fidelidade de ${commitmentValue} meses: se pedir o cancelamento antes, a assinatura segue ativa e cobrada até o fim do período. Você tem 7 dias após a contratação para desistir sem custo.`
               : ' Sem fidelidade: o cancelamento vale a partir do próximo ciclo.'}

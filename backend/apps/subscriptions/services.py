@@ -68,12 +68,42 @@ def _check_address(user, address_id: int):
     return address
 
 
+def asaas_cycle(sub: Subscription) -> str:
+    if sub.kind == Subscription.Kind.FOOD:
+        return FOOD_FREQUENCIES.get(sub.frequency_days, "MONTHLY")
+    return "MONTHLY"
+
+
+def provider_description(sub: Subscription) -> str:
+    if sub.kind == Subscription.Kind.FOOD:
+        return f"PetVila Club · Ração {sub.sku.display_name if sub.sku_id else ''}".strip()
+    return f"PetVila Club · {sub.plan.name}" + (f" · {sub.dog.name}" if sub.dog_id else "")
+
+
 def _start_provider_subscription(sub: Subscription, description: str, cycle: str) -> None:
+    """Cria a cobrança recorrente no Asaas.
+
+    Cartão (19/12/2026): o cliente vai para o checkout de assinatura do Asaas, que guarda o cartão lá e cria a
+    assinatura quando ele paga; o webhook liga a assinatura nova a esta (billing_change.adopt_provider_subscription).
+    Se o Asaas não criar o checkout, cai na assinatura com a 1ª cobrança paga na fatura, como antes.
+    Pix: assinatura direta, com a oferta do Pix Automático no QR Code da 1ª cobrança."""
     from apps.payments.models import Payment
     from apps.payments.services import call_with_return, ensure_customer, register_provider_payment, return_url
 
+    from django.conf import settings
+
     from .delivery_day import first_billing
 
+    if sub.billing_type == Subscription.BillingType.CREDIT_CARD and settings.ASAAS_CARD_CHECKOUT:
+        from . import billing_change
+
+        if billing_change.open_checkout_url(sub):
+            return  # retomada da mesma contratação: o checkout ainda vale
+        try:
+            billing_change.start_checkout(sub, description=description, cycle=cycle, due=first_billing(sub))
+            return
+        except AsaasError as exc:
+            billing_change.checkout_unavailable(sub, exc)
     customer = ensure_customer(sub.user)
     client = get_client()
     first_due = first_billing(sub)
@@ -157,6 +187,15 @@ def _check_recurring_billing(billing_type: str) -> None:
     from apps.payments import methods
 
     methods.check("recurring", billing_type)  # o gestor pode desligar um dos meios no /admin
+
+
+def _retry_with_billing(sub: Subscription, billing_type: str) -> None:
+    from . import billing_change
+
+    billing_change.drop_checkout(sub)  # o checkout de cartão aberto antes não vale mais
+    sub.billing_type = billing_type
+    sub.save(update_fields=["billing_type", "updated_at"])
+    log_event(sub, "billing_retry", to=billing_type)
 
 
 def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, billing_type: str,
@@ -243,6 +282,8 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
             if created:
                 log_event(sub, "contracted", actor=user, offer_version=offer.version)
                 audit(user, "subscription_contracted", sub, changes={"offer": offer.pk, "dog": dog.pk})
+            elif not sub.asaas_subscription_id and sub.billing_type != billing_type:
+                _retry_with_billing(sub, billing_type)  # o cliente voltou e trocou o meio antes de pagar
         if not sub.asaas_subscription_id:
             _start_provider_subscription(sub, f"PetVila Club · {plan.name} · {dog.name}", "MONTHLY")
         subs.append(sub)
@@ -341,6 +382,8 @@ def contract_food(user, *, sku_id: int, quantity: int, frequency_days: int, addr
         if created:
             log_event(sub, "contracted", actor=user)
             audit(user, "food_subscription_contracted", sub)
+        elif not sub.asaas_subscription_id and sub.billing_type != billing_type:
+            _retry_with_billing(sub, billing_type)
     if not sub.asaas_subscription_id:
         _start_provider_subscription(sub, f"PetVila Club · Ração {sku.display_name}", FOOD_FREQUENCIES[frequency_days])
     return sub
@@ -545,12 +588,14 @@ def on_cycle_paid(payment) -> None:
         cycle.save(update_fields=["paid_at", "status", "updated_at"])
         if sub.status in (Subscription.Status.PENDING, Subscription.Status.PAST_DUE):
             sub.status = Subscription.Status.ACTIVE
+        sub.card_refused_at = None  # pago: some o aviso de cartão recusado
         if sub.started_at is None:
             sub.started_at = timezone.now()
             if sub.kind == Subscription.Kind.KIT and (sub.commitment_months or 0) > 1 and sub.commitment_ends_on is None:
                 sub.commitment_ends_on = commitment_end(cycle.billing_date or date.today(), sub.commitment_months)
         sub.next_billing_date = next_billing_after(sub, cycle.billing_date or date.today())
-        sub.save(update_fields=["status", "started_at", "next_billing_date", "commitment_ends_on", "updated_at"])
+        sub.save(update_fields=["status", "started_at", "next_billing_date", "commitment_ends_on", "card_refused_at",
+                                "updated_at"])
         log_event(sub, "cycle_paid", cycle=cycle.code)
         if sub.kind == Subscription.Kind.KIT:
             from apps.marketing.services import on_promo_cycle_paid
@@ -682,6 +727,9 @@ def cancel_subscription(sub: Subscription, *, actor, reason: str = "", override:
     before_cutoff = sub.next_billing_date is None or today < cutoff_for(sub.next_billing_date) or sub.status == Subscription.Status.PENDING
 
     provider_missing = False
+    from .billing_change import drop_checkout
+
+    drop_checkout(sub)  # página de cartão do Asaas ainda aberta: não deixa pagar depois do cancelamento
     with transaction.atomic():
         sub = Subscription.objects.select_for_update().get(pk=sub.pk)
         sub.cancel_requested_at = timezone.now()

@@ -17,6 +17,7 @@ class OutboundEmail(TimeStampedModel):
         SUBSCRIPTION_STARTED = "subscription_started", "Assinatura ativada"
         CYCLE_PAID = "cycle_paid", "Mensalidade confirmada"
         PAYMENT_FAILED = "payment_failed", "Cobrança não aprovada"
+        CARD_REFUSED = "card_refused", "Cartão recusado na mensalidade"
         SUBSCRIPTION_PIX_DUE = "subscription_pix_due", "Pix da mensalidade"
         SHIPPED = "shipped", "Pedido enviado"
         SUBSCRIPTION_CANCELED = "subscription_canceled", "Assinatura cancelada"
