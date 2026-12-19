@@ -19,7 +19,13 @@ from apps.payments.views import MyPaymentViewSet, asaas_webhook, simulate_paymen
 from apps.pets.views import DogViewSet
 from apps.plans.views import PlanViewSet
 from apps.reviews.views import submit_review
-from apps.subscriptions.views import SubscriptionViewSet, contract_food_view, contract_kit_view, quote_food_view
+from apps.subscriptions.views import (
+    SubscriptionViewSet,
+    contract_food_view,
+    contract_kit_view,
+    delivery_days_view,
+    quote_food_view,
+)
 from apps.support.views import TicketViewSet
 
 router = DefaultRouter()
@@ -64,6 +70,7 @@ urlpatterns = [
     path("checkout/subscription/", contract_kit_view, name="checkout-subscription"),
     path("checkout/food/", contract_food_view, name="checkout-food"),
     path("checkout/food/quote/", quote_food_view, name="checkout-food-quote"),
+    path("checkout/delivery-days/", delivery_days_view, name="checkout-delivery-days"),
     path("me/reviews/", submit_review, name="review"),
     path("payments/asaas/webhook/", asaas_webhook, name="asaas-webhook"),
     path("payments/simulate/", simulate_payment, name="simulate-payment"),

@@ -5,7 +5,77 @@ import type { BoxOption, Subscription } from '../../api/types';
 import { Alert, Empty, Spinner, StatusBadge } from '../../components/common';
 import { PaymentBox } from '../../components/PaymentBox';
 import { BILLING_LABEL, commitmentLabel, date, money } from '../../lib/format';
+import { shortDay } from '../../components/DeliveryDay';
 import { errorMessage, useApi } from '../../lib/useApi';
+
+interface DayOption { day: number; next_delivery_on: string; next_billing_on: string; current: boolean }
+
+/** Dia de receber: o assinante escolhe (ou troca) o dia do mês, entre os dias liberados pela PetVila. */
+function DeliveryDayPanel({ sub, onChange }: { sub: Subscription; onChange: () => void }) {
+  const [opts, setOpts] = useState<{ can_change: boolean; days: DayOption[]; pix_auto_warning: boolean; reason: string } | null>(null);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    setError('');
+    try {
+      setOpts(await api(`/me/subscriptions/${sub.id}/delivery-day/`));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+  const choose = async (day: number) => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api<{ message: string }>(`/me/subscriptions/${sub.id}/delivery-day/`, { body: { day } });
+      setMessage(res.message);
+      setOpts(null);
+      onChange();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="stack">
+      {opts === null ? (
+        <div>
+          <button type="button" className="btn btn--sm btn--ghost" onClick={load}>
+            {sub.delivery_day ? 'Trocar o dia de receber' : 'Escolher o dia de receber'}
+          </button>
+        </div>
+      ) : !opts.can_change ? (
+        <Alert tone="info">{opts.reason}</Alert>
+      ) : (
+        <fieldset className="stack">
+          <legend>Em que dia do mês você quer receber?</legend>
+          <div className="choice-grid">
+            {opts.days.map((o) => (
+              <button type="button" key={o.day} className="choice" disabled={busy || o.current} onClick={() => choose(o.day)}
+                style={{ textAlign: 'left', cursor: o.current ? 'default' : 'pointer' }}>
+                <strong>Todo dia {o.day}{o.current ? ' (atual)' : ''}</strong>
+                {!o.current && <span className="small">Próxima entrega até {shortDay(o.next_delivery_on)}</span>}
+                {!o.current && <span className="small muted">Cobrança em {date(o.next_billing_on)}</span>}
+              </button>
+            ))}
+          </div>
+          <p className="small muted">
+            A próxima entrega já sai no dia novo. Para não cobrar duas vezes em poucos dias, a primeira cobrança no dia novo
+            fica a pelo menos 20 dias da última.
+            {opts.pix_auto_warning ? ' Como a data de cobrança muda, o seu banco pode pedir para autorizar o Pix Automático de novo no próximo pagamento.' : ''}
+          </p>
+          <button type="button" className="btn--link small" onClick={() => setOpts(null)}>Voltar</button>
+        </fieldset>
+      )}
+      {message && <Alert tone="ok">{message}</Alert>}
+      {error && <Alert tone="error">{error}</Alert>}
+    </div>
+  );
+}
 
 /** Troca de box a cada trimestre, sem recomeçar o contrato. */
 function BoxChangePanel({ sub, onChange }: { sub: Subscription; onChange: () => void }) {
@@ -153,11 +223,14 @@ function SubscriptionCard({ sub, onChange }: { sub: Subscription; onChange: () =
               : 'Você recebe o Pix de cada mês por e-mail'}</span>
           </div>
         )}
+        {sub.delivery_day && <div className="summary__row"><span>Dia de receber</span><strong>todo dia {sub.delivery_day}</strong></div>}
+        {sub.delivery_day && sub.next_delivery_on && open && <div className="summary__row"><span>Próxima entrega prevista</span><span>até {shortDay(sub.next_delivery_on)}</span></div>}
         <div className="summary__row"><span>Próxima cobrança</span><span>{date(sub.next_billing_date)}</span></div>
         {sub.next_cutoff_date && open && <div className="summary__row"><span>Data de corte para mudanças</span><span>{date(sub.next_cutoff_date)}</span></div>}
         {sub.cancel_effective_date && <div className="summary__row"><span>Cancelamento efetivo em</span><strong>{date(sub.cancel_effective_date)}</strong></div>}
       </div>
       {sub.pending_payment && <PaymentBox payment={sub.pending_payment} onChange={onChange} />}
+      {sub.delivery_day_available && ['active', 'paused'].includes(sub.status) && !sub.cancel_requested_at && <DeliveryDayPanel sub={sub} onChange={onChange} />}
       {sub.kind === 'kit' && open && <BoxChangePanel sub={sub} onChange={onChange} />}
       {sub.cycles.length > 0 && (
         <details>
@@ -165,7 +238,7 @@ function SubscriptionCard({ sub, onChange }: { sub: Subscription; onChange: () =
           <ul className="list small" style={{ marginTop: '0.75rem' }}>
             {sub.cycles.map((c) => (
               <li className="list__item" key={c.id}>
-                <span>{c.code} · cobrança {date(c.billing_date)}</span>
+                <span>{c.code} · cobrança {date(c.billing_date)}{c.expected_delivery_on ? ` · entrega até ${date(c.expected_delivery_on)}` : ''}</span>
                 <StatusBadge status={c.status} label={c.status_label} />
               </li>
             ))}

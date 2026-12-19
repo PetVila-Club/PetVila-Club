@@ -24,6 +24,42 @@ const ACTIONS: Record<Verb, { label: string; variant: 'default' | 'danger'; help
   resume: { label: 'Retomar', variant: 'default', needsReason: false, help: 'Reativa as cobranças a partir de amanhã ou da próxima data já prevista.' },
 };
 
+/** Dia de receber no /admin: o atendimento pode trocar para qualquer dia de 1 a 28, mesmo fora dos dias liberados. */
+function DeliveryDayRow({ id, data, onDone }: { id: number; data: SubscriptionDetail; onDone: () => Promise<void> }) {
+  const { busy, run } = useAction();
+  const { toast } = useAdmin();
+  const [editing, setEditing] = useState(false);
+  const opts = data.delivery_day_options!;
+  const [day, setDay] = useState<number>(data.delivery_day || opts.allowed[0] || 15);
+  const save = () => run(async () => {
+    const res = await adminApi.post<{ message: string }>(`/subscriptions/${id}/delivery_day/`, { day });
+    toast(res.message);
+    setEditing(false);
+    await onDone();
+  });
+  return (
+    <div>
+      <p>
+        Dia de receber: <strong>{data.delivery_day ? `todo dia ${data.delivery_day}` : 'não escolhido (cobra no dia da contratação)'}</strong>
+        {opts.next_delivery_on && ` · próxima entrega até ${fmt.date(opts.next_delivery_on)}`}
+        {data.delivery_transit_days != null && <span className="adm-muted"> · frete {data.delivery_transit_days} dias úteis</span>}
+        {opts.can_change && !editing && <> <Btn size="sm" variant="ghost" onClick={() => setEditing(true)}>Trocar dia</Btn></>}
+      </p>
+      {editing && (
+        <div className="adm-row">
+          <select value={day} onChange={(e) => setDay(Number(e.target.value))} disabled={busy}>
+            {Array.from({ length: opts.max_day }, (_, i) => i + 1).map((d) => (
+              <option key={d} value={d}>Dia {d}{opts.allowed.includes(d) ? '' : ' (fora dos dias liberados)'}</option>
+            ))}
+          </select>
+          <Btn size="sm" variant="primary" busy={busy} disabled={day === data.delivery_day} onClick={save}>Salvar e avisar o Asaas</Btn>
+          <Btn size="sm" variant="ghost" onClick={() => setEditing(false)}>Voltar</Btn>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function SubscriptionDrawer({ id, onClose, onChange }: { id: number; onClose: () => void; onChange: () => void }) {
   const { me } = useAdmin();
   const { data, error, loading, reload } = useAdminApi<SubscriptionDetail>(`/admin/subscriptions/${id}/`);
@@ -63,6 +99,7 @@ export default function SubscriptionDrawer({ id, onClose, onChange }: { id: numb
                 {data.commitment_ends_on && ` · fidelidade até ${fmt.date(data.commitment_ends_on)}`}
                 {data.in_regret_window && <> · <Badge tone="info">no prazo de arrependimento</Badge></>}</p>}
               <p className="adm-muted">Desde {fmt.date(data.started_at || data.created_at)} · próxima cobrança {fmt.date(data.next_billing_date)}</p>
+              {data.delivery_day_options && <DeliveryDayRow id={id} data={data} onDone={refresh} />}
               {data.paused_at && <p className="adm-muted">Pausada em {dateTime(data.paused_at)}</p>}
               {data.cancel_effective_date && <div className="adm-callout adm-callout--warn">Cancelamento {data.status === 'canceled' ? 'efetivado' : 'agendado'} para {fmt.date(data.cancel_effective_date)}.</div>}
             </div>
@@ -104,7 +141,7 @@ export default function SubscriptionDrawer({ id, onClose, onChange }: { id: numb
                 <thead><tr><th>Ciclo</th><th>Box</th><th>Cobrança</th><th>Corte</th><th className="r">Valor</th><th>Situação</th><th>Kit</th></tr></thead>
                 <tbody>{data.cycles.map((c) => (
                   <tr key={c.id}>
-                    <td className="adm-cell-title">{c.code}</td><td>{c.plan || '—'}</td><td>{fmt.date(c.billing_date)}</td><td>{fmt.date(c.cutoff_date)}</td>
+                    <td className="adm-cell-title">{c.code}</td><td>{c.plan || '—'}</td><td>{fmt.date(c.billing_date)}{c.expected_delivery_on && <div className="adm-cell-sub">postar até {fmt.date(c.ship_on)} · entrega até {fmt.date(c.expected_delivery_on)}</div>}</td><td>{fmt.date(c.cutoff_date)}</td>
                     <td className="r">{fmt.money(c.price_cents)}</td>
                     <td><Badge tone={statusTone(c.status)}>{c.status_label}</Badge>{c.paid_at && <div className="adm-cell-sub">pago {fmt.date(c.paid_at)}</div>}</td>
                     <td>{c.kit ? c.kit.status_label : c.can_generate_kit ? <Btn size="sm" busy={busy} onClick={() => generate(c.id)}>Gerar sugestão</Btn> : '—'}</td>

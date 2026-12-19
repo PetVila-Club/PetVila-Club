@@ -4,6 +4,7 @@ import { adminApi, useAdminApi } from '../api';
 import { FreeShippingCard } from './FreeShipping';
 import { MelhorEnvioCard } from './MelhorEnvio';
 import { NotaFiscalCard } from './NotaFiscal';
+import DeliveryDays from './DeliveryDays';
 import { Badge, Btn, Card, ErrorBox, fmt, Loading, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
 
 type Value = number | boolean | string | string[];
@@ -46,6 +47,8 @@ const PAYMENT_GROUPS = [
     keys: [['payment_recurring_card_enabled', 'Cartão de crédito'], ['payment_recurring_pix_enabled', 'Pix (com Pix Automático)']] },
 ] as const;
 const PAYMENT_KEYS: string[] = PAYMENT_GROUPS.flatMap((g) => g.keys.map(([k]) => k));
+// Têm aba própria (Dia de receber), com validação e simulação.
+const DELIVERY_KEYS = ['delivery_day_enabled', 'delivery_days_allowed', 'delivery_prep_days_kit', 'delivery_prep_days_food', 'delivery_payment_buffer_days', 'delivery_change_min_days'];
 
 function PaymentsTab() {
   const { data, error, reload } = useAdminApi<{ settings: SettingRow[]; can_edit: boolean }>('/admin/settings/');
@@ -115,7 +118,7 @@ function SettingsTab({ only }: { only?: string[] }) {
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : (
         <div className="adm-table-wrap"><table className="adm-table">
           <thead><tr><th>Parâmetro</th><th>Valor</th><th /></tr></thead>
-          <tbody>{data.settings.filter((s) => (only ? only.includes(s.key) : !PAYMENT_KEYS.includes(s.key))).map((s) => (
+          <tbody>{data.settings.filter((s) => (only ? only.includes(s.key) : !PAYMENT_KEYS.includes(s.key) && !DELIVERY_KEYS.includes(s.key))).map((s) => (
             <tr key={s.key}>
               <td className="adm-cell-title">{LABELS[s.key] || s.key}<div className="adm-cell-sub">{s.description}</div></td>
               <td>{edit === s.key ? <SettingEditor s={s} onDone={() => { setEdit(null); reload(); }} /> : <>{show(s)} {s.customized && <Badge tone="info">ajustado</Badge>}</>}</td>
@@ -167,16 +170,16 @@ function IntegrationsTab() {
 
 export default function Settings() {
   const { me } = useAdmin();
-  const [tab, setTab] = useState<'params' | 'payments' | 'zones' | 'integrations'>(() => {
+  const [tab, setTab] = useState<'params' | 'payments' | 'delivery' | 'zones' | 'integrations'>(() => {
     const aba = new URLSearchParams(window.location.search).get('aba');
-    return aba === 'integracoes' ? 'integrations' : aba === 'pagamentos' ? 'payments' : 'params';
+    return aba === 'integracoes' ? 'integrations' : aba === 'pagamentos' ? 'payments' : aba === 'dia-de-receber' ? 'delivery' : 'params';
   });
   return (
     <div>
-      <PageHeader title="Configurações da operação" subtitle="Regras do dia a dia (prazos, alçadas, curadoria), meios de pagamento, frete e situação das integrações." />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'params', label: 'Parâmetros' }, { value: 'payments', label: 'Pagamentos' }, { value: 'zones', label: 'Frete' },
+      <PageHeader title="Configurações da operação" subtitle="Regras do dia a dia (prazos, alçadas, curadoria), meios de pagamento, dia de receber das assinaturas, frete e situação das integrações." />
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'params', label: 'Parâmetros' }, { value: 'payments', label: 'Pagamentos' }, { value: 'delivery', label: 'Dia de receber' }, { value: 'zones', label: 'Frete' },
         ...(me.can.finance ? [{ value: 'integrations' as const, label: 'Integrações' }] : [])]} />
-      {tab === 'params' ? <SettingsTab /> : tab === 'payments' ? <PaymentsTab /> : tab === 'zones' ? <ShippingTab /> : <IntegrationsTab />}
+      {tab === 'params' ? <SettingsTab /> : tab === 'payments' ? <PaymentsTab /> : tab === 'delivery' ? <DeliveryDays /> : tab === 'zones' ? <ShippingTab /> : <IntegrationsTab />}
     </div>
   );
 }

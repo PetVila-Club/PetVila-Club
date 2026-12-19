@@ -24,7 +24,8 @@ SUB_ACTIONS = (Roles.GESTOR, Roles.ATENDIMENTO)
 KIT_GENERATE = (Roles.GESTOR, Roles.CURADOR, Roles.OPERACAO)
 
 EVENT_LABELS = {
-    "contracted": "Assinatura contratada", "provider_subscription_created": "Assinatura criada no Asaas",
+    "contracted": "Assinatura contratada", "delivery_day_changed": "Dia de receber trocado",
+    "delivery_day_change_failed": "Troca do dia de receber recusada pelo Asaas", "provider_subscription_created": "Assinatura criada no Asaas",
     "provider_error": "Erro no Asaas", "cycle_paid": "Ciclo pago", "payment_overdue": "Pagamento em atraso",
     "canceled": "Cancelamento registrado", "cancellation_effective": "Cancelamento efetivado",
     "cancel_scheduled_end_of_commitment": "Cancelamento agendado para o fim da fidelidade",
@@ -243,10 +244,13 @@ def subscription_detail(request, pk: int):
         "asaas_subscription_id": sub.asaas_subscription_id,
         "pix_auto_status": sub.pix_auto_status, "pix_auto_label": sub.get_pix_auto_status_display() if sub.pix_auto_status else "",
         "pix_auto_updated_at": sub.pix_auto_updated_at,
+        "delivery_day": sub.delivery_day, "delivery_transit_days": sub.delivery_transit_days,
+        "delivery_day_options": _delivery_options(sub, request.user),
         "allowed_actions": _allowed_subscription_actions(sub, request.user),
         "cycles": [{"id": c.pk, "number": c.number, "code": c.code, "status": c.status, "status_label": c.get_status_display(),
                     "plan": c.plan.name if c.plan else None, "billing_date": c.billing_date, "cutoff_date": c.cutoff_date,
                     "price_cents": c.price_cents, "paid_at": c.paid_at,
+                    "ship_on": c.ship_on, "expected_delivery_on": c.expected_delivery_on,
                     "kit": ({"id": kit_by_cycle[c.pk].pk, "status_label": kit_by_cycle[c.pk].get_status_display()}
                             if c.pk in kit_by_cycle else None),
                     "can_generate_kit": can_generate and c.pk not in kit_by_cycle and c.status == Cycle.Status.PAID}
@@ -262,6 +266,21 @@ def subscription_detail(request, pk: int):
                         for b in sub.box_changes.select_related("from_plan", "to_plan").order_by("-created_at")],
         "payments": [payment_row(p) for p in payments] if show_payments else None,
     })
+
+
+def _delivery_options(sub, user) -> dict | None:
+    """Dia de receber no /admin: o atendimento pode trocar para qualquer dia de 1 a 28 (o cliente, só os liberados)."""
+    from apps.subscriptions import delivery_day as dd
+
+    if not dd.supports(sub.kind, sub.frequency_days):
+        return None
+    can = (has_role(user, *SUB_ACTIONS) and dd.enabled()
+           and sub.status in (Subscription.Status.ACTIVE, Subscription.Status.PAUSED) and not sub.cancel_requested_at)
+    open_cycle = (sub.cycles.filter(expected_delivery_on__isnull=False)
+                  .exclude(status__in=["shipped", "delivered", "canceled"]).order_by("expected_delivery_on").first())
+    nxt = open_cycle.expected_delivery_on if open_cycle else (
+        dd.delivery_for_billing(sub, sub.next_billing_date) if sub.next_billing_date else None)
+    return {"can_change": can, "allowed": dd.allowed_days(), "max_day": dd.MAX_DAY, "next_delivery_on": nxt}
 
 
 class ReasonInput(serializers.Serializer):
@@ -287,6 +306,10 @@ def subscription_action(request, pk: int, verb: str):
         result = services.pause_subscription(sub, actor=request.user, reason=reason)
     elif verb == "resume":
         result = services.resume_subscription(sub, actor=request.user)
+    elif verb == "delivery_day":
+        from apps.subscriptions import delivery_day as dd
+
+        result = dd.change_day(sub, request.data.get("day"), actor=request.user, admin=True)
     else:
         raise DomainError("Ação desconhecida.")
     return Response({"message": result.get("message", "Feito.")})

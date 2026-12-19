@@ -11,6 +11,7 @@ import { useCart } from '../lib/cart';
 import { commitmentLabel, money, SIZE_LABEL } from '../lib/format';
 import { errorMessage, useApi } from '../lib/useApi';
 import { PageHero } from '../components/PageHero';
+import { DeliveryDayPicker } from '../components/DeliveryDay';
 import './subscribe.css';
 
 interface FoodOption { product: Product; sku: SKU; list: number; member: number }
@@ -44,6 +45,7 @@ export default function SubscribePlan() {
   const [addressId, setAddressId] = useState<number | null>(null);
   const [address, setAddress] = useState<Address | null>(null);
   const [billing, setBilling] = useState('CREDIT_CARD');
+  const [deliveryDay, setDeliveryDay] = useState<number | null>(null);
   const [accept, setAccept] = useState(false);
   const [addingDog, setAddingDog] = useState(false);
   const [error, setError] = useState('');
@@ -114,7 +116,7 @@ export default function SubscribePlan() {
       const res = await api<{ subscriptions: Subscription[] }>('/checkout/subscription/', {
         body: {
           plan: p.code, dog_ids: selected, address_id: addressId, billing_type: billing, commitment_months: commitmentValue,
-          offer_id: offer.id, accept_terms: accept,
+          offer_id: offer.id, accept_terms: accept, delivery_day: deliveryDay,
           food: food ? { sku_id: food.sku.id, quantity: foodQty, expected_price_cents: foodTotal } : null,
         },
         headers: { 'Idempotency-Key': key.current },
@@ -270,6 +272,8 @@ export default function SubscribePlan() {
 
           {user && <CpfGate />}
           {user && <AddressPicker value={addressId} onChange={(id, a) => { setAddressId(id); setAddress(a); }} />}
+          <DeliveryDayPicker kind="kit" plan={p.code} cep={address?.cep} value={deliveryDay} onChange={setDeliveryDay}
+            title={food ? 'Quando você quer receber o box e a ração?' : 'Quando você quer receber o box?'} />
           <BillingPicker value={billing} onChange={setBilling} recurring />
         </div>
 
@@ -280,6 +284,7 @@ export default function SubscribePlan() {
             {camp && <div className="summary__row small"><span>Desconto da campanha ({camp.label})</span><span>−{money(fullBoxPrice - boxPrice)}</span></div>}
             <div className="summary__row"><span>Frete do box</span><span>{offer.shipping_cents ? money(offer.shipping_cents) : 'Grátis'}</span></div>
             <div className="summary__row"><span>Cães selecionados</span><span>{selected.length}</span></div>
+            {deliveryDay && <div className="summary__row"><span>Dia de receber</span><span>todo dia {deliveryDay}</span></div>}
             {food && <div className="summary__row"><span>Ração: {foodQty} × {food.product.name} <span className="muted">(preço de assinante)</span></span><span>{money(foodTotal)}/mês</span></div>}
             <div className="summary__row summary__row--total"><span>{camp && camp.months > 0 ? (camp.months === 1 ? 'Primeira mensalidade' : `Mensalidade nos ${camp.months} primeiros meses`) : 'Total mensal'}</span><span>{money(monthly)}</span></div>
             {camp && camp.months > 0 && <div className="summary__row small"><span>Depois</span><span>{money((fullBoxPrice + offer.shipping_cents) * selected.length + foodTotal)}/mês</span></div>}

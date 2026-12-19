@@ -111,6 +111,7 @@ urlpatterns = [
     path("recurring-food/", recurring.recurring_food, name="admin-recurring-food"),
     path("club-advantage/", club_advantage.admin_club_advantage, name="admin-club-advantage"),
     path("settings/", settings_admin.settings_list, name="admin-settings"),
+    path("delivery-days/", settings_admin.delivery_days, name="admin-delivery-days"),
     path("settings/<slug:key>/", settings_admin.setting_detail, name="admin-setting-detail"),
     path("alerts/manage/", settings_admin.alerts_admin, name="admin-alerts-manage"),
     path("alerts/<int:pk>/", settings_admin.alert_detail, name="admin-alert-detail"),

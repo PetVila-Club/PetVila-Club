@@ -11,6 +11,7 @@ import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
 import { money } from '../lib/format';
 import { PageHero } from '../components/PageHero';
+import { DeliveryDayPicker } from '../components/DeliveryDay';
 import { offPct, promoSavings, PromoTag } from '../components/PromoPrice';
 import { errorMessage } from '../lib/useApi';
 
@@ -36,6 +37,7 @@ export default function Checkout() {
   const [couponInput, setCouponInput] = useState('');
   const [coupon, setCoupon] = useState('');
   const [service, setService] = useState<number | null>(null);
+  const [deliveryDay, setDeliveryDay] = useState<number | null>(null);
 
   const items = cart.oneTime.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
   const foodItems = cart.recurring.map(({ sku_id, quantity, frequency_days }) => ({ sku_id, quantity, frequency_days }));
@@ -76,7 +78,7 @@ export default function Checkout() {
     if (!food) return [];
     try {
       const res = await api<{ subscriptions: Subscription[] }>('/checkout/food/', {
-        body: { items: foodItems, address_id: addressId, billing_type: billing, expected_total_cents: food.total_per_delivery_cents, accept_terms: accept },
+        body: { items: foodItems, address_id: addressId, billing_type: billing, expected_total_cents: food.total_per_delivery_cents, accept_terms: accept, delivery_day: deliveryDay },
         headers: { 'Idempotency-Key': foodKey.current },
       });
       return res.subscriptions.map((s) => s.id);
@@ -157,6 +159,10 @@ export default function Checkout() {
               <CpfGate />
               <AddressPicker value={addressId} onChange={(id, a) => { setAddressId(id); setAddress(a); }} />
             </>
+          )}
+          {hasRecurring && user && (
+            <DeliveryDayPicker kind="food" items={foodItems} cep={address?.cep} value={deliveryDay} onChange={setDeliveryDay}
+              title="Quando você quer receber a ração?" />
           )}
           <BillingPicker value={billing} onChange={setBilling} recurring={hasRecurring} withStore={hasRecurring && hasOnce} />
         </div>
