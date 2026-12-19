@@ -12,6 +12,12 @@ export function departmentOf(product: ProductSummary): string | null {
   return sc.parent?.slug ?? sc.slug;
 }
 
+/** O produto aparece no departamento pela categoria principal ou por uma das extras ("também aparece em"). */
+export function inDepartment(product: ProductSummary, slug: string): boolean {
+  if (departmentOf(product) === slug) return true;
+  return (product.also_in || []).some((c) => (c.parent?.slug ?? c.slug) === slug);
+}
+
 export function hueFor(slug: string | null | undefined) {
   return (slug && HUE[slug]) || 'var(--terra)';
 }

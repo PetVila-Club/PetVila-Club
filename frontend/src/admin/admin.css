@@ -596,3 +596,11 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-dl dt { color: var(--a-muted, #7a6f64); }
 .adm-dl dd { margin: 0; }
 .adm-food .adm-cell-title, .adm-food .adm-cell-sub { display: block; }
+
+/* Produto › "Também aparece em" (categorias extras na loja) */
+.adm-extra-cats { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.adm-extra-cats__item { display: inline-flex; align-items: center; gap: 0.3rem; background: #ebe4db; border-radius: 999px; padding: 0.25rem 0.35rem 0.25rem 0.75rem; font-size: 0.85rem; font-weight: 600; }
+.adm-extra-cats__item small { font-weight: 400; color: var(--a-ink-2); }
+.adm-extra-cats__item button { border: 0; background: transparent; cursor: pointer; color: var(--a-ink-2); padding: 0 0.3rem; font-size: 0.8rem; }
+.adm-extra-cats__item button:hover { color: var(--a-ink); }
+.adm-extra-cats select { width: auto; min-width: 13rem; }

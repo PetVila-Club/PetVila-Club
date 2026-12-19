@@ -51,6 +51,14 @@ class TagViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.AllowAny]
 
 
+def in_section_q(slug: str) -> Q:
+    """Produtos da categoria/departamento `slug`, pela categoria principal ou por uma das extras."""
+    return Q(pk__in=Product.objects.filter(
+        Q(category__slug=slug) | Q(category__parent__slug=slug)
+        | Q(extra_categories__slug=slug, extra_categories__is_archived=False)
+        | Q(extra_categories__parent__slug=slug, extra_categories__is_archived=False)).values("pk"))
+
+
 class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.AllowAny]
     authentication_classes = [OptionalJWTAuthentication]
@@ -65,15 +73,13 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
             .select_related("category__parent", "food")
             .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product")
                                        .prefetch_related("contains", "supplier_links")),
-                              "images", "category__box_plans", "category__parent__box_plans")
+                              "images", "category__box_plans", "category__parent__box_plans",
+                              Prefetch("extra_categories", queryset=Category.objects.select_related("parent")))
         )
         qs = hide_products(qs)
-        category = self.request.query_params.get("category")
-        if category:
-            qs = qs.filter(Q(category__slug=category) | Q(category__parent__slug=category))
-        section = self.request.query_params.get("section")
-        if section:
-            qs = qs.filter(Q(category__slug=section) | Q(category__parent__slug=section))
+        # Categoria ou seção do menu: vale a categoria principal e as extras ("também aparece em").
+        for slug in filter(None, (self.request.query_params.get("category"), self.request.query_params.get("section"))):
+            qs = qs.filter(in_section_q(slug))
         if self.request.query_params.get("promo") == "1":
             # Vitrine de Promoções: produto com algum SKU da loja em promoção vigente (mesma regra de SKU.promo_active).
             now = timezone.now()

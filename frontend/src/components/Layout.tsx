@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useMatch, useSearchParams } from 'r
 import type { Department, ProductSummary } from '../api/types';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
-import { departmentOf, findSection, hueFor } from '../lib/departments';
+import { findSection, hueFor, inDepartment } from '../lib/departments';
 import { money } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { useContacts } from '../lib/contacts';
@@ -14,7 +14,7 @@ import './layout.css';
 
 /** Painel que abre ao passar o mouse (ou focar) num departamento: subcategorias e alguns produtos. */
 function MegaPanel({ department, products, onPick }: { department: Department; products: ProductSummary[]; onPick: () => void }) {
-  const picks = products.filter((p) => departmentOf(p) === department.slug && p.sellable).slice(0, 3);
+  const picks = products.filter((p) => inDepartment(p, department.slug) && p.sellable).slice(0, 3);
   return (
     <div className="mega" role="region" aria-label={department.name}>
       <div className="wrap mega__in">

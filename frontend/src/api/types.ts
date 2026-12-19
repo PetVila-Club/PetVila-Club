@@ -30,7 +30,9 @@ export interface Department { shortcut_icon?: string | null; slug: string; name:
 export interface ProductPromo { list_price_cents: number; price_cents: number; off_pct: number; ends_at: string | null }
 
 export interface ProductSummary {
-  id: number; slug: string; name: string; short_description: string; category: Category; store_category: StoreCategoryRef | null; picture: string;
+  id: number; slug: string; name: string; short_description: string; category: Category; store_category: StoreCategoryRef | null;
+  /** Outras categorias em que o produto também aparece (ex.: mordedor que também é brinquedo). */
+  also_in?: StoreCategoryRef[]; picture: string;
   is_recurring_food: boolean; recurring_frequencies?: number[]; is_originals: boolean; from_price_cents: number | null; from_list_price_cents: number | null; from_member_price_cents: number | null; on_promo?: boolean;
   /** Promoção que vale para quem está vendo ("de/por"); null sem promoção ou quando o preço de membro é menor. */
   promo?: ProductPromo | null;

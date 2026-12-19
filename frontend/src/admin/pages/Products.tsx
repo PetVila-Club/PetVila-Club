@@ -39,6 +39,41 @@ function CategoryField({ value, options, disabled, onChange }: { value?: number;
   );
 }
 
+/** Outras categorias em que o produto também aparece na loja (ex.: o mordedor bolinha porta-petisco também em Brinquedos). */
+function ExtraCategoriesField({ main, value, options, disabled, onChange }: {
+  main?: number; value: number[]; options: CategoryOption[]; disabled?: boolean; onChange: (ids: number[]) => void;
+}) {
+  const label = (c: CategoryOption) => c.name; // já vem "Departamento › Subcategoria"
+  const picked = value.map((id) => options.find((c) => c.id === id)).filter((c): c is CategoryOption => !!c);
+  const free = (c: CategoryOption) => c.id !== main && !value.includes(c.id);
+  const roots = options.filter((c) => c.parent === null);
+  return (
+    <Field label="Também aparece em" wide
+      hint="Opcional. O produto aparece também nessas categorias da loja (menu, vitrine e busca). Boxes, margem, prefixo do SKU e NF-e seguem a categoria principal.">
+      <div className="adm-extra-cats">
+        {picked.map((c) => (
+          <span key={c.id} className="adm-extra-cats__item">
+            {label(c)}{!c.in_store && <small> (fora da loja)</small>}
+            {!disabled && <button type="button" aria-label={`Tirar ${label(c)}`} title="Tirar" onClick={() => onChange(value.filter((id) => id !== c.id))}>✕</button>}
+          </span>
+        ))}
+        {!disabled && (
+          <select value="" onChange={(e) => e.target.value && onChange([...value, Number(e.target.value)])} aria-label="Adicionar categoria">
+            <option value="">{picked.length ? '+ Adicionar outra' : '+ Adicionar categoria'}</option>
+            {roots.map((r) => r.has_children
+              ? <optgroup key={r.id} label={r.name}>
+                  {free(r) && <option value={r.id}>{r.name} (departamento todo)</option>}
+                  {options.filter((c) => c.parent === r.id && free(c)).map((c) => <option key={c.id} value={c.id}>{c.name.split(' › ').pop()}</option>)}
+                </optgroup>
+              : free(r) && <option key={r.id} value={r.id}>{r.name}</option>)}
+          </select>
+        )}
+        {disabled && picked.length === 0 && <span className="adm-note">Nenhuma.</span>}
+      </div>
+    </Field>
+  );
+}
+
 export default function Products() {
   const { me } = useAdmin();
   const canStock = me.roles.includes('gestor') || me.roles.includes('operacao') || me.is_superuser;
@@ -205,7 +240,7 @@ function ProductDrawer({ product, onClose, onChanged, onPurge }: {
   const close = () => { setD(null); setSkus(null); onClose(); };
 
   const save = () => run(async () => {
-    const body = { name: cur?.name, category: cur?.category, short_description: cur?.short_description || '',
+    const body = { name: cur?.name, category: cur?.category, extra_categories: (cur?.extra_categories || []).filter((id) => id !== cur?.category), short_description: cur?.short_description || '',
       description: cur?.description || '', conservation: cur?.conservation || '', image_url: cur?.image_url || '', is_active: cur?.is_active ?? true,
       is_recurring_food: !!cur?.is_recurring_food,
       ...(cur?.is_recurring_food ? { recurring_frequencies: cur?.recurring_frequencies?.length ? cur.recurring_frequencies : [30] } : {}), brand: cur?.brand || '', supplier: cur?.supplier || '' };
@@ -259,6 +294,8 @@ function ProductDrawer({ product, onClose, onChanged, onPurge }: {
           <div className="adm-form">
             <Field label="Nome" wide><input value={cur.name || ''} onChange={(e) => set({ name: e.target.value })} disabled={!canEdit} /></Field>
             <CategoryField value={cur.category} options={lookups?.categories ?? []} disabled={!canEdit} onChange={(category) => set({ category })} />
+            <ExtraCategoriesField main={cur.category} value={(cur.extra_categories || []).filter((id) => id !== cur.category)} options={lookups?.categories ?? []}
+              disabled={!canEdit} onChange={(extra_categories) => set({ extra_categories })} />
             <Field label="Marca"><input value={cur.brand || ''} onChange={(e) => set({ brand: e.target.value })} disabled={!canEdit} /></Field>
             <Field label="Fornecedor" hint="Interno. Usado nos filtros da precificação."><input value={cur.supplier || ''} onChange={(e) => set({ supplier: e.target.value })} disabled={!canEdit} /></Field>
             <Field label="Resumo" wide><input value={cur.short_description || ''} onChange={(e) => set({ short_description: e.target.value })} disabled={!canEdit} /></Field>
