@@ -1,4 +1,4 @@
-"""Modalidades ligadas/desligadas por box no /admin e composição (vagas e quantidades) exposta na loja."""
+"""Modalidades ligadas/desligadas por box no /admin e composição exposta na loja (só nomes, sem quantidades)."""
 
 from apps.plans.models import Plan
 from apps.subscriptions.models import Subscription
@@ -10,14 +10,12 @@ def _public(api, code):
     return next(p for p in api.get("/api/v1/plans/").json() if p["code"] == code)
 
 
-def test_store_shows_composition_quantities_without_products(api, seeded):
+def test_store_shows_composition_names_without_quantities_or_products(api, seeded):
     happy = _public(api, "happy")
-    items = happy["composition"]["items"]
-    assert {"name": "Brinquedos", "quantity": 2} in items
-    assert {"name": "Mordedor resistente", "quantity": 1} in items
-    assert happy["composition"]["total_items"] == 3
-    assert happy["composition"]["categories"] == [i["name"] for i in items]
+    composition = happy["composition"]
+    assert composition == {"categories": ["Brinquedos", "Mordedor resistente"]}  # só os nomes, sem quantidade
     text = str(happy)
+    assert "quantity" not in text and "total_items" not in text
     assert "skus" not in text and "sku" not in text  # a surpresa é o item: nenhum produto escolhido sai na API
 
 

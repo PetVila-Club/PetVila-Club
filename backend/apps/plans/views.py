@@ -49,10 +49,10 @@ class PlanSerializer(serializers.ModelSerializer):
         return public_extras(obj.extras)
 
     def get_composition(self, obj):
-        """O que vem no box: cada vaga com a quantidade (ex.: 2 Brinquedos + 1 Mordedor resistente).
+        """O que vem no box: só os nomes das vagas (ex.: Brinquedos, Mordedor resistente).
 
-        Os produtos escolhidos para a vaga nunca saem daqui: a surpresa é o item, não a quantidade.
-        `categories` segue só com os nomes, para o app e telas antigas.
+        Desde 19/12/2026 a loja não mostra quantas unidades vêm de cada vaga nem o total de itens:
+        as quantidades ficam só no /admin. Os produtos escolhidos também nunca saem daqui.
         """
         comp = obj.current_composition()
         if comp is None:
@@ -64,9 +64,8 @@ class PlanSerializer(serializers.ModelSerializer):
             line for line in comp.ordered_lines()
             if line.quantity > 0 and not (hide and line.categories() and all(is_originals_category(c) for c in line.categories()))
         ]
-        items = [{"name": line.display_name, "quantity": line.quantity} for line in lines]
-        return {"categories": [i["name"] for i in items], "items": items,
-                "total_items": sum(line.quantity for line in lines if line.counts_toward_total)}
+        names = list(dict.fromkeys(line.display_name for line in lines))
+        return {"categories": names}
 
     def get_available(self, obj) -> bool:
         offer = self._offer(obj)
