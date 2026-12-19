@@ -71,6 +71,14 @@ def _plan(value) -> str:
     return v if v in crm.PLANS else ""
 
 
+def _heard_from(value) -> str:
+    """Planilha guarda o texto ("Meu condomínio") ou o código ("condominio")."""
+    v = str(value or "").strip()
+    by_label = {label.lower(): code for code, label in crm.HEARD_FROM.items()}
+    v = by_label.get(v.lower(), v.lower())
+    return v if v in crm.HEARD_FROM else ""
+
+
 def _yes(value) -> bool:
     return value is True or str(value or "").strip().lower() in ("sim", "true", "1", "yes")
 
@@ -120,6 +128,7 @@ def _import_row(row: dict, index: int, report: dict, skip_status) -> None:
         email=email, name=str(row.get("nome") or ""), phone=phone, interests=[Contact.Interest.CLUB],
         plan=_plan(row.get("preferredPlan")), source=SOURCE, page=str(row.get("landing_page") or "")[:200],
         utm=utm, email_opt_in=False, whatsapp_opt_in=wa_opt, privacy=consent, seen_at=when,
+        heard_from=_heard_from(row.get("origem")), heard_from_detail=str(row.get("origem_detalhe") or ""),
     )
     if wa_opt:
         opt_at = parse_when(row.get("whatsapp_opt_in_at"))

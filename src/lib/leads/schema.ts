@@ -8,6 +8,22 @@ export const AGES = ['filhote', 'jovem', 'adulto', 'senior'] as const;
 export const INTERESTS = ['alimentacao', 'brinquedos', 'higiene', 'passeios', 'organizacao', 'viagens'] as const;
 /** Plano de interesse. '' = não informado (leads anteriores ao campo). */
 export const PLANS = ['happy', 'essential', 'care', 'undecided'] as const;
+/**
+ * "Por onde você conheceu a PetVila?" Mesmos códigos de backend/apps/marketing/crm.py (HEARD_FROM).
+ * Serve para saber quem veio de um lugar com cupom próprio (ex.: o condomínio).
+ * `detail`: pergunta extra da opção; `detailRequired`: obrigatória (o nome do condomínio decide o cupom).
+ */
+export const HEARD_FROM = [
+  { value: 'instagram', label: 'Instagram' },
+  { value: 'indicacao', label: 'Indicação de alguém', detail: 'Quem indicou? (opcional)' },
+  { value: 'condominio', label: 'Meu condomínio', detail: 'Qual condomínio?', detailRequired: true },
+  { value: 'qr_code', label: 'Placa ou panfleto (QR Code)' },
+  { value: 'google', label: 'Google' },
+  { value: 'outro', label: 'Outro', detail: 'Onde? (opcional)' },
+] as const satisfies readonly { value: string; label: string; detail?: string; detailRequired?: boolean }[];
+export type HeardFrom = (typeof HEARD_FROM)[number]['value'];
+const heardFromOption = (v: string) =>
+  HEARD_FROM.find((o) => o.value === v) as { value: HeardFrom; label: string; detail?: string; detailRequired?: boolean } | undefined;
 export type PreferredPlan = (typeof PLANS)[number];
 export const isPlan = (v: unknown): v is PreferredPlan => (PLANS as readonly unknown[]).includes(v);
 export const UFS = [
@@ -27,6 +43,10 @@ export interface Lead {
   uf: (typeof UFS)[number];
   interesses: (typeof INTERESTS)[number][];
   preferredPlan: PreferredPlan | '';
+  /** Por onde conheceu a PetVila. '' = não informado (cadastros anteriores ao campo). */
+  origem: HeardFrom | '';
+  /** Nome do condomínio, de quem indicou etc. */
+  origem_detalhe: string;
   consentimento: true;
   consentimento_versao: string;
   consentimento_texto: string;
@@ -84,6 +104,9 @@ export function validateLead(input: Record<string, unknown>, fields?: (keyof Lea
   const idade_faixa = str(input.idade_faixa, 10);
   const nascimento = str(input.nascimento, 10);
   const preferredPlan = str(input.preferredPlan, 20);
+  const origemOpt = heardFromOption(str(input.origem, 20));
+  const origemRaw = str(input.origem, 20);
+  const origem_detalhe = origemOpt?.detail ? str(input.origem_detalhe, 120) : '';
   const interesses = Array.isArray(input.interesses)
     ? input.interesses.filter((i): i is Lead['interesses'][number] => (INTERESTS as readonly string[]).includes(i as string))
     : [];
@@ -109,6 +132,11 @@ export function validateLead(input: Record<string, unknown>, fields?: (keyof Lea
   // cadastros de abas abertas antes do campo existir; valor desconhecido é recusado.
   if (fields?.includes('preferredPlan') && !preferredPlan) e.preferredPlan = 'Escolha uma das opções.';
   else if (want('preferredPlan') && preferredPlan && !isPlan(preferredPlan)) e.preferredPlan = 'Escolha uma das opções.';
+  // Mesmo critério do plano: obrigatório no formulário; no servidor, vazio passa (abas antigas).
+  if (fields?.includes('origem') && !origemRaw) e.origem = 'Conta pra gente por onde você chegou.';
+  else if (want('origem') && origemRaw && !origemOpt) e.origem = 'Escolha uma das opções.';
+  if (want('origem_detalhe') && origemOpt?.detailRequired && !origem_detalhe)
+    e.origem_detalhe = 'Qual é o condomínio?';
   if (want('consentimento') && input.consentimento !== true)
     e.consentimento = 'Precisamos do seu consentimento para te avisar do lançamento.';
 
@@ -124,6 +152,8 @@ export function validateLead(input: Record<string, unknown>, fields?: (keyof Lea
     uf: uf as Lead['uf'],
     interesses: [...new Set(interesses)],
     preferredPlan: isPlan(preferredPlan) ? preferredPlan : '',
+    origem: origemOpt?.value ?? '',
+    origem_detalhe,
     consentimento: true,
     consentimento_versao: str(input.consentimento_versao, 20),
     consentimento_texto: str(input.consentimento_texto, 300),

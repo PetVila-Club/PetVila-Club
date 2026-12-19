@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api, ApiError } from '../api/client';
 import { fetchClubStatus } from '../lib/club';
+import { HEARD_FROM } from '../lib/heardFrom';
 import './join-vila.css';
 
 /**
@@ -45,7 +46,7 @@ export function JoinVila({ mode, source, defaultPlan = '', id, title, intro }: P
   const [form, setForm] = useState({
     name: '', email: '', phone: '', plan: PLANS.some((p) => p.value === defaultPlan) ? defaultPlan : '',
     interests: waitlist ? ['club'] : ['club', 'store'], email_opt_in: false, whatsapp_opt_in: false,
-    accept_privacy: false, website: '',
+    heard_from: '', heard_from_detail: '', accept_privacy: false, website: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -55,13 +56,20 @@ export function JoinVila({ mode, source, defaultPlan = '', id, title, intro }: P
   const toggle = (value: string) => set('interests', form.interests.includes(value)
     ? form.interests.filter((x) => x !== value) : [...form.interests, value]);
 
+  const heard = HEARD_FROM.find((o) => o.value === form.heard_from);
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    // "Por onde você conheceu": obrigatório aqui; o servidor aceita vazio só para abas abertas antes do campo.
+    const missing: Record<string, string> = {};
+    if (!form.heard_from) missing.heard_from = 'Conta pra gente por onde você chegou.';
+    else if (heard?.detailRequired && !form.heard_from_detail.trim()) missing.heard_from_detail = 'Qual é o condomínio?';
+    if (Object.keys(missing).length) { setFieldErrors(missing); setError('Confira os campos destacados.'); return; }
     setBusy(true); setError(''); setFieldErrors({});
     try {
       const res = await api<{ ok: boolean; waitlist: boolean }>('/crm/signup/', {
         method: 'POST', auth: false,
-        body: { ...form, waitlist, source, page: location.pathname, utm: utms(location.search) },
+        body: { ...form, heard_from_detail: heard?.detail ? form.heard_from_detail.trim() : '', waitlist, source, page: location.pathname, utm: utms(location.search) },
       });
       setDone({ waitlist: res.waitlist });
       if (waitlist && !res.waitlist) fetchClubStatus(true); // o Club abriu enquanto a pessoa preenchia
@@ -121,6 +129,23 @@ export function JoinVila({ mode, source, defaultPlan = '', id, title, intro }: P
                 {PLANS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
               </select>
             </label>
+          </div>
+          <div className="join-vila__row">
+            <label className="field"><span>Por onde você conheceu a PetVila?</span>
+              <select value={form.heard_from} required aria-invalid={Boolean(fieldErrors.heard_from)}
+                onChange={(e) => setForm((f) => ({ ...f, heard_from: e.target.value, heard_from_detail: '' }))}>
+                <option value="">Escolha uma opção</option>
+                {HEARD_FROM.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              {fieldErrors.heard_from && <small className="field__error">{fieldErrors.heard_from}</small>}
+            </label>
+            {heard?.detail && (
+              <label className="field"><span>{heard.detail}</span>
+                <input value={form.heard_from_detail} onChange={(e) => set('heard_from_detail', e.target.value)} maxLength={120}
+                  required={heard.detailRequired} aria-invalid={Boolean(fieldErrors.heard_from_detail)} />
+                {fieldErrors.heard_from_detail && <small className="field__error">{fieldErrors.heard_from_detail}</small>}
+              </label>
+            )}
           </div>
           {!waitlist && (
             <fieldset className="join-vila__interests">

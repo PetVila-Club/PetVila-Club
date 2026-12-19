@@ -36,11 +36,21 @@ var HEADERS = [
   'landing_page', 'nota', 'atualizado_em', 'preferredPlan',
   'source', 'whatsapp_e164', 'whatsapp_opt_in', 'whatsapp_opt_in_at', 'whatsapp_opt_in_texto',
   'welcome_message_id', 'welcome_message_status', 'welcome_sent_at', 'welcome_delivered_at',
-  'welcome_read_at', 'welcome_failed_at', 'welcome_error_code', 'welcome_error_message'
+  'welcome_read_at', 'welcome_failed_at', 'welcome_error_code', 'welcome_error_message',
+  'origem', 'origem_detalhe'
 ];
 // Colunas novas entram sempre no fim, para não deslocar os dados já gravados.
 // Cabeçalho exibido na planilha quando difere do nome do campo.
-var HEADER_LABELS = { preferredPlan: 'Plano de interesse' };
+var HEADER_LABELS = {
+  preferredPlan: 'Plano de interesse',
+  origem: 'Como conheceu',
+  origem_detalhe: 'Detalhe (condomínio, quem indicou)'
+};
+// "Por onde você conheceu a PetVila?": código do site <-> texto na planilha.
+var ORIGEM_LABELS = {
+  instagram: 'Instagram', indicacao: 'Indicação de alguém', condominio: 'Meu condomínio',
+  qr_code: 'Placa ou panfleto (QR Code)', google: 'Google', outro: 'Outro'
+};
 // Plano de interesse: código usado pelo site/CRM <-> texto exibido na planilha.
 var PLAN_LABELS = { happy: 'Vila Happy', essential: 'Vila Essential', care: 'Vila Care', undecided: 'Ainda não sei' };
 var STATUSES = ['novo', 'contatado', 'qualificado', 'descartado'];
@@ -218,6 +228,7 @@ function doPost(e) {
       lead.interesses = (lead.interesses || []).join(', ');
       lead.consentimento = lead.consentimento ? 'sim' : 'não';
       lead.preferredPlan = PLAN_LABELS[planCode_(lead.preferredPlan)] || '';
+      lead.origem = ORIGEM_LABELS[lead.origem] || '';
       lead.whatsapp_opt_in = lead.whatsapp_opt_in === true ? 'sim' : 'não';
       // Status de boas-vindas só entra pelas ações welcome_*.
       WELCOME_FIELDS.forEach(function (h) { lead[h] = ''; });

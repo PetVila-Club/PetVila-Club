@@ -23,6 +23,16 @@ from .models import Contact, ContactEvent, Lead, WaitlistEntry
 
 INTERESTS = {c.value for c in Contact.Interest}
 PLANS = {"happy", "essential", "care", "undecided"}
+# "Por onde você conheceu a PetVila?" (formulários da LP e do site). Mesmos códigos em src/lib/leads/schema.ts
+# e frontend/src/lib/heardFrom.ts. Serve para saber quem veio de um lugar com cupom próprio (ex.: condomínio).
+HEARD_FROM = {
+    "instagram": "Instagram",
+    "indicacao": "Indicação de alguém",
+    "condominio": "Meu condomínio",
+    "qr_code": "Placa ou panfleto (QR Code)",
+    "google": "Google",
+    "outro": "Outro",
+}
 UTM_KEYS = ("utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term")
 
 PRIVACY_VERSION = "2026-12-19"
@@ -71,6 +81,7 @@ def _event(contact: Contact, kind: str, *, when=None, dedupe_key: str | None = N
 def upsert_contact(*, email: str, name: str = "", phone: str = "", interests=(), plan: str = "",
                    source: str = "", page: str = "", campaign=None, utm: dict | None = None,
                    email_opt_in: bool = False, whatsapp_opt_in: bool = False, privacy: tuple | None = None,
+                   heard_from: str = "", heard_from_detail: str = "",
                    seen_at=None, now=None) -> tuple[Contact, bool]:
     """Cria ou atualiza o contato. `seen_at` = data original do cadastro (importação); None = agora."""
     email = normalize_email(email)
@@ -95,6 +106,10 @@ def upsert_contact(*, email: str, name: str = "", phone: str = "", interests=(),
         contact.interests = sorted(set(contact.interests or []) | set(clean_interests(interests)))
         if plan in PLANS:
             contact.preferred_plan = plan
+        # "Como conheceu": vale a resposta mais recente (é a que decide o cupom da mensagem individual).
+        if heard_from in HEARD_FROM:
+            contact.heard_from = heard_from
+            contact.heard_from_detail = (heard_from_detail or "").strip()[:120]
         # Origem: a primeira conhecida. Uma entrada mais antiga (importação) passa a ser a origem.
         older = seen_at is not None and (contact.first_seen_at is None or seen < contact.first_seen_at)
         if created or older:
@@ -138,7 +153,8 @@ def join_waitlist(contact: Contact, *, plan: str = "", source: str = "", now=Non
 
 def signup(*, email: str, name: str, phone: str = "", interests=(), plan: str = "", waitlist: bool = False,
            email_opt_in: bool = False, whatsapp_opt_in: bool = False, source: str = "site", page: str = "",
-           campaign=None, utm: dict | None = None, now=None) -> dict:
+           campaign=None, utm: dict | None = None, heard_from: str = "", heard_from_detail: str = "",
+           now=None) -> dict:
     """Formulário público (home, /club, lista de espera). Devolve só o que a página precisa mostrar."""
     from apps.subscriptions import admission
 
@@ -147,10 +163,13 @@ def signup(*, email: str, name: str, phone: str = "", interests=(), plan: str = 
     contact, created = upsert_contact(
         email=email, name=name, phone=phone, interests=interests, plan=plan, source=source, page=page,
         campaign=campaign, utm=utm, email_opt_in=email_opt_in, whatsapp_opt_in=whatsapp_opt_in,
+        heard_from=heard_from, heard_from_detail=heard_from_detail,
         privacy=(PRIVACY_VERSION, PRIVACY_TEXT), now=now)
     _event(contact, ContactEvent.Kind.SIGNUP, when=now, source=source[:60], page=page[:200], campaign=campaign,
            data={"interests": interests, "plan": plan if plan in PLANS else "", "utm": utm or {},
-                 "email_opt_in": email_opt_in, "whatsapp_opt_in": whatsapp_opt_in})
+                 "email_opt_in": email_opt_in, "whatsapp_opt_in": whatsapp_opt_in,
+                 "heard_from": heard_from if heard_from in HEARD_FROM else "",
+                 "heard_from_detail": (heard_from_detail or "").strip()[:120] if heard_from in HEARD_FROM else ""})
     on_waitlist = False
     if waitlist and not admission.public_state()["accepting"]:
         join_waitlist(contact, plan=plan, source=source, now=now)

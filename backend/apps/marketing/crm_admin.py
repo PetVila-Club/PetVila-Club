@@ -45,6 +45,10 @@ def _filtered(request):
         qs = qs.filter(preferred_plan=p["plan"])
     if p.get("source"):
         qs = qs.filter(first_source=p["source"])
+    if p.get("heard_from") in crm.HEARD_FROM:
+        qs = qs.filter(heard_from=p["heard_from"])
+    if p.get("heard_from_detail"):
+        qs = qs.filter(heard_from_detail__icontains=p["heard_from_detail"].strip())
     if p.get("campaign"):
         qs = qs.filter(first_campaign_id=p["campaign"])
     if p.get("waitlist") in {s.value for s in WaitlistEntry.Status}:
@@ -67,6 +71,8 @@ def _row(c: Contact) -> dict:
     return {
         "id": c.pk, "name": c.name, "email": c.email, "phone": c.phone, "interests": c.interests,
         "preferred_plan": c.preferred_plan, "first_seen_at": c.first_seen_at, "first_source": c.first_source,
+        "heard_from": c.heard_from, "heard_from_label": crm.HEARD_FROM.get(c.heard_from, ""),
+        "heard_from_detail": c.heard_from_detail,
         "campaign": c.first_campaign.name if c.first_campaign_id else "", "last_seen_at": c.last_seen_at,
         "email_opt_in": c.email_opt_in, "whatsapp_opt_in": c.whatsapp_opt_in, "unsubscribed_at": c.unsubscribed_at,
         "on_waitlist": getattr(c, "on_waitlist", None), "customer_id": c.user_id, "created_at": c.created_at,
@@ -197,12 +203,14 @@ def export(request):
     response["Content-Disposition"] = 'attachment; filename="crm-petvila.csv"'
     response.write("\ufeff")
     writer = csv.writer(response, delimiter=";")
-    writer.writerow(["nome", "e-mail", "whatsapp", "interesses", "plano", "origem", "primeiro cadastro",
+    writer.writerow(["nome", "e-mail", "whatsapp", "interesses", "plano", "origem", "como conheceu",
+                     "detalhe (condomínio, quem indicou)", "primeiro cadastro",
                      "aceita e-mail", "aceita whatsapp", "descadastrado", "na lista de espera"])
     n = 0
     for c in qs.iterator():
         n += 1
         writer.writerow([c.name, c.email, c.phone, ",".join(c.interests or []), c.preferred_plan, c.first_source,
+                         crm.HEARD_FROM.get(c.heard_from, ""), c.heard_from_detail,
                          c.first_seen_at.strftime("%d/%m/%Y") if c.first_seen_at else "",
                          "sim" if c.email_opt_in else "não", "sim" if c.whatsapp_opt_in else "não",
                          "sim" if c.unsubscribed_at else "não", "sim" if c.on_waitlist else "não"])

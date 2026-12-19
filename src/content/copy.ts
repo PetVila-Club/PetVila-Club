@@ -230,6 +230,8 @@ export const form = {
   consentVersion: '2026-10-07',
   consentText: 'Quero receber novidades da PetVila Club por e-mail. Li e concordo com a Política de Privacidade.',
   // Opt-in explícito do WhatsApp: opcional, desmarcado por padrão, gravado no lead.
+  // Pergunta da etapa de contato: identifica quem veio de um lugar com cupom próprio (ex.: condomínio).
+  heardFromLabel: 'Por onde você conheceu a PetVila?',
   whatsappOptInText: 'Aceito receber novidades, lançamentos e comunicações da PetVila Club pelo WhatsApp.',
   success: {
     title: 'Bem-vindos à Vila.',

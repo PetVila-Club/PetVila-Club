@@ -19,6 +19,8 @@ export function makeLead(over: Partial<StoredLead> = {}): StoredLead {
     uf: 'SP',
     interesses: ['passeios'],
     preferredPlan: 'care',
+    origem: '',
+    origem_detalhe: '',
     consentimento: true,
     consentimento_versao: '2026-10-07',
     consentimento_texto: 'texto',

@@ -195,3 +195,39 @@ def test_import_command_from_file(tmp_path, db, capsys):
                                           ("123", "")])
 def test_phone_normalization(raw, expected):
     assert crm.normalize_phone(raw) == expected
+
+
+def test_heard_from_is_saved_filtered_and_exported(api, auth, staff, db):
+    """'Por onde você conheceu a PetVila?': identifica quem veio do condomínio (cupom próprio)."""
+    assert api.post(SIGNUP, form(heard_from="foguete"), format="json").status_code == 400
+    response = api.post(SIGNUP, form(heard_from="condominio"), format="json")
+    assert response.status_code == 400 and "heard_from_detail" in response.json()  # condomínio pede o nome
+    assert not Contact.objects.exists()
+    api.post(SIGNUP, form(heard_from="condominio", heard_from_detail="  Residencial Jardins "), format="json")
+    api.post(SIGNUP, form(email="caio@example.com", heard_from="instagram"), format="json")
+    api.post(SIGNUP, form(email="duda@example.com"), format="json")  # sem resposta continua aceito
+    ana = Contact.objects.get(email="ana@example.com")
+    assert (ana.heard_from, ana.heard_from_detail) == ("condominio", "Residencial Jardins")
+    assert ana.events.get().data["heard_from"] == "condominio"
+    client = auth(staff["atendimento"])
+    rows = client.get("/api/v1/admin/crm/contacts/?heard_from=condominio").json()["results"]
+    assert [r["email"] for r in rows] == ["ana@example.com"]
+    assert rows[0]["heard_from_label"] == "Meu condomínio" and rows[0]["heard_from_detail"] == "Residencial Jardins"
+    assert client.get("/api/v1/admin/crm/contacts/?heard_from_detail=jardins").json()["count"] == 1
+    export = auth(staff["gestor"]).get("/api/v1/admin/crm/export/").content.decode("utf-8")
+    assert "Meu condomínio;Residencial Jardins" in export
+    # A resposta mais recente vale (é a que decide o cupom).
+    api.post(SIGNUP, form(heard_from="indicacao", heard_from_detail="Bia"), format="json")
+    ana.refresh_from_db()
+    assert (ana.heard_from, ana.heard_from_detail) == ("indicacao", "Bia")
+
+
+def test_legacy_import_reads_heard_from_from_sheet(db):
+    rows = [{"id": "h1", "criado_em": "2026-12-20T12:00:00Z", "nome": "Gabi", "email": "gabi@example.com",
+             "origem": "Meu condomínio", "origem_detalhe": "Residencial Jardins"},
+            {"id": "h2", "criado_em": "2026-12-20T12:00:00Z", "nome": "Leo", "email": "leo@example.com",
+             "origem": "instagram"}]
+    import_rows(rows, dry_run=False)
+    gabi, leo = Contact.objects.get(email="gabi@example.com"), Contact.objects.get(email="leo@example.com")
+    assert (gabi.heard_from, gabi.heard_from_detail) == ("condominio", "Residencial Jardins")
+    assert leo.heard_from == "instagram"

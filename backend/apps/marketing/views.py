@@ -144,7 +144,23 @@ class SignupSerializer(LeadSerializer):
     source = serializers.CharField(max_length=60, required=False, allow_blank=True)
     page = serializers.CharField(max_length=200, required=False, allow_blank=True)
     utm = serializers.DictField(child=serializers.CharField(max_length=120, allow_blank=True), required=False)
+    heard_from = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    heard_from_detail = serializers.CharField(max_length=120, required=False, allow_blank=True)
     website = serializers.CharField(max_length=200, required=False, allow_blank=True)  # honeypot
+
+    def validate_heard_from(self, value):
+        from .crm import HEARD_FROM
+
+        value = (value or "").strip()
+        if value and value not in HEARD_FROM:
+            raise serializers.ValidationError("Escolha uma das opções.")
+        return value
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if attrs.get("heard_from") == "condominio" and not (attrs.get("heard_from_detail") or "").strip():
+            raise serializers.ValidationError({"heard_from_detail": "Qual é o condomínio?"})
+        return attrs
 
 
 @api_view(["POST"])
@@ -168,5 +184,6 @@ def crm_signup(request):
         plan=v.get("plan", ""), waitlist=v["waitlist"], email_opt_in=v["email_opt_in"],
         whatsapp_opt_in=v["whatsapp_opt_in"], source=(v.get("source") or "site").strip(), page=v.get("page", ""),
         campaign=campaign, utm=v.get("utm") or {},
+        heard_from=v.get("heard_from", ""), heard_from_detail=v.get("heard_from_detail", ""),
     )
     return Response({"ok": True, "waitlist": result["waitlist"]}, status=201)

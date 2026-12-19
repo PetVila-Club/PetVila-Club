@@ -81,7 +81,7 @@ export function initCrm() {
     const st = f('status').value, porte = f('porte').value, interesse = f('interesse').value, uf = f('uf').value;
     return leads.filter(
       (l) =>
-        (!q || [l.nome, l.nome_cao, l.email, l.cidade, l.whatsapp].join(' ').toLowerCase().includes(q)) &&
+        (!q || [l.nome, l.nome_cao, l.email, l.cidade, l.whatsapp, l.origem, l.origem_detalhe].join(' ').toLowerCase().includes(q)) &&
         (!st || (l.status || 'novo') === st) &&
         (!porte || l.porte === porte) &&
         (!interesse || l.interesses.includes(interesse as never)) &&
@@ -105,7 +105,7 @@ export function initCrm() {
           <td>${esc(l.cidade)}<small>${esc(l.uf)}</small></td>
           <td><div class="chips">${l.interesses.map((i) => `<span>${esc(labels.interesse[i] || i)}</span>`).join('')}</div></td>
           <td><span class="plan-tag" data-plan="${planOf(l)}">${esc(planLabel(planOf(l)))}</span></td>
-          <td>${esc(l.utm_source || 'direto')}<small>${esc([l.utm_campaign, l.cta_origem].filter(Boolean).join(' · '))}</small></td>
+          <td>${l.origem ? `<strong>${esc(l.origem)}</strong>${l.origem_detalhe ? `<small>${esc(l.origem_detalhe)}</small>` : ''}` : ''}${esc(l.utm_source || 'direto')}<small>${esc([l.utm_campaign, l.cta_origem].filter(Boolean).join(' · '))}</small></td>
           <td><select data-status="${esc(status)}" aria-label="Status de ${esc(l.nome)}">${statuses
             .map((s) => `<option value="${esc(s)}"${s === status ? ' selected' : ''}>${esc(s)}</option>`)
             .join('')}</select></td>
@@ -199,7 +199,7 @@ export function initCrm() {
   document.querySelector('[data-export]')?.addEventListener('click', () => {
     const cols: (keyof CrmLead)[] = [
       'criado_em', 'status', 'nome', 'email', 'whatsapp', 'nome_cao', 'porte', 'idade_faixa', 'nascimento',
-      'cidade', 'uf', 'interesses', 'preferredPlan', 'cta_origem', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content',
+      'cidade', 'uf', 'interesses', 'preferredPlan', 'origem', 'origem_detalhe', 'cta_origem', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content',
       'utm_term', 'referrer', 'nota', 'id',
     ];
     const cell = (v: unknown) => {
