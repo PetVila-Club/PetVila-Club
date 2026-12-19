@@ -249,7 +249,7 @@ def _food_price(user, sku_id: int, quantity: int, expected_price_cents: int, *, 
 
     if sku is None or not sku.price_cents or sku_blocked(sku):
         raise DomainError("Esta ração não está disponível para recorrência.")
-    if sku.missing_sale_data():
+    if sku.missing_sale_data() or (sku.on_demand and not sku.is_sellable()):
         raise DomainError("Esta ração está temporariamente indisponível.")
     price = recurring_unit_price(sku, member or is_member(user)) * quantity
     if price != expected_price_cents:

@@ -32,6 +32,7 @@ import Payments from './pages/Payments';
 import Plans from './pages/Plans';
 import Products from './pages/Products';
 import Projection from './pages/Projection';
+import Food from './pages/Food';
 import CostCentral from './pages/purchasing/CostCentral';
 import Invoices from './pages/purchasing/Invoices';
 import Payables from './pages/purchasing/Payables';
@@ -70,6 +71,7 @@ const SECTIONS: Record<string, SectionTab[]> = {
   ],
   produtos: [
     { path: '', label: 'Produtos e estoque', element: <Products /> },
+    { path: 'racoes', label: 'Rações', element: <Food /> },
     { path: 'lotes', label: 'Lotes e movimentos', element: <Stock />, show: (me) => !!me.can.stock_view },
     { path: 'fotos', label: 'Importar fotos', element: <PhotoImport />, show: (me) => !!me.can.catalog_edit },
     { path: 'descricoes', label: 'Descrições pelo rótulo', element: <LabelDrafts />, show: (me) => !!me.can.catalog_edit },

@@ -62,6 +62,10 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                               "(centavos; 0 = desligado)."),
     "purchase_alert_supplier_share": (0.5, "Central de custos: alerta quando um fornecedor concentra mais que isto das "
                                            "compras dos últimos 90 dias (0,5 = 50%)."),
+    "on_demand_prep_days": (1, "Rações sob demanda: dias úteis de preparação na PetVila depois que o produto chega do "
+                               "fornecedor. Somado ao prazo do fornecedor e do frete só na primeira entrega."),
+    "on_demand_confirmation_days": (7, "Rações sob demanda: dias sem nova confirmação de disponibilidade do fornecedor "
+                                       "até a ração aparecer como \"confirmar de novo\" no painel (não bloqueia a venda)."),
     "originals_enabled": (False, "PetVila Originals: exibir, vender e usar na curadoria. Desligado até haver produto "
                                  "próprio disponível; o cadastro dos Originals é preservado."),
 }

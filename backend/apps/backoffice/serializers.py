@@ -321,6 +321,14 @@ class AdminProductSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        if self.instance and attrs.get("is_active") and not self.instance.is_active \
+                and any(s.on_demand for s in self.instance.skus.all()):
+            # Ração sob demanda só vai ao ar com preço, pesos e fornecedor conferidos (mesma regra da aba Rações).
+            from apps.purchasing.on_demand import publish_problems
+
+            problems = publish_problems(self.instance)
+            if problems:
+                raise serializers.ValidationError("Antes de publicar, complete: " + "; ".join(problems) + ".")
         if not attrs.get("slug") and not self.instance:
             base = slugify(attrs.get("name", ""))[:45] or "produto"
             slug, i = base, 2

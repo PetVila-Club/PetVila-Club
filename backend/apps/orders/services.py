@@ -88,6 +88,8 @@ def checkout_store(user, *, items: list[dict], address_id: int, billing_type: st
                     variant_name=line.sku.variant_name, quantity=line.quantity, list_price_cents=line.list_price_cents,
                     unit_price_cents=line.unit_price_cents, unit_cost_cents=line.sku.cost_cents,
                 )
+                if line.sku.on_demand:
+                    continue  # sob demanda: sem reserva de saldo; a compra no fornecedor nasce com o pagamento
                 stock.reserve(line.sku, line.quantity, key=ol.reserve_key, reference=order, reason=f"Pedido {order.number}")
             if use_credit:
                 _apply_credit(order)
@@ -156,6 +158,9 @@ def mark_order_paid(order_id: int, payment) -> None:
     from apps.logistics.services import create_shipment_for_order
 
     create_shipment_for_order(order)
+    from apps.purchasing import on_demand
+
+    on_demand.create_for_order(order)  # itens sob demanda viram necessidade de compra (uma por linha, idempotente)
     from apps.notifications import services as emails
 
     emails.order_paid(order)
@@ -267,14 +272,17 @@ def cancel_paid_order(order_id: int, *, actor, reason: str, refund_remaining: bo
             s.status = Shipment.Status.CANCELED
             s.save(update_fields=["status", "updated_at"])
             audit(actor, "shipment_canceled", s, reason=reason)
-        for line in order.lines.all():
-            stock.release(line.reserve_key, actor=actor, reason=f"Pedido cancelado: {reason}")
         order.status = Order.Status.CANCELED
         order.canceled_at = timezone.now()
         order.save(update_fields=["status", "canceled_at", "updated_at"])
         if order.credit_cents and not order.credit_entries.filter(kind=StoreCreditEntry.Kind.ORDER_RETURN).exists():
             StoreCreditEntry.objects.create(user=order.user, kind=StoreCreditEntry.Kind.ORDER_RETURN,
                                             amount_cents=order.credit_cents, order=order, note=f"Pedido {order.number} cancelado")
+        from apps.purchasing import on_demand
+
+        on_demand.cancel_for_order(order, actor=actor, reason=reason)
+        for line in order.lines.all():
+            stock.release(line.reserve_key, actor=actor, reason=f"Pedido cancelado: {reason}")
     audit(actor, "paid_order_canceled", order, reason=reason,
           changes={"refunded_remaining_cents": check["remaining_cents"] if refund_remaining else 0})
     from apps.notifications import services as emails
