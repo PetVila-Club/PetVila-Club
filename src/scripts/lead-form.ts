@@ -42,6 +42,23 @@ export function initLeadForm() {
 
   whatsapp.addEventListener('input', () => (whatsapp.value = maskWhatsapp(whatsapp.value)));
 
+  // "Por onde você conheceu": algumas opções abrem uma pergunta extra (qual condomínio, quem indicou).
+  const origemSel = formEl.querySelector<HTMLSelectElement>('[data-origem]')!;
+  const detalheWrap = formEl.querySelector<HTMLElement>('[data-origem-detalhe]')!;
+  const detalheLabel = formEl.querySelector<HTMLElement>('[data-origem-detalhe-label]')!;
+  const detalhe = formEl.elements.namedItem('origem_detalhe') as HTMLInputElement;
+  origemSel.addEventListener('change', () => {
+    const ask = origemSel.selectedOptions[0]?.dataset.detail || '';
+    detalheWrap.hidden = !ask;
+    detalheLabel.textContent = ask;
+    detalhe.value = '';
+    detalhe.required = origemSel.value === 'condominio';
+    origemSel.removeAttribute('aria-invalid');
+    detalhe.removeAttribute('aria-invalid');
+    formEl.querySelectorAll<HTMLElement>('[data-err="origem"], [data-err="origem_detalhe"]').forEach((el) => (el.textContent = ''));
+    if (ask) requestAnimationFrame(() => detalhe.focus({ preventScroll: true }));
+  });
+
   const values = (): Record<string, unknown> => {
     const fd = new FormData(formEl);
     return {
@@ -56,6 +73,8 @@ export function initLeadForm() {
       uf: fd.get('uf'),
       interesses: fd.getAll('interesses'),
       preferredPlan: presetPlan || fd.get('preferredPlan') || '',
+      origem: fd.get('origem') ?? '',
+      origem_detalhe: fd.get('origem_detalhe') ?? '',
       consentimento: fd.get('consentimento') === 'on',
       whatsapp_opt_in: fd.get('whatsapp_opt_in') === 'on',
     };
@@ -211,6 +230,7 @@ export function initLeadForm() {
       dog_size: data.porte,
       interests: data.interesses.join(','),
       preferred_plan: data.preferredPlan,
+      heard_from: data.origem,
       utm_source: payload.utm_source,
       utm_campaign: payload.utm_campaign,
     });

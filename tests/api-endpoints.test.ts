@@ -119,6 +119,22 @@ describe('POST /api/leads', () => {
     expect((await allLeads())[0].whatsapp_opt_in).toBe(false);
   });
 
+  it('grava "como conheceu"; condomínio exige o nome; vazio passa (abas antigas)', async () => {
+    vi.stubEnv('WHATSAPP_ENABLED', 'false');
+    expect((await postLead(form({ origem: 'condominio' }))).status).toBe(422);
+    expect((await postLead(form({ origem: 'foguete' }))).status).toBe(422);
+    expect((await postLead(form({ origem: 'condominio', origem_detalhe: ' Residencial Jardins ' }))).status).toBe(201);
+    expect((await postLead(form({ origem: 'instagram', origem_detalhe: 'ignorado' }))).status).toBe(201);
+    expect((await postLead(form())).status).toBe(201);
+    await settle();
+    const leads = await allLeads();
+    expect(leads.map((l) => [l.origem, l.origem_detalhe])).toEqual([
+      ['condominio', 'Residencial Jardins'],
+      ['instagram', ''],
+      ['', ''],
+    ]);
+  });
+
   it('validação e honeypot continuam como antes', async () => {
     expect((await postLead(form({ email: 'x' }))).status).toBe(422);
     expect((await postLead(form({ website: 'spam' }))).status).toBe(200);

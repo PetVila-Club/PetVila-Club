@@ -39,7 +39,7 @@ class FakeSheet {
 }
 
 let sheet: FakeSheet;
-let gs: { doPost: (e: unknown) => { out: string }; doGet: (e: unknown) => { out: string }; HEADERS: string[] };
+let gs: { doPost: (e: unknown) => { out: string }; doGet: (e: unknown) => { out: string }; HEADERS: string[]; HEADER_LABELS: Record<string, string> };
 
 beforeEach(() => {
   sheet = new FakeSheet();
@@ -54,7 +54,7 @@ beforeEach(() => {
     String,
     Object,
   });
-  runInContext(SOURCE + '\nthis.__api = { doPost, doGet, HEADERS };', ctx);
+  runInContext(SOURCE + '\nthis.__api = { doPost, doGet, HEADERS, HEADER_LABELS };', ctx);
   gs = (ctx as unknown as { __api: typeof gs }).__api;
 });
 
@@ -70,6 +70,7 @@ describe('Code.gs', () => {
       'source', 'whatsapp_e164', 'whatsapp_opt_in', 'whatsapp_opt_in_at', 'whatsapp_opt_in_texto',
       'welcome_message_id', 'welcome_message_status', 'welcome_sent_at', 'welcome_delivered_at',
       'welcome_read_at', 'welcome_failed_at', 'welcome_error_code', 'welcome_error_message',
+      'origem', 'origem_detalhe',
     ]);
   });
 
@@ -79,7 +80,7 @@ describe('Code.gs', () => {
     sheet.rows.push(old.map((h) => (h === 'id' ? 'antigo' : 'x')));
     sheet.maxCols = 27;
     post({ action: 'append', lead: makeLead({ id: 'novo' }) });
-    expect(sheet.rows[0].slice(27)).toEqual(gs.HEADERS.slice(27));
+    expect(sheet.rows[0].slice(27)).toEqual(gs.HEADERS.slice(27).map((h: string) => gs.HEADER_LABELS[h] || h));
     expect(sheet.rows[1][0]).toBe('antigo');
     expect(list().map((l) => l.id)).toEqual(['antigo', 'novo']);
   });
@@ -94,6 +95,15 @@ describe('Code.gs', () => {
     expect(list()[0].whatsapp_opt_in).toBe(true);
     post({ action: 'append', lead: makeLead({ id: 'L2', whatsapp_opt_in: false }) });
     expect(cell(3, 'whatsapp_opt_in')).toBe('não');
+  });
+
+  it('append grava "como conheceu" com o texto da opção e o detalhe', () => {
+    post({ action: 'append', lead: { ...makeLead({ id: 'C1' }), origem: 'condominio', origem_detalhe: 'Residencial Jardins' } });
+    post({ action: 'append', lead: { ...makeLead({ id: 'C2' }), origem: 'invalida' } });
+    expect(cell(2, 'origem')).toBe('Meu condomínio');
+    expect(cell(2, 'origem_detalhe')).toBe('Residencial Jardins');
+    expect(cell(3, 'origem')).toBe('');
+    expect(list()[0].origem).toBe('Meu condomínio');
   });
 
   it('welcome_claim é idempotente por lead e por número', () => {

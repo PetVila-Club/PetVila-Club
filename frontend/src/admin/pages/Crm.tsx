@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { adminApi, downloadAdminFile, useAdminApi } from '../api';
+import { HEARD_FROM, HEARD_FROM_LABEL } from '../../lib/heardFrom';
 import {
   Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, PageHeader, SelectAllBox, SelectBox,
   useAction, useAdmin, useBulk, useSelection,
@@ -7,7 +8,8 @@ import {
 
 interface Row {
   id: number; name: string; email: string; phone: string; interests: string[]; preferred_plan: string;
-  first_seen_at: string | null; first_source: string; campaign: string; last_seen_at: string | null;
+  first_seen_at: string | null; first_source: string;
+  heard_from: string; heard_from_label: string; heard_from_detail: string; campaign: string; last_seen_at: string | null;
   email_opt_in: boolean; whatsapp_opt_in: boolean; unsubscribed_at: string | null; on_waitlist: boolean; customer_id: number | null;
 }
 interface Entry { id: number; status: string; status_label: string; preferred_plan: string; source: string; joined_at: string; invited_at: string | null; converted_at: string | null; removed_at: string | null; subscription: string }
@@ -31,7 +33,7 @@ const PLAN: Record<string, string> = { happy: 'Vila Happy', essential: 'Vila Ess
 /** Campanhas › CRM: contatos únicos (pessoas), interesses, origem e histórico. Substitui o /crm da landing. */
 export default function Crm() {
   const { me } = useAdmin();
-  const [filters, setFilters] = useState({ q: '', interest: '', plan: '', waitlist: '', opt_in: '', from: '', to: '' });
+  const [filters, setFilters] = useState({ q: '', interest: '', plan: '', heard_from: '', waitlist: '', opt_in: '', from: '', to: '' });
   const [page, setPage] = useState(1);
   const qs = new URLSearchParams(Object.entries({ ...filters, page: String(page) }).filter(([, v]) => v)).toString();
   const list = useAdminApi<{ count: number; page_size: number; results: Row[] }>(`/admin/crm/contacts/?${qs}`);
@@ -65,6 +67,9 @@ export default function Crm() {
           <select value={filters.plan} onChange={(e) => set('plan', e.target.value)} aria-label="Plano">
             <option value="">Todos os planos</option>{Object.entries(PLAN).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
+          <select value={filters.heard_from} onChange={(e) => set('heard_from', e.target.value)} aria-label="Como conheceu">
+            <option value="">Conheceu por: todos</option>{HEARD_FROM.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
           <select value={filters.waitlist} onChange={(e) => set('waitlist', e.target.value)} aria-label="Lista de espera">
             <option value="">Lista de espera: todos</option><option value="waiting">Inscritos</option><option value="invited">Convidados</option>
             <option value="converted">Viraram assinantes</option><option value="removed">Saíram</option>
@@ -79,12 +84,13 @@ export default function Crm() {
           ? <EmptyState title="Nenhum contato com esses filtros" /> : (
             <>
               <div className="adm-table-wrap"><table className="adm-table adm-table--click">
-                <thead><tr><th>Contato</th><th>Interesses</th><th>Plano</th><th>Origem</th><th>Primeiro cadastro</th><th>Comunicação</th><th /></tr></thead>
+                <thead><tr><th>Contato</th><th>Interesses</th><th>Plano</th><th>Conheceu por</th><th>Origem</th><th>Primeiro cadastro</th><th>Comunicação</th><th /></tr></thead>
                 <tbody>{list.data.results.map((r) => (
                   <tr key={r.id} onClick={() => setOpen(r.id)}>
                     <td className="adm-cell-title">{r.name || '—'}<div className="adm-cell-sub">{r.email}{r.phone && ` · ${r.phone}`}</div></td>
                     <td>{r.interests.map((i) => INTEREST[i] || i).join(', ')}</td>
                     <td>{PLAN[r.preferred_plan] || '—'}</td>
+                    <td>{r.heard_from_label || '—'}{r.heard_from_detail && <div className="adm-cell-sub">{r.heard_from_detail}</div>}</td>
                     <td>{r.first_source || '—'}{r.campaign && <div className="adm-cell-sub">{r.campaign}</div>}</td>
                     <td>{r.first_seen_at ? fmt.date(r.first_seen_at) : <span className="adm-muted">desconhecida</span>}</td>
                     <td>{r.unsubscribed_at ? <Badge>descadastrado</Badge> : <>{r.email_opt_in && <Badge tone="ok">e-mail</Badge>} {r.whatsapp_opt_in && <Badge tone="ok">WhatsApp</Badge>}</>}</td>
@@ -124,6 +130,7 @@ function ContactDrawer({ id, onClose, onChanged }: { id: number; onClose: () => 
             <dt>WhatsApp</dt><dd>{data.phone || '—'}</dd>
             <dt>Interesses</dt><dd>{data.interests.map((i) => INTEREST[i] || i).join(', ') || '—'}</dd>
             <dt>Plano de interesse</dt><dd>{PLAN[data.preferred_plan] || '—'}</dd>
+            <dt>Conheceu por</dt><dd>{data.heard_from_label || '—'}{data.heard_from_detail && ` · ${data.heard_from_detail}`}</dd>
             <dt>Origem</dt><dd>{data.first_source || '—'}{data.first_page && ` · ${data.first_page}`}{data.campaign && ` · ${data.campaign}`}
               {Object.keys(data.first_utm || {}).length > 0 && <div className="adm-cell-sub">{Object.entries(data.first_utm).map(([k, v]) => `${k}=${v}`).join(' · ')}</div>}</dd>
             <dt>Primeiro cadastro</dt><dd>{data.first_seen_at ? fmt.dateTime(data.first_seen_at) : 'Data original desconhecida'}</dd>
@@ -179,6 +186,7 @@ function eventNote(data: Record<string, unknown>): string {
   if (data.crm_status) parts.push(`Situação no CRM antigo: ${String(data.crm_status)}`);
   if (data.crm_note) parts.push(`Nota antiga: ${String(data.crm_note)}`);
   if (data.original_date_known === false) parts.push('Data original desconhecida');
+  if (data.heard_from) parts.push(`Conheceu por: ${HEARD_FROM_LABEL[String(data.heard_from)] || String(data.heard_from)}${data.heard_from_detail ? ` (${String(data.heard_from_detail)})` : ''}`);
   if (data.plan) parts.push(`Plano: ${PLAN[String(data.plan)] || String(data.plan)}`);
   if (data.subscription) parts.push(`Assinatura ${String(data.subscription)}`);
   if (data.reason) parts.push(`Motivo: ${String(data.reason)}`);

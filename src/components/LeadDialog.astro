@@ -6,6 +6,7 @@
  * botão de um card de plano: o clique já informou o plano de interesse.
  */
 import { form, ufs } from '../content/copy';
+import { HEARD_FROM } from '../lib/leads/schema';
 import { site } from '../config/site';
 const s = form.steps;
 const total = 6;
@@ -81,7 +82,7 @@ const total = 6;
         </div>
       </fieldset>
 
-      <fieldset class="lead__step" data-step="3" data-fields="email,whatsapp,cidade,uf" hidden>
+      <fieldset class="lead__step" data-step="3" data-fields="email,whatsapp,cidade,uf,origem,origem_detalhe" hidden>
         <legend class="lead__q">{s.contact.title}</legend>
         <label class="lead__field">
           <span>E-mail</span>
@@ -108,6 +109,19 @@ const total = 6;
         </div>
         <p class="lead__err" data-err="cidade" aria-live="polite"></p>
         <p class="lead__err" data-err="uf" aria-live="polite"></p>
+        <label class="lead__field">
+          <span>{form.heardFromLabel}</span>
+          <select name="origem" required data-origem>
+            <option value="">Escolha uma opção</option>
+            {HEARD_FROM.map((o) => <option value={o.value} data-detail={'detail' in o ? o.detail : undefined}>{o.label}</option>)}
+          </select>
+        </label>
+        <p class="lead__err" data-err="origem" aria-live="polite"></p>
+        <label class="lead__field" data-origem-detalhe hidden>
+          <span data-origem-detalhe-label></span>
+          <input name="origem_detalhe" autocomplete="off" maxlength="120" />
+        </label>
+        <p class="lead__err" data-err="origem_detalhe" aria-live="polite"></p>
       </fieldset>
 
       <fieldset class="lead__step" data-step="4" data-fields="preferredPlan" data-plan-step hidden>

@@ -155,6 +155,10 @@ class Contact(TimeStampedModel):
     first_campaign = models.ForeignKey("backoffice.Campaign", null=True, blank=True, on_delete=models.SET_NULL,
                                        related_name="+", verbose_name="campanha de origem")
     first_utm = models.JSONField("UTMs da origem", default=dict, blank=True)
+    heard_from = models.CharField("como conheceu a PetVila", max_length=20, blank=True, db_index=True,
+                                  help_text="Resposta do formulário (ex.: condominio). Vale a mais recente.")
+    heard_from_detail = models.CharField("detalhe de como conheceu", max_length=120, blank=True,
+                                         help_text="Ex.: nome do condomínio ou de quem indicou.")
     last_seen_at = models.DateTimeField("último cadastro", null=True, blank=True)
     email_opt_in = models.BooleanField("aceita e-mail de novidades", default=False)
     email_opt_in_at = models.DateTimeField("opt-in de e-mail em", null=True, blank=True)
