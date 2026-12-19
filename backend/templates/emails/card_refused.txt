@@ -1,7 +1,7 @@
 {% autoescape off %}O cartão da sua assinatura foi recusado
 
 {{ intro }}
-Para não perder o próximo envio, você pode cadastrar outro cartão{% if pix_enabled %} ou passar a pagar por Pix{% endif %} em Minha Vila > Assinaturas. Nada é cobrado na hora da troca.
+Para não perder o próximo envio, você pode cadastrar outro cartão{% if pix_enabled %} ou passar a pagar por Pix{% endif %} em Minha Vila > Assinaturas. O cartão novo é cadastrado na página segura do Asaas e já paga a mensalidade em aberto.
 
 Trocar forma de pagamento: {{ url }}
 

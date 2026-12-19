@@ -78,11 +78,16 @@ class Subscription(TimeStampedModel):
                                                  default="")
     pix_auto_updated_at = models.DateTimeField("Pix Automático conferido em", null=True, blank=True)
     card_last4 = models.CharField("final do cartão", max_length=4, blank=True, default="",
-                                  help_text="Só os 4 últimos dígitos, quando o cliente troca o cartão pela Minha Vila.")
+                                  help_text="Só os 4 últimos dígitos, informados pelo Asaas depois do pagamento.")
     card_brand = models.CharField("bandeira do cartão", max_length=20, blank=True, default="")
     card_refused_at = models.DateTimeField(
         "cartão recusado em", null=True, blank=True,
         help_text="Última recusa do cartão numa mensalidade ainda não paga. Some quando paga ou o cartão é trocado.")
+    asaas_checkout_id = models.CharField(
+        "checkout de cartão em aberto no Asaas", max_length=64, blank=True, default="",
+        help_text="Página de assinatura do Asaas que o cliente abriu para pagar ou trocar o cartão. Quando ele paga, "
+                  "a assinatura nova do Asaas é ligada a esta (e a antiga, se houver, é cancelada lá).")
+    checkout_expires_at = models.DateTimeField("checkout expira em", null=True, blank=True)
     checkout_key = models.CharField(max_length=120, null=True, blank=True)
 
     class Meta:

@@ -109,26 +109,18 @@ def call_with_return(create, *, callback_url: str, **kwargs) -> dict:
         return create(**kwargs)
 
 
-def create_order_payment(order, card=None) -> Payment:
-    """Gera a cobrança do pedido. Com `card` (CardPayment, cartão digitado na loja), o Asaas cobra na hora e o
-    pedido já sai pago; sem ele, o cliente paga na página do Asaas ou pelo Pix."""
+def create_order_payment(order) -> Payment:
     existing = order.payments.exclude(status="DELETED").first()
     if existing:
         return existing
     customer = ensure_customer(order.user)
     due = date.today() + timedelta(days=3 if order.billing_type == "BOLETO" else 1)
-    card_kwargs = {}
-    if card is not None and order.billing_type == "CREDIT_CARD":
-        card_kwargs = dict(card=card.card, holder=card.holder_for(order.user, order.shipping_address), remote_ip=card.ip)
     data = call_with_return(
-        get_client().create_payment, callback_url="" if card_kwargs else return_url(f"order-{order.pk}"),
+        get_client().create_payment, callback_url=return_url(f"order-{order.pk}"),
         customer=customer, billing_type=order.billing_type, value_cents=order.total_cents - order.credit_cents, due_date=due,
-        description=f"PetVila Club · pedido {order.number}", external_reference=f"order:{order.pk}", **card_kwargs,
+        description=f"PetVila Club · pedido {order.number}", external_reference=f"order:{order.pk}",
     )
-    payment = register_provider_payment(data, user=order.user, purpose=Payment.Purpose.ORDER, order=order)
-    if card_kwargs and data.get("status") in PAID_STATUSES:
-        apply_status(payment, data["status"], data)  # pago na hora: libera o pedido sem esperar o webhook
-    return payment
+    return register_provider_payment(data, user=order.user, purpose=Payment.Purpose.ORDER, order=order)
 
 
 def change_order_billing(order, billing_type: str, *, actor) -> Payment:
@@ -226,6 +218,13 @@ def _resolve_unknown_payment(payment_data: dict) -> Payment | None:
     sub_id = payment_data.get("subscription")
     if sub_id:
         sub = Subscription.objects.filter(asaas_subscription_id=sub_id).first()
+        if sub is None:
+            # Assinatura criada pelo checkout de cartão do Asaas (1º pagamento, troca de cartão ou Pix → cartão).
+            from apps.subscriptions.billing_change import adopt_provider_subscription, find_checkout_subscription
+
+            sub = find_checkout_subscription(payment_data)
+            if sub is not None:
+                sub = adopt_provider_subscription(sub, payment_data)
         if sub is None and ref.startswith("subscription:"):
             sub = Subscription.objects.filter(pk=ref.split(":", 1)[1]).first()
         if sub:

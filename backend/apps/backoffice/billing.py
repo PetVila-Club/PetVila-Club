@@ -39,6 +39,8 @@ EVENT_LABELS = {
     "pix_auto_debit_cancelled": "Débito automático cancelado",
     "card_refused": "Cartão recusado pelo banco (cliente avisado)", "card_changed": "Cliente trocou o cartão",
     "billing_changed": "Cliente mudou a forma de pagamento",
+    "card_checkout_created": "Cliente abriu a página de cartão do Asaas",
+    "card_checkout_failed": "O Asaas não abriu a página de cartão",
 }
 
 

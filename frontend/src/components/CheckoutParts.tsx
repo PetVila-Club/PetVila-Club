@@ -204,8 +204,8 @@ export function BillingPicker({ value, onChange, recurring = false, withStore = 
       ? 'Pague o 1º mês pelo QR Code. Ao pagar, o app do seu banco oferece o Pix Automático: autorizando, as próximas mensalidades são debitadas sozinhas no vencimento. Se preferir não autorizar, mandamos o Pix de cada mês por e-mail.'
       : 'QR Code na hora, aprovação em instantes. Dá para trocar para cartão depois, se preferir.',
     CREDIT_CARD: recurring
-      ? 'Você digita o cartão aqui mesmo e a 1ª mensalidade é cobrada na hora. As próximas saem sozinhas, todo mês, no mesmo cartão. A PetVila não guarda os dados do cartão.'
-      : 'Você digita o cartão aqui mesmo e o pagamento é aprovado na hora. A PetVila não guarda os dados do cartão.',
+      ? 'Cobrança automática todo mês no cartão. Ao confirmar, você vai direto para a página segura do Asaas; a PetVila não recebe nem guarda dados de cartão.'
+      : 'Ao confirmar, você vai direto para a página segura do Asaas. A PetVila não recebe nem guarda dados de cartão.',
   };
   const methods = usePaymentMethods();
   // Só os meios ligados no /admin (Configurações › Pagamentos).

@@ -5,7 +5,6 @@ from rest_framework.response import Response
 from apps.catalog.views import OptionalJWTAuthentication
 from apps.marketing.services import attribute, promo_campaign, register_promos
 from apps.orders.views import client_ip
-from apps.payments import card as card_input
 from apps.payments.serializers import PaymentSerializer
 
 from . import billing_change, box_change
@@ -106,7 +105,20 @@ class SubscriptionSerializer(serializers.ModelSerializer):
 
     def get_pending_payment(self, obj):
         payment = obj.payments.filter(status__in=["PENDING", "OVERDUE"]).order_by("-created_at").first()
-        return PaymentSerializer(payment).data if payment else None
+        if payment:
+            return PaymentSerializer(payment).data
+        if not obj.asaas_subscription_id and obj.status == Subscription.Status.PENDING:
+            # 1º pagamento no cartão: a cobrança só existe depois que o cliente paga na página do Asaas.
+            from .billing_change import open_checkout_url
+
+            url = open_checkout_url(obj)
+            if url:
+                return {"id": 0, "external_id": obj.asaas_checkout_id, "purpose": "subscription",
+                        "billing_type": "CREDIT_CARD", "status": "PENDING", "status_label": "Aguardando pagamento",
+                        "is_paid": False, "value_cents": obj.total_per_cycle_cents, "refunded_cents": 0,
+                        "due_date": None, "invoice_url": url, "bank_slip_url": "", "pix_payload": "",
+                        "pix_qr_image": "", "confirmed_at": None, "reference": obj.number, "created_at": obj.created_at}
+        return None
 
     def get_next_cutoff_date(self, obj):
         return cutoff_for(obj.next_billing_date) if obj.next_billing_date else None
@@ -158,14 +170,13 @@ class SubscriptionViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=["post"])
     def billing(self, request, pk=None):
-        """Troca o cartão ou muda entre cartão e Pix. O cartão vai direto ao Asaas e não é guardado."""
+        """Pagar ou trocar o cartão (pela página do Asaas, devolve checkout_url) ou mudar para Pix."""
         sub = self.get_object()
         target = request.data.get("billing_type", "")
         if target == Subscription.BillingType.PIX:
             result = billing_change.change_to_pix(sub, actor=request.user)
         elif target == Subscription.BillingType.CREDIT_CARD:
-            result = billing_change.change_card(sub, actor=request.user, card=request.data.get("card") or {},
-                                                holder=request.data.get("holder") or {}, ip=client_ip(request))
+            result = billing_change.pay_with_card(sub, actor=request.user)
         else:
             return Response({"detail": "Escolha cartão de crédito ou Pix."}, status=400)
         sub.refresh_from_db()
@@ -202,7 +213,6 @@ def contract_kit_view(request):
         ip=client_ip(request),
         food=request.data.get("food") or None,
         discount_bp=campaign.subscription_discount_bp if campaign else 0,
-        card=card_input.from_request(request.data, client_ip(request)),
     )
     if campaign is not None:
         register_promos(subs, campaign)
@@ -219,7 +229,7 @@ def contract_food_view(request):
             expected_total_cents=int(request.data.get("expected_total_cents") or -1),
             accept_terms=bool(request.data.get("accept_terms")),
             checkout_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key", ""),
-            ip=client_ip(request), card=card_input.from_request(request.data, client_ip(request)),
+            ip=client_ip(request),
         )
         attribute(request, "subscription", user=request.user, subscriptions=subs)
         return Response({"subscriptions": SubscriptionSerializer(subs, many=True).data}, status=201)
@@ -234,7 +244,7 @@ def contract_food_view(request):
         expected_price_cents=int(request.data.get("expected_price_cents") or -1),
         accept_terms=bool(request.data.get("accept_terms")),
         checkout_key=request.headers.get("Idempotency-Key") or request.data.get("idempotency_key", ""),
-        ip=client_ip(request), card=card_input.from_request(request.data, client_ip(request)),
+        ip=client_ip(request),
     )
     attribute(request, "subscription", user=request.user, subscriptions=[sub])
     return Response({"subscriptions": [SubscriptionSerializer(sub).data]}, status=201)

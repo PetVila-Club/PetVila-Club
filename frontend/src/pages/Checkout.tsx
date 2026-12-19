@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError, newIdempotencyKey } from '../api/client';
 import type { Address, FoodQuote, Order, Quote, Subscription } from '../api/types';
-import { CardFields, cardComplete, cardPayload, EMPTY_CARD, useNeedsPhone } from '../components/CardFields';
 import { AddressPicker, BillingPicker, CpfGate, GuestIdentity, ShippingOptions } from '../components/CheckoutParts';
 import { ClubCartOffer, ClubGain } from '../components/Club';
 import { Alert, Empty, Spinner } from '../components/common';
@@ -27,8 +26,6 @@ export default function Checkout() {
   const hasOnce = cart.oneTime.length > 0;
   // Ração recorrente e pedido avulso vão no mesmo meio (cartão ou Pix; no Pix, a ração ganha o Pix Automático).
   const [billing, setBilling] = useState(hasRecurring ? 'CREDIT_CARD' : 'PIX');
-  const [card, setCard] = useState(EMPTY_CARD);
-  const needsPhone = useNeedsPhone();
   const [quote, setQuote] = useState<Quote | null>(null);
   const [food, setFood] = useState<FoodQuote | null>(null);
   const [accept, setAccept] = useState(false);
@@ -73,16 +70,13 @@ export default function Checkout() {
   const ready = (!hasOnce || quote) && (!hasRecurring || food);
   const canCheckout = Boolean(ready && (!quote || quote.can_checkout) && (!food || food.can_checkout));
   const payNow = toPay + foodNow;
-  // Cartão digitado aqui: cobrado na hora (a ração recorrente também guarda o cartão para as próximas entregas).
-  const paysByCard = billing === 'CREDIT_CARD' && payNow > 0;
-  const cardBody = paysByCard ? cardPayload(card) : {};
 
   /** Ração recorrente: vira recorrência (quinzenal, mensal ou 60 dias) no meio escolhido. Devolve os ids ou null se o valor mudou. */
   const contractFood = async (): Promise<number[] | null> => {
     if (!food) return [];
     try {
       const res = await api<{ subscriptions: Subscription[] }>('/checkout/food/', {
-        body: { items: foodItems, address_id: addressId, billing_type: billing, expected_total_cents: food.total_per_delivery_cents, accept_terms: accept, ...cardBody },
+        body: { items: foodItems, address_id: addressId, billing_type: billing, expected_total_cents: food.total_per_delivery_cents, accept_terms: accept },
         headers: { 'Idempotency-Key': foodKey.current },
       });
       return res.subscriptions.map((s) => s.id);
@@ -117,8 +111,7 @@ export default function Checkout() {
         try {
           const order = await api<Order>('/checkout/store/', {
             body: { items, address_id: addressId, billing_type: billing, expected_total_cents: quote.total_cents, accept_terms: accept,
-              use_credit: useCredit && creditCents > 0, coupon_code: quote.coupon?.valid ? quote.coupon.code : '', shipping_service_id: quote.shipping_service_id ?? undefined,
-              ...(toPay > 0 ? cardBody : {}) },
+              use_credit: useCredit && creditCents > 0, coupon_code: quote.coupon?.valid ? quote.coupon.code : '', shipping_service_id: quote.shipping_service_id ?? undefined },
             headers: { 'Idempotency-Key': key.current },
           });
           cart.clearKind(false);
@@ -131,8 +124,7 @@ export default function Checkout() {
       }
       const order = await api<Order>('/checkout/store/', {
         body: { items, address_id: addressId, billing_type: billing, expected_total_cents: quote.total_cents, accept_terms: accept,
-          use_credit: useCredit && creditCents > 0, coupon_code: quote.coupon?.valid ? quote.coupon.code : '', shipping_service_id: quote.shipping_service_id ?? undefined,
-              ...(toPay > 0 ? cardBody : {}) },
+          use_credit: useCredit && creditCents > 0, coupon_code: quote.coupon?.valid ? quote.coupon.code : '', shipping_service_id: quote.shipping_service_id ?? undefined },
         headers: { 'Idempotency-Key': key.current },
       });
       cart.clear();
@@ -144,8 +136,6 @@ export default function Checkout() {
         setAccept(false);
         setNotice(err.message);
       } else {
-        // Cartão recusado: o pedido foi desfeito no servidor; a próxima tentativa é um pedido novo.
-        if (err instanceof ApiError && err.code === 'card_refused') key.current = newIdempotencyKey();
         setError(errorMessage(err));
       }
     } finally {
@@ -169,12 +159,6 @@ export default function Checkout() {
             </>
           )}
           <BillingPicker value={billing} onChange={setBilling} recurring={hasRecurring} withStore={hasRecurring && hasOnce} />
-          {paysByCard && (
-            <fieldset className="stack">
-              <legend>Dados do cartão</legend>
-              <CardFields value={card} onChange={setCard} />
-            </fieldset>
-          )}
         </div>
         <aside className="card card--strong stack" aria-labelledby="resumo">
           <h2 id="resumo" style={{ fontSize: 'var(--step-1)' }}>Resumo do pedido</h2>
@@ -263,8 +247,8 @@ export default function Checkout() {
               </label>
               {error && <Alert tone="error">{error}</Alert>}
               <button type="button" className="btn btn--brand btn--block" onClick={confirm}
-                disabled={busy || !accept || !canCheckout || !user?.cpf || (paysByCard && !cardComplete(card, needsPhone))}>
-                {busy ? (paysByCard ? 'Aprovando o cartão…' : 'Gerando cobrança…') : payNow === 0 ? 'Confirmar pedido com crédito' : paysByCard ? `Pagar ${money(payNow)} no cartão` : `Confirmar e pagar ${money(payNow)}`}
+                disabled={busy || !accept || !canCheckout || !user?.cpf}>
+                {busy ? 'Gerando cobrança…' : payNow === 0 ? 'Confirmar pedido com crédito' : billing === 'CREDIT_CARD' ? `Ir para o pagamento de ${money(payNow)}` : `Confirmar e pagar ${money(payNow)}`}
               </button>
             </>
           )}

@@ -39,6 +39,8 @@ def simulate_payment(request):
     if not settings.PAYMENTS_FAKE_MODE:
         return Response({"detail": "Indisponível com o provedor real."}, status=status.HTTP_404_NOT_FOUND)
     payment = Payment.objects.filter(external_id=request.data.get("external_id"), user=request.user).first()
+    if payment is None and str(request.data.get("external_id") or "").startswith("chk_"):
+        return _simulate_checkout(request)
     if payment is None:
         return Response({"detail": "Cobrança não encontrada."}, status=status.HTTP_404_NOT_FOUND)
     outcome = request.data.get("outcome", "paid")
@@ -69,6 +71,22 @@ def simulate_payment(request):
                                          "subscriptionId": payment.external_subscription_id}})
     payment.refresh_from_db()
     return Response({"result": result, "payment": PaymentSerializer(payment).data})
+
+
+def _simulate_checkout(request):
+    """Checkout de cartão do provedor simulado: o cliente paga e o Asaas cria a assinatura com o cartão."""
+    from apps.subscriptions.models import Subscription
+
+    from .asaas import get_client
+
+    checkout_id = request.data.get("external_id")
+    if not Subscription.objects.filter(asaas_checkout_id=checkout_id, user=request.user).exists():
+        return Response({"detail": "Cobrança não encontrada."}, status=status.HTTP_404_NOT_FOUND)
+    first = get_client().pay_checkout(checkout_id)
+    process_event({"id": f"evt_sim_{uuid.uuid4().hex[:12]}", "event": "PAYMENT_CREATED", "payment": {**first, "status": "PENDING"}})
+    result = process_event({"id": f"evt_sim_{uuid.uuid4().hex[:12]}", "event": "PAYMENT_CONFIRMED", "payment": first})
+    payment = Payment.objects.filter(external_id=first["id"]).first()
+    return Response({"result": result, "payment": PaymentSerializer(payment).data if payment else None})
 
 
 class MyPaymentViewSet(viewsets.ReadOnlyModelViewSet):

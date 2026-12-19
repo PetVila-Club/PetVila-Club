@@ -4,7 +4,7 @@
 {% block content %}
 <p style="margin:0 0 16px;">{{ intro|linebreaksbr }}</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ brand.box_bg }};border-radius:18px;border-left:5px solid {{ brand.accent_color }};">
-  <tr><td style="padding:16px 20px;font-size:15px;line-height:1.5;">Para não perder o próximo envio, você pode cadastrar outro cartão{% if pix_enabled %} ou passar a pagar por Pix{% endif %} em Minha Vila &gt; Assinaturas. Leva menos de um minuto e nada é cobrado na hora da troca.</td></tr>
+  <tr><td style="padding:16px 20px;font-size:15px;line-height:1.5;">Para não perder o próximo envio, você pode cadastrar outro cartão{% if pix_enabled %} ou passar a pagar por Pix{% endif %} em Minha Vila &gt; Assinaturas. O cartão novo é cadastrado na página segura do Asaas e já paga a mensalidade em aberto.</td></tr>
 </table>
 {% include "emails/_button.html" with href=url label="Trocar forma de pagamento" %}
 <p style="margin:12px 0 0;font-size:14px;opacity:0.8;">Se o problema já foi resolvido com o seu banco, pode ignorar este aviso: a nova tentativa acontece sozinha.</p>

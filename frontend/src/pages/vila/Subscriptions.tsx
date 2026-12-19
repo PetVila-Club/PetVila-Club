@@ -1,9 +1,9 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, health } from '../../api/client';
 import type { BoxOption, Subscription } from '../../api/types';
-import { CardFields, cardComplete, cardPayload, EMPTY_CARD, useNeedsPhone } from '../../components/CardFields';
 import { Alert, Empty, Spinner, StatusBadge } from '../../components/common';
+import { rememberReturn } from '../../components/PayFlow';
 import { PaymentBox } from '../../components/PaymentBox';
 import { BILLING_LABEL, commitmentLabel, date, money } from '../../lib/format';
 import { errorMessage, useApi } from '../../lib/useApi';
@@ -110,27 +110,33 @@ function BoxChangePanel({ sub, onChange }: { sub: Subscription; onChange: () => 
 }
 
 /**
- * Forma de pagamento da assinatura: trocar o cartão ou mudar entre cartão e Pix, sem cobrar nada na hora.
- * O cartão vai direto ao Asaas e não fica salvo na PetVila: só o final aparece aqui.
+ * Forma de pagamento da assinatura: pagar ou trocar o cartão na página segura do Asaas, ou mudar para Pix.
+ * O cartão nunca passa pela PetVila (decisão de 19/12/2026): só o final, que o Asaas informa, aparece aqui.
  */
 function BillingPanel({ sub, recurring, onChange }: { sub: Subscription; recurring: string[]; onChange: () => void }) {
   const [mode, setMode] = useState<'' | 'card' | 'pix'>('');
-  const [card, setCard] = useState(EMPTY_CARD);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const needsPhone = useNeedsPhone();
   const isCard = sub.billing_type === 'CREDIT_CARD';
-  const canCard = recurring.includes('CREDIT_CARD');
+  const firstPayment = sub.status === 'pending';
+  // 1º pagamento no cartão com a página do Asaas ainda aberta: o botão de pagar já está logo acima.
+  const canCard = recurring.includes('CREDIT_CARD') && !(firstPayment && isCard && sub.pending_payment);
   const canPix = recurring.includes('PIX') && isCard;
 
-  const close = () => { setMode(''); setCard(EMPTY_CARD); setError(''); };
+  const close = () => { setMode(''); setError(''); };
   const send = async (body: Record<string, unknown>) => {
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      const res = await api<{ message: string }>(`/me/subscriptions/${sub.id}/billing/`, { body });
+      const res = await api<{ message: string; checkout_url?: string }>(`/me/subscriptions/${sub.id}/billing/`, { body });
+      if (res.checkout_url) {
+        rememberReturn(window.location.pathname);
+        setMessage(res.message);
+        window.location.assign(res.checkout_url);
+        return;
+      }
       setMessage(res.message);
       close();
       onChange();
@@ -140,26 +146,21 @@ function BillingPanel({ sub, recurring, onChange }: { sub: Subscription; recurri
       setBusy(false);
     }
   };
-  const submitCard = (e: FormEvent) => {
-    e.preventDefault();
-    send({ billing_type: 'CREDIT_CARD', ...cardPayload(card) });
-  };
 
   if (!canCard && !canPix) return null;
+  const cardLabel = isCard && !firstPayment ? 'Trocar cartão' : 'Pagar com cartão';
   return (
     <div className="stack">
       {sub.card_refused_at && isCard && (
         <Alert tone="warn">
           O banco recusou o cartão na última tentativa de cobrança. Vamos tentar de novo nos próximos dias. Para não perder o envio,
-          cadastre outro cartão{canPix ? ' ou mude para Pix' : ''}. Nada é cobrado na hora da troca.
+          cadastre outro cartão{canPix ? ' ou mude para Pix' : ''}.
         </Alert>
       )}
       {mode === '' && (
         <div className="btn-row">
           {canCard && (
-            <button type="button" className="btn btn--sm btn--ghost" onClick={() => { setMessage(''); setMode('card'); }}>
-              {isCard ? 'Trocar cartão' : 'Pagar com cartão'}
-            </button>
+            <button type="button" className="btn btn--sm btn--ghost" onClick={() => { setMessage(''); setMode('card'); }}>{cardLabel}</button>
           )}
           {canPix && <button type="button" className="btn btn--sm btn--ghost" onClick={() => { setMessage(''); setMode('pix'); }}>Mudar para Pix</button>}
         </div>
@@ -167,8 +168,9 @@ function BillingPanel({ sub, recurring, onChange }: { sub: Subscription; recurri
       {mode === 'pix' && (
         <div className="alert alert--info stack">
           <p>
-            A assinatura passa a ser paga por Pix, inclusive a mensalidade que estiver em aberto. Você recebe o Pix de cada mês por e-mail e, ao pagar,
-            o app do banco pode oferecer o Pix Automático para as próximas saírem sozinhas.
+            {firstPayment
+              ? 'O 1º pagamento passa a ser por Pix: o QR Code aparece aqui mesmo. Ao pagar, o app do banco pode oferecer o Pix Automático para as próximas mensalidades saírem sozinhas.'
+              : 'A assinatura passa a ser paga por Pix, inclusive a mensalidade que estiver em aberto. Você recebe o Pix de cada mês por e-mail e, ao pagar, o app do banco pode oferecer o Pix Automático para as próximas saírem sozinhas.'}
           </p>
           <div className="btn-row">
             <button type="button" className="btn btn--sm" disabled={busy} onClick={() => send({ billing_type: 'PIX' })}>Confirmar mudança para Pix</button>
@@ -177,14 +179,23 @@ function BillingPanel({ sub, recurring, onChange }: { sub: Subscription; recurri
         </div>
       )}
       {mode === 'card' && (
-        <form className="card stack" onSubmit={submitCard} autoComplete="on">
-          <strong>{isCard ? 'Novo cartão' : 'Cartão para as mensalidades'}</strong>
-          <CardFields value={card} onChange={setCard} note={`Nada é cobrado agora. O cartão vai direto para o Asaas, nosso processador de pagamentos, e não fica salvo na PetVila.${isCard ? ' Ele passa a valer para as próximas mensalidades e para a que estiver em aberto.' : ' A assinatura deixa de ser paga por Pix.'}`} />
+        <div className="alert alert--info stack">
+          <p>
+            Você vai para a página segura do Asaas, nosso processador de pagamentos, e digita o cartão lá. A PetVila não vê nem guarda os dados do cartão.
+            {firstPayment
+              ? ' A 1ª mensalidade é cobrada lá e as próximas saem sozinhas no mesmo cartão.'
+              : sub.card_refused_at || sub.status === 'past_due'
+                ? ' A mensalidade em aberto é cobrada no cartão novo, e as próximas também.'
+                : ' Nada é cobrado agora: o cartão novo passa a valer a partir da próxima mensalidade.'}
+            {!isCard && !firstPayment ? ' A assinatura deixa de ser paga por Pix.' : ''}
+          </p>
           <div className="btn-row">
-            <button type="submit" className="btn btn--sm" disabled={busy || !cardComplete(card, needsPhone)}>{busy ? 'Conferindo o cartão…' : 'Salvar cartão'}</button>
+            <button type="button" className="btn btn--sm" disabled={busy} onClick={() => send({ billing_type: 'CREDIT_CARD' })}>
+              {busy ? 'Abrindo o Asaas…' : 'Ir para a página do Asaas'}
+            </button>
             <button type="button" className="btn btn--sm btn--ghost" onClick={close}>Voltar</button>
           </div>
-        </form>
+        </div>
       )}
       {message && <Alert tone="ok">{message}</Alert>}
       {error && <Alert tone="error">{error}</Alert>}

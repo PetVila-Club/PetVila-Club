@@ -3,7 +3,6 @@ from rest_framework.decorators import action, api_view, authentication_classes, 
 from rest_framework.response import Response
 
 from apps.catalog.views import OptionalJWTAuthentication
-from apps.payments import card as card_input
 from apps.payments.serializers import PaymentSerializer
 
 from .models import Order, OrderLine
@@ -77,7 +76,6 @@ def checkout(request):
         use_credit=bool(request.data.get("use_credit")),
         coupon_code=request.data.get("coupon_code") or "",
         shipping_service_id=request.data.get("shipping_service_id"),
-        card=card_input.from_request(request.data, client_ip(request)),
     )
     from apps.marketing.services import attribute
 
