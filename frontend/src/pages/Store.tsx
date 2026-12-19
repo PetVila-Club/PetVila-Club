@@ -97,7 +97,7 @@ export default function Store() {
       )}
     <div className="wrap shop">
       {!user?.is_member && (
-        <Link to="/planos" className="shop__club">
+        <Link to="/club" className="shop__club">
           <span><strong>Preço de membro:</strong> quem assina o Club paga menos nos produtos marcados.</span>
           <span className="shop__club-cta">Conhecer o Club</span>
         </Link>

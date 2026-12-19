@@ -18,7 +18,7 @@ const QUESTIONS = [
   ['Como escolho os produtos para o meu cão?', 'Confira as informações de tamanho, composição e indicação na página de cada produto. Se precisar de ajuda, fale com o nosso atendimento.'],
 ];
 
-export default function Home() {
+export default function StoreHome() {
   const products = useApi<ProductSummary[]>('/catalog/products/');
   const departments = useApi<Department[]>('/catalog/departments/');
   const moments = useApi<CommunityMediaResponse>('/community/media/?placement=home');
@@ -77,7 +77,7 @@ export default function Home() {
         <div><p className="vila-label">Pode chegar, a gente ajuda</p><h2 id="faq-title">Ficou com<br />alguma dúvida?</h2><p>Da primeira escolha ao pedido na sua casa, tem uma Vila por aqui.</p><Link to="/ajuda" className="btn vila-button">Falar com a PetVila ↗</Link></div>
         <div className="vila-faq__list">{QUESTIONS.map(([question, answer]) => <details key={question}><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p></details>)}</div>
       </section>
-      <section className="vila-closing"><div className="wrap"><p className="vila-label">PetVila Club</p><h2>Cuidado que faz<br />parte da <span>rotina.</span></h2><Link to="/planos" className="btn vila-button">Vem fazer parte da Vila ↗</Link><div aria-hidden="true" className="vila-closing__dog"><DogArt /></div></div></section>
+      <section className="vila-closing"><div className="wrap"><p className="vila-label">PetVila Club</p><h2>Cuidado que faz<br />parte da <span>rotina.</span></h2><Link to="/club" className="btn vila-button">Vem fazer parte da Vila ↗</Link><div aria-hidden="true" className="vila-closing__dog"><DogArt /></div></div></section>
     </div>
   );
 }

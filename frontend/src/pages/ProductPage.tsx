@@ -79,7 +79,7 @@ export default function ProductPage() {
             <div className="pdp__excl">
               <p className="pdp__excl-title">{boxesLabel(product.boxes)}</p>
               <p>Este produto não é vendido avulso na loja. Ele chega para quem é membro do Club, dentro do box, junto com outros produtos escolhidos para o seu cão.</p>
-              <Link to="/planos" className="btn vila-button">Assine o Club</Link>
+              <Link to="/club" className="btn vila-button">Assine o Club</Link>
             </div>
           )}
           {sku && !boxOnly && !membersLocked && promo && (
@@ -127,7 +127,7 @@ export default function ProductPage() {
               <p className="pdp__excl-title">Exclusivo para membros do Club</p>
               <p>Só quem é membro do Club leva este produto. Assine um box e ele fica liberado para você, com preço de membro na loja toda.</p>
               <div className="btn-row">
-                <Link to="/planos" className="btn vila-button">Torne-se membro</Link>
+                <Link to="/club" className="btn vila-button">Torne-se membro</Link>
                 {!user && <Link to={`/entrar?next=${encodeURIComponent(`/loja/${product.slug}`)}`} className="btn btn--ghost">Já sou membro</Link>}
               </div>
             </div>

@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { Plan } from '../api/types';
 import { SectionBanners } from '../components/CampaignCarousel';
 import { PageHero } from '../components/PageHero';
@@ -9,10 +10,28 @@ import { Alert, Spinner } from '../components/common';
 import { CampaignPromoNote } from '../components/CampaignInvite';
 import { useApi } from '../lib/useApi';
 import { ClubCalculator, useClubAdvantage } from '../components/ClubCalculator';
+import { JoinVila } from '../components/JoinVila';
+import { useClubStatus } from '../lib/club';
+import { CURADORIA, HOW_IT_WORKS } from './club-content';
+import './unified.css';
 
+/** /club: página do Club (planos, como funciona, curadoria, valores, FAQ) com o CTA pelo estado real das vagas. */
 export default function Plans() {
   const { data, loading, error } = useApi<Plan[]>('/plans/');
   const advantage = useClubAdvantage();
+  const status = useClubStatus();
+  const [params] = useSearchParams();
+  const location = useLocation();
+  const closed = status !== null && !status.accepting;
+  const prelaunch = status?.state === 'pre_launch';
+  const formId = prelaunch ? 'faca-parte' : closed ? 'lista-de-espera' : 'faca-parte';
+
+  // Links como /club?plano=care#lista-de-espera: rola até o formulário quando ele aparece.
+  useEffect(() => {
+    if (!location.hash || !status) return;
+    const el = document.getElementById(location.hash.slice(1));
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [location.hash, status]);
 
   return (
     <>
@@ -22,6 +41,9 @@ export default function Plans() {
       <p>São três boxes, cada um com um propósito: brincar, a rotina ou cuidar. Todo mês chega um box montado a partir do perfil do seu cão, com frete grátis. Enquanto a assinatura estiver ativa, você paga preço de membro nos produtos marcados da loja.</p>
     </PageHero>} />
     <div className="wrap page plans">
+      {closed && status && (
+        <Alert tone="info">{status.message} <a href={`#${formId}`}>{status.cta}</a></Alert>
+      )}
       {loading && <Spinner />}
       {error && <Alert tone="error">{error.message}</Alert>}
       {data && <div className="grid grid--3">{data.map((p) => <PlanCard key={p.code} plan={p} />)}</div>}
@@ -29,6 +51,31 @@ export default function Plans() {
       {data && data.some((p) => p.offer) && <PriceTable plans={data} />}
       <p className="small muted" style={{ marginTop: '1.5rem' }}>A curadoria respeita as restrições declaradas de cada cão, mas não substitui orientação veterinária.</p>
     </div>
+    <section className="wrap uh-section" aria-labelledby="club-how">
+      <div className="vila-section-head"><div><p className="vila-label">Simples assim</p><h2 id="club-how">Como funciona o Club</h2></div></div>
+      <ol className="uh-steps">
+        {HOW_IT_WORKS.map((s, i) => (
+          <li key={s.title} className="uh-step"><span className="uh-step__n" aria-hidden="true">{i + 1}</span><h3>{s.title}</h3><p>{s.copy}</p></li>
+        ))}
+      </ol>
+    </section>
+    <section className="wrap uh-section uh-prose" aria-labelledby="club-curadoria">
+      <p className="vila-label">Curadoria</p>
+      <h2 id="club-curadoria">{CURADORIA.title[0]} {CURADORIA.title[1]}</h2>
+      <p>{CURADORIA.intro}</p>
+      <p>{CURADORIA.support}</p>
+    </section>
+    {status && (
+      <div className="wrap uh-section">
+        {closed
+          ? <JoinVila key={formId} mode={prelaunch ? 'interest' : 'waitlist'} id={formId} source={prelaunch ? 'club-pre-lancamento' : 'club-lista-de-espera'}
+              defaultPlan={params.get('plano') || ''}
+              title={prelaunch ? 'Quero ser um dos primeiros membros' : undefined}
+              intro={prelaunch ? 'O Club ainda não abriu. Deixe seu contato e avisamos quando as assinaturas começarem. Nada é cobrado agora.' : undefined} />
+          : <JoinVila mode="interest" id={formId} source="club" defaultPlan={params.get('plano') || ''}
+              intro="Ainda decidindo? Deixe seu contato e receba as novidades do Club e da Store. Sem compra e sem criar conta." />}
+      </div>
+    )}
     <section className="wrap vila-faq" aria-labelledby="plans-faq">
       <div>
         <p className="vila-label">Pode chegar, a gente ajuda</p>

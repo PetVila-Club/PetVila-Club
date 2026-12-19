@@ -158,7 +158,7 @@ export function MyPhotos() {
           <div className="card card--dark stack">
             <h3>Envio de fotos é para assinantes do Club</h3>
             <p>Com um box ativo, você manda fotos do seu cão para o Mural da Vila e ele pode aparecer na nossa loja.</p>
-            <Link to="/planos" className="btn btn--brand">Conhecer os boxes</Link>
+            <Link to="/club" className="btn btn--brand">Conhecer os boxes</Link>
           </div>
         )}
       {data.items.length > 0 && <h3 style={{ marginTop: '0.5rem' }}>Enviadas</h3>}

@@ -78,7 +78,7 @@ export function RecurringChoiceDialog({ open, name, quantity, unitCents, recurri
         {clubUnitCents != null && clubUnitCents < recurringUnitCents && (
           <p className="rec-club">
             <strong>No Club, sai por {money(clubUnitCents)} cada entrega.</strong> Assinantes pagam preço de membro com o desconto de
-            recorrência por cima, e o cão ganha um kit por mês. <Link to="/planos" onClick={onClose}>Conhecer o Club</Link>
+            recorrência por cima, e o cão ganha um kit por mês. <Link to="/club" onClick={onClose}>Conhecer o Club</Link>
           </p>
         )}
         {next && <p className="small muted">Depois de escolher, seguimos {next}.</p>}
