@@ -368,6 +368,25 @@ STORE_PURPOSES = ("store", "store_box", "members")
 CATALOG_PURPOSES = ("store", "store_box", "members", "box")
 
 
+ON_DEMAND_MAX_PER_ORDER = 10
+
+
+class SupplyMode(models.TextChoices):
+    """Modelo de abastecimento (18/12/2026). Extensível: outros produtos podem passar a ser sob demanda."""
+
+    STOCK = "stock", "Estoque próprio"
+    ON_DEMAND = "on_demand", "Sob demanda (compra no fornecedor depois da venda)"
+
+
+class CommercialStatus(models.TextChoices):
+    """Disponibilidade comercial de um SKU sob demanda. Não tem relação com o saldo físico."""
+
+    AVAILABLE = "available", "Disponível sob demanda"
+    UNAVAILABLE = "unavailable", "Temporariamente indisponível"
+    AWAITING = "awaiting", "Aguardando confirmação do fornecedor"
+    INACTIVE = "inactive", "Inativo"
+
+
 class SKU(TimeStampedModel):
     """Unidade vendável/entregue. Inativos permanecem no histórico (LOJ-01)."""
 
@@ -427,6 +446,19 @@ class SKU(TimeStampedModel):
                                "catálogo sem venda; exclusivo para membros só o membro do Club compra.")
     last_cost_cents = models.PositiveIntegerField("último custo de aquisição (centavos)", null=True, blank=True)
 
+    # Abastecimento (18/12/2026). Estoque próprio = regra de sempre (saldo, reserva, baixa). Sob demanda = vende pela
+    # disponibilidade comercial do fornecedor e gera a necessidade de compra depois do pagamento (apps.purchasing).
+    supply_mode = models.CharField("modelo de abastecimento", max_length=10, choices=SupplyMode.choices,
+                                   default=SupplyMode.STOCK)
+    commercial_status = models.CharField("disponibilidade comercial", max_length=12, choices=CommercialStatus.choices,
+                                         default=CommercialStatus.AWAITING,
+                                         help_text="Só vale para SKU sob demanda. Sem confirmação, não vende.")
+    commercial_status_at = models.DateTimeField("última confirmação de disponibilidade", null=True, blank=True)
+    commercial_status_by = models.ForeignKey("accounts.User", null=True, blank=True, on_delete=models.SET_NULL,
+                                             related_name="+", verbose_name="disponibilidade atualizada por")
+    supply_notes = models.CharField("observações do abastecimento", max_length=300, blank=True)
+    image = models.ImageField("foto da embalagem (opcional)", upload_to="products/skus/", blank=True)
+
     class Meta:
         verbose_name = "SKU"
         verbose_name_plural = "SKUs"
@@ -484,18 +516,50 @@ class SKU(TimeStampedModel):
         level = getattr(self, "stock", None)
         return level.available if level else 0
 
+    @property
+    def on_demand(self) -> bool:
+        return self.supply_mode == SupplyMode.ON_DEMAND
+
+    def supplier_offers(self) -> list:
+        """Vínculos ativos com fornecedor, o principal primeiro (usa o prefetch de supplier_links quando houver)."""
+        links = [lk for lk in self.supplier_links.all() if lk.is_active]
+        return sorted(links, key=lambda lk: (not lk.is_primary, lk.pk))
+
+    def supply_offer(self):
+        """Fornecedor que atende a venda sob demanda: o principal se estiver disponível, senão o primeiro alternativo
+        disponível com custo. None quando nenhum fornecedor pode atender (o SKU não vende)."""
+        for lk in self.supplier_offers():
+            if lk.available and lk.cost_cents is not None:
+                return lk
+        return None
+
+    def on_demand_ready(self) -> bool:
+        return self.commercial_status == CommercialStatus.AVAILABLE and self.supply_offer() is not None
+
+    def supply_lead_days(self) -> int | None:
+        """Dias (úteis, arredondados para cima) do abastecimento sob demanda. None para estoque próprio."""
+        if not self.on_demand:
+            return None
+        offer = self.supply_offer()
+        return offer.lead_time_days if offer is not None else None
+
     def is_sellable(self) -> bool:
         from .originals import sku_blocked
 
-        return (
+        base = (
             not sku_blocked(self)
             and self.is_active
             and self.product.is_active
             and self.sellable_in_store
             and self.purpose in STORE_PURPOSES
             and not self.missing_sale_data()
-            and self.available_quantity() > 0
         )
+        if not base:
+            return False
+        # Sob demanda: vende pela disponibilidade confirmada do fornecedor, nunca por saldo fictício.
+        if self.on_demand:
+            return self.on_demand_ready()
+        return self.available_quantity() > 0
 
     def snapshot(self) -> dict:
         return {
@@ -506,6 +570,46 @@ class SKU(TimeStampedModel):
             "unit_description": self.unit_description,
             "category": self.product.category.slug,
         }
+
+
+class FoodDetails(TimeStampedModel):
+    """Ficha da ração (18/12/2026): dados do pet e do fabricante, para filtros da loja e o perfil dos cães.
+
+    Fica ao lado do Product (um para um): o produto principal, as fotos, a categoria e os SKUs (pesos) continuam no
+    catálogo de sempre. Nada aqui é inventado na importação: campo sem informação fica vazio.
+    """
+
+    class Species(models.TextChoices):
+        DOG = "dog", "Cães"
+
+    product = models.OneToOneField(Product, on_delete=models.CASCADE, related_name="food", verbose_name="produto")
+    line = models.CharField("linha", max_length=80, blank=True)
+    flavor = models.CharField("sabor", max_length=80, blank=True)
+    species = models.CharField("espécie", max_length=10, choices=Species.choices, default=Species.DOG)
+    life_stages = models.JSONField("fases da vida", default=list, blank=True,
+                                   help_text='Valores: "filhote", "adulto", "senior".')
+    sizes = models.JSONField("portes", default=list, blank=True,
+                             help_text='Valores: "mini", "pequeno", "medio", "grande", "gigante", "todos".')
+    breed = models.CharField("raça específica", max_length=80, blank=True)
+    features = models.JSONField("características especiais", default=list, blank=True,
+                                help_text="Ex.: castrados, ambientes internos, pele sensível, sem transgênicos.")
+    composition = models.TextField("composição", blank=True)
+    nutrition = models.TextField("informações nutricionais (níveis de garantia)", blank=True)
+    feeding_guide = models.TextField("orientações de consumo do fabricante", blank=True)
+    source_code = models.CharField("código-base do catálogo", max_length=20, blank=True, db_index=True,
+                                   help_text="Ex.: RAC-RC-01. Cada peso vira o SKU código-base + gramas.")
+
+    class Meta:
+        verbose_name = "ficha da ração"
+        verbose_name_plural = "fichas das rações"
+
+    def __str__(self):
+        return f"Ficha de {self.product}"
+
+
+FOOD_SIZE_LABELS = {"mini": "Mini", "pequeno": "Pequeno", "medio": "Médio", "grande": "Grande", "gigante": "Gigante",
+                    "todos": "Todos os portes"}
+FOOD_STAGE_LABELS = {"filhote": "Filhote", "adulto": "Adulto", "senior": "Sênior"}
 
 
 def category_options(*, with_boxes_only: bool = False) -> list[dict]:

@@ -5,7 +5,7 @@ from apps.community.admin_api import CommunityMediaViewSet
 from apps.marketing import admin_api as marketing
 from apps.notifications import admin_api as emails
 
-from . import api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
+from . import food_admin, api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -151,5 +151,19 @@ urlpatterns = [
     path("emails/<int:pk>/", emails.email_detail, name="admin-email-detail"),
     path("emails/<int:pk>/resend/", emails.email_resend, name="admin-email-resend"),
     path("purchasing/", include("apps.purchasing.urls")),
+    # Rações sob demanda (18/12/2026): Produtos › Rações
+    path("food/", food_admin.food_list, name="admin-food"),
+    path("food/publish/", food_admin.food_publish, name="admin-food-publish"),
+    path("food/import/", food_admin.food_import, name="admin-food-import"),
+    path("food/availability/", food_admin.food_availability, name="admin-food-availability"),
+    path("food/supply/", food_admin.supply_list, name="admin-food-supply"),
+    path("food/supply/bulk-request/", food_admin.supply_bulk_request, name="admin-food-supply-bulk"),
+    path("food/supply/<int:pk>/<str:verb>/", food_admin.supply_action, name="admin-food-supply-action"),
+    path("food/skus/<int:sku_id>/", food_admin.food_sku, name="admin-food-sku"),
+    path("food/skus/<int:sku_id>/image/", food_admin.food_sku_image, name="admin-food-sku-image"),
+    path("food/skus/<int:sku_id>/offers/", food_admin.food_offer, name="admin-food-offers"),
+    path("food/skus/<int:sku_id>/offers/<int:link_id>/", food_admin.food_offer, name="admin-food-offer"),
+    path("food/<int:pk>/", food_admin.food_detail, name="admin-food-detail"),
+    path("food/<int:pk>/skus/", food_admin.food_sku_create, name="admin-food-sku-create"),
     path("", include(router.urls)),
 ]

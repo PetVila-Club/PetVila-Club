@@ -10,7 +10,7 @@ from apps.orders.pricing import (
     unit_price,
 )
 
-from .models import CATALOG_PURPOSES, SKU, STORE_PURPOSES, Category, Product, Tag
+from .models import CATALOG_PURPOSES, ON_DEMAND_MAX_PER_ORDER, SKU, STORE_PURPOSES, Category, Product, Tag
 
 
 class TagSerializer(serializers.ModelSerializer):
@@ -60,6 +60,22 @@ def product_exclusive(skus) -> str | None:
     return None
 
 
+
+def food_summary(product, full: bool = False) -> dict | None:
+    """Ficha da ração para os filtros da loja (e o texto completo na página do produto)."""
+    try:
+        food = product.food
+    except Exception:  # noqa: BLE001 — produto sem ficha (não é ração)
+        return None
+    skus = [s for s in product.skus.all() if s.is_active and s.purpose in STORE_PURPOSES]
+    out = {"brand": product.brand, "line": food.line, "flavor": food.flavor, "life_stages": food.life_stages or [],
+           "sizes": food.sizes or [], "breed": food.breed, "features": food.features or [],
+           "weights_g": sorted({s.net_weight_g for s in skus if s.net_weight_g})}
+    if full:
+        out.update({"composition": food.composition, "nutrition": food.nutrition, "feeding_guide": food.feeding_guide})
+    return out
+
+
 class SKUSerializer(serializers.ModelSerializer):
     price_cents = serializers.SerializerMethodField()
     list_price_cents = serializers.SerializerMethodField()
@@ -74,6 +90,8 @@ class SKUSerializer(serializers.ModelSerializer):
     promo_active = serializers.SerializerMethodField()
     promo_applied = serializers.SerializerMethodField()
     promo_ends_at = serializers.SerializerMethodField()
+    max_quantity = serializers.SerializerMethodField()
+    image = serializers.SerializerMethodField()
 
     class Meta:
         model = SKU
@@ -81,8 +99,18 @@ class SKUSerializer(serializers.ModelSerializer):
             "id", "code", "variant_name", "unit_description", "price_cents", "list_price_cents", "member_price_cents",
             "net_weight_g", "weight_g", "available", "sellable", "contains", "suitable_sizes",
             "recurring_price_cents", "recurring_member_price_cents", "promo_active", "promo_applied", "promo_ends_at",
-            "exclusive", "locked",
+            "exclusive", "locked", "max_quantity", "image",
         ]
+
+    def get_max_quantity(self, obj) -> int:
+        """Quanto dá para pôr no carrinho de uma vez. Estoque próprio: o saldo. Sob demanda: limite por pedido
+        (não é saldo; a loja não mostra nada de "encomenda", decisão do Felipe em 18/12/2026)."""
+        if obj.on_demand:
+            return ON_DEMAND_MAX_PER_ORDER if obj.is_sellable() else 0
+        return max(0, obj.available_quantity())
+
+    def get_image(self, obj) -> str | None:
+        return obj.image.url if obj.image else None
 
     def get_exclusive(self, obj) -> str | None:
         return obj.exclusive
@@ -146,13 +174,17 @@ class ProductListSerializer(serializers.ModelSerializer):
     locked = serializers.SerializerMethodField()
     boxes = serializers.SerializerMethodField()
     recurring_frequencies = serializers.SerializerMethodField()
+    food = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
         fields = ["id", "slug", "name", "short_description", "category", "store_category", "picture", "is_recurring_food",
                   "recurring_frequencies", "is_originals",
                   "from_price_cents", "from_list_price_cents", "from_member_price_cents", "on_promo", "promo", "sellable",
-                  "exclusive", "locked", "boxes"]
+                  "exclusive", "locked", "boxes", "food"]
+
+    def get_food(self, obj) -> dict | None:
+        return food_summary(obj, full=self.context.get("food_full", False))
 
     def get_recurring_frequencies(self, obj) -> list[int]:
         """Dias entre entregas que a ração oferece (14, 30, 60); vazio quando não pode virar recorrência."""

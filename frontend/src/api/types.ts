@@ -12,6 +12,15 @@ export interface SKU {
   promo_applied?: boolean; promo_ends_at?: string | null;
   /** "box": só vem no box (sem preço na loja); "members": só membro do Club compra. */
   exclusive?: Exclusive; locked?: boolean;
+  /** Quanto dá para pôr no carrinho de uma vez (saldo, ou limite por pedido na ração comprada no fornecedor). */
+  max_quantity?: number;
+  /** Foto da embalagem deste peso, quando houver. */
+  image?: string | null;
+}
+/** Ficha da ração: alimenta os filtros da loja e o "Sobre o produto". */
+export interface FoodInfo {
+  brand: string; line: string; flavor: string; life_stages: string[]; sizes: string[]; breed: string; features: string[];
+  weights_g: number[]; composition?: string; nutrition?: string; feeding_guide?: string;
 }
 export type Exclusive = 'box' | 'members' | null;
 
@@ -32,6 +41,7 @@ export interface ProductSummary {
   locked?: boolean;
   /** Boxes em que o produto exclusivo pode vir. */
   boxes?: { code: string; name: string }[];
+  food?: FoodInfo | null;
 }
 export interface Product extends ProductSummary {
   description: string; conservation: string; skus: SKU[]; images?: string[];

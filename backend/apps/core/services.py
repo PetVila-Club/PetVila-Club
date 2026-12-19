@@ -75,6 +75,10 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                         "para um cartão recusado ou um Pix pago mais tarde)."),
     "delivery_change_min_days": (3, "Dia de receber: a troca do dia pelo cliente vale para cobranças a pelo menos "
                                     "estes dias de hoje; antes disso, a troca fica para o ciclo seguinte."),
+    "on_demand_prep_days": (1, "Rações sob demanda: dias úteis de preparação na PetVila depois que o produto chega do "
+                               "fornecedor. Somado ao prazo do fornecedor e do frete só na primeira entrega."),
+    "on_demand_confirmation_days": (7, "Rações sob demanda: dias sem nova confirmação de disponibilidade do fornecedor "
+                                       "até a ração aparecer como \"confirmar de novo\" no painel (não bloqueia a venda)."),
     "originals_enabled": (False, "PetVila Originals: exibir, vender e usar na curadoria. Desligado até haver produto "
                                  "próprio disponível; o cadastro dos Originals é preservado."),
 }

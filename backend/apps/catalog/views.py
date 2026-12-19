@@ -62,8 +62,9 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
             # Insumo, brinde ou uso interno não aparece. Exclusivo do box e exclusivo para membros aparecem no catálogo
             # com selo (Felipe, 17/12/2026): o primeiro não vende avulso; o segundo só o membro do Club compra.
             .filter(Exists(SKU.objects.filter(product=OuterRef("pk"), purpose__in=CATALOG_PURPOSES)))
-            .select_related("category__parent")
-            .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product").prefetch_related("contains")),
+            .select_related("category__parent", "food")
+            .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product")
+                                       .prefetch_related("contains", "supplier_links")),
                               "images", "category__box_plans", "category__parent__box_plans")
         )
         qs = hide_products(qs)
@@ -100,6 +101,7 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     def get_serializer_context(self):
         ctx = super().get_serializer_context()
         ctx["is_member"] = is_member(self.request.user)
+        ctx["food_full"] = self.action == "retrieve"
         return ctx
 
 
