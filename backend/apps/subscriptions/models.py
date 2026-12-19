@@ -234,3 +234,73 @@ class BoxChange(TimeStampedModel):
 
     def __str__(self):
         return f"{self.subscription.number}: {self.from_plan.name} → {self.to_plan.name} ({self.get_status_display()})"
+
+
+class ClubAdmission(models.Model):
+    """Vagas do Club para novas assinaturas de box (PDR pré-lançamento, 19/12/2026). Linha única, editada no /admin.
+
+    Conta POR BOX: cada cão assinado ocupa uma vaga (decisão do Felipe, 19/12/2026). A contagem é acumulada: uma
+    vaga confirmada continua ocupada mesmo se a assinatura for cancelada depois; para abrir mais, o gestor aumenta o
+    limite e reabre. Renovação, troca de box, ração e loja não passam por aqui.
+    """
+
+    class Mode(models.TextChoices):
+        OFF = "off", "Sem controle de vagas (venda livre)"
+        PRE_LAUNCH = "pre_launch", "Pré-lançamento (só cadastro de interesse)"
+        OPEN = "open", "Aberto (aceita novas assinaturas até o limite)"
+        PAUSED = "paused", "Pausado (lista de espera)"
+
+    mode = models.CharField("modo", max_length=20, choices=Mode.choices, default=Mode.OFF)
+    limit = models.PositiveIntegerField("limite de vagas (boxes)", default=50)
+    include_preexisting = models.BooleanField(
+        "contar assinaturas anteriores ao controle", default=True,
+        help_text="Boxes já ativos quando o controle foi criado entram na conta das vagas.")
+    card_reservation_minutes = models.PositiveIntegerField(
+        "reserva no cartão (minutos)", default=180,
+        help_text="Quanto tempo a vaga fica segura enquanto o cliente paga na página do Asaas.")
+    pix_reservation_hours = models.PositiveIntegerField(
+        "reserva no Pix (horas)", default=48,
+        help_text="Quanto tempo a vaga fica segura esperando o Pix da 1ª mensalidade.")
+    sold_out_at = models.DateTimeField(
+        "lote esgotado em", null=True, blank=True,
+        help_text="Preenchido quando as vagas confirmadas chegam ao limite. Só a ação Abrir do gestor limpa.")
+    reason = models.CharField("motivo da última mudança", max_length=255, blank=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+", verbose_name="alterado por")
+    updated_at = models.DateTimeField("alterado em", auto_now=True)
+
+    class Meta:
+        verbose_name = "vagas do Club"
+        verbose_name_plural = "vagas do Club"
+
+    def __str__(self):
+        return f"Vagas do Club: {self.get_mode_display()} · limite {self.limit}"
+
+
+class AdmissionSlot(TimeStampedModel):
+    """Uma vaga do Club: reservada no checkout, confirmada no 1º pagamento do box. Uma por assinatura de box."""
+
+    class Status(models.TextChoices):
+        RESERVED = "reserved", "Reservada (aguardando pagamento)"
+        CONFIRMED = "confirmed", "Confirmada"
+        RELEASED = "released", "Liberada"
+        EXCEPTION = "exception", "Pago sem vaga (decidir no /admin)"
+
+    subscription = models.OneToOneField(Subscription, on_delete=models.CASCADE, related_name="admission_slot",
+                                        verbose_name="assinatura")
+    status = models.CharField("situação", max_length=20, choices=Status.choices, default=Status.RESERVED,
+                              db_index=True)
+    expires_at = models.DateTimeField("reserva vale até", null=True, blank=True)
+    confirmed_at = models.DateTimeField("confirmada em", null=True, blank=True)
+    released_at = models.DateTimeField("liberada em", null=True, blank=True)
+    release_reason = models.CharField("motivo da liberação", max_length=120, blank=True)
+    preexisting = models.BooleanField("anterior ao controle de vagas", default=False)
+    extra = models.BooleanField("vaga extra liberada pelo gestor", default=False)
+
+    class Meta:
+        verbose_name = "vaga do Club"
+        verbose_name_plural = "vagas do Club (reservas)"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Vaga {self.get_status_display()} · {self.subscription}"

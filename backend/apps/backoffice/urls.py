@@ -3,7 +3,9 @@ from rest_framework.routers import DefaultRouter
 
 from apps.community.admin_api import CommunityMediaViewSet
 from apps.marketing import admin_api as marketing
+from apps.marketing import crm_admin
 from apps.notifications import admin_api as emails
+from apps.subscriptions import admin_api as club_admission
 
 from . import food_admin, api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
@@ -35,6 +37,17 @@ urlpatterns = [
     path("change-requests/<int:pk>/<str:verb>/", api_keys.change_request_decide, name="admin-change-request-decide"),
     path("team/<int:pk>/reset-password/", team.team_reset_password, name="admin-team-reset"),
     path("dashboard/", views.dashboard, name="admin-dashboard"),
+    path("club-admission/", club_admission.club_admission, name="admin-club-admission"),
+    path("crm/contacts/", crm_admin.contacts, name="admin-crm-contacts"),
+    path("crm/contacts/<int:pk>/", crm_admin.contact_detail, name="admin-crm-contact"),
+    path("crm/waitlist/", crm_admin.waitlist, name="admin-crm-waitlist"),
+    path("crm/waitlist/<int:pk>/<str:verb>/", crm_admin.waitlist_action, name="admin-crm-waitlist-action"),
+    path("crm/summary/", crm_admin.summary, name="admin-crm-summary"),
+    path("crm/export/", crm_admin.export, name="admin-crm-export"),
+    path("club-admission/slots/", club_admission.club_admission_slots, name="admin-club-admission-slots"),
+    path("club-admission/slots/<int:pk>/<str:verb>/", club_admission.club_admission_slot_action,
+         name="admin-club-admission-slot-action"),
+    path("club-admission/history/", club_admission.club_admission_history, name="admin-club-admission-history"),
     path("finance/result/", views.finance_result, name="admin-finance-result"),
     path("finance/series/", views.finance_series, name="admin-finance-series"),
     path("finance/plans/", views.plan_economics, name="admin-plan-economics"),
