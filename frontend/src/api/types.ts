@@ -167,6 +167,7 @@ export interface Order {
 export interface Cycle {
   id: number; code: string; number: number; status: string; status_label: string; billing_date: string | null;
   cutoff_date: string | null; price_cents: number; shipping_cents: number; paid_at: string | null;
+  ship_on?: string | null; expected_delivery_on?: string | null;
 }
 export interface BoxChange {
   id: number; status: 'scheduled' | 'provider_pending' | 'applied' | 'canceled'; status_label: string;
@@ -184,6 +185,8 @@ export interface Subscription {
   next_billing_date: string | null; next_cutoff_date: string | null; cancel_requested_at: string | null;
   cancel_effective_date: string | null; cycles: Cycle[]; pending_payment: Payment | null; created_at: string;
   pix_auto_status?: string; pix_auto_label?: string;
+  /** Dia do mês em que o assinante recebe (null = sem dia escolhido). */
+  delivery_day?: number | null; next_delivery_on?: string | null; delivery_day_available?: boolean;
 }
 
 export interface DeliveryLine {

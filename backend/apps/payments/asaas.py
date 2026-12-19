@@ -102,6 +102,10 @@ class AsaasClient:
     def delete_payment(self, payment_id: str) -> dict:
         return self._request("DELETE", f"/payments/{payment_id}")
 
+    def update_payment(self, payment_id: str, **fields) -> dict:
+        """Altera uma cobrança pendente (ex.: dueDate, na troca do dia de receber)."""
+        return self._request("POST", f"/payments/{payment_id}", json=fields)
+
     # Assinaturas
     def create_subscription(self, *, customer: str, billing_type: str, value_cents: int, next_due_date: date,
                             cycle: str, description: str, external_reference: str, callback_url: str = "") -> dict:
@@ -186,6 +190,10 @@ class FakeAsaasClient:
     def delete_payment(self, payment_id: str) -> dict:
         self.calls.append(("delete_payment", {"payment_id": payment_id}))
         return {"deleted": True, "id": payment_id}
+
+    def update_payment(self, payment_id: str, **fields) -> dict:
+        self.calls.append(("update_payment", {"payment_id": payment_id, **fields}))
+        return {"id": payment_id, **fields}
 
     def create_subscription(self, *, customer, billing_type, value_cents, next_due_date, cycle, description, external_reference,
                             callback_url="") -> dict:

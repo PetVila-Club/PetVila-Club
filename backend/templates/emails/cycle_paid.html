@@ -6,6 +6,7 @@
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:{{ brand.box_bg }};border-radius:18px;">
   <tr><td style="padding:18px 22px;font-size:15px;line-height:1.5;">
     {% if is_food %}A próxima entrega já está sendo preparada.{% else %}O próximo box{% if dog_name %} do {{ dog_name }}{% endif %} já está em curadoria.{% endif %} Avisamos quando sair.
+    {% if expected_delivery %}<div style="margin-top:10px;font-size:14px;">Entrega prevista: <strong>até {{ expected_delivery }}</strong>{% if delivery_day %} (você recebe todo dia {{ delivery_day }}){% endif %}.</div>{% endif %}
     {% if next_billing %}<div style="margin-top:10px;font-size:14px;opacity:0.85;">Próxima cobrança: <strong>{{ next_billing }}</strong>.</div>{% endif %}
   </td></tr>
 </table>

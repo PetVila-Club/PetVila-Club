@@ -363,6 +363,7 @@ export interface KitCard {
   plan_code: string; cost_cents: number; max_cost_cents: number | null; review_reasons: string[];
   lines: { sku_code: string; name: string; quantity: number }[]; created_at: string;
   archived: boolean; can_archive: boolean;
+  ship_on?: string | null; expected_delivery_on?: string | null;
 }
 export interface ShipmentCard {
   id: number; number: string; kind: string; kind_label: string; status: string; status_label: string; customer: string;
@@ -370,6 +371,7 @@ export interface ShipmentCard {
   divergences: { sku: string; expected: number; counted: number; kind: string }[]; created_at: string;
   shipped_at: string | null;
   archived: boolean; can_archive: boolean;
+  ship_on?: string | null; expected_delivery_on?: string | null;
 }
 export interface SubscriptionRow {
   id: number; number: string; kind: string; status: string; status_label: string; customer: string; email: string;
@@ -476,9 +478,12 @@ export interface SubscriptionDetail {
   created_at: string; next_billing_date: string | null; cancel_requested_at: string | null;
   cancel_effective_date: string | null; paused_at: string | null; asaas_subscription_id: string | null;
   pix_auto_status: string; pix_auto_label: string; pix_auto_updated_at: string | null;
+  delivery_day: number | null; delivery_transit_days: number | null;
+  delivery_day_options: { can_change: boolean; allowed: number[]; max_day: number; next_delivery_on: string | null } | null;
   allowed_actions: string[];
   cycles: { id: number; number: number; code: string; status: string; status_label: string; plan: string | null;
     billing_date: string | null; cutoff_date: string | null; price_cents: number; paid_at: string | null;
+    ship_on: string | null; expected_delivery_on: string | null;
     kit: { id: number; status_label: string } | null; can_generate_kit: boolean }[];
   events: { kind: string; label: string; at: string; actor: string; detail: Record<string, unknown> }[];
   box_changes: { id: number; status_label: string; from_plan: string; to_plan: string; effective_on: string;
