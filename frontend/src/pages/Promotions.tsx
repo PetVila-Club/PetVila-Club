@@ -5,6 +5,7 @@ import { ProductCard } from '../components/Cards';
 import { Alert, Empty, Spinner } from '../components/common';
 import { Carousel, useSectionBanners } from '../components/CampaignCarousel';
 import { PageHero } from '../components/PageHero';
+import { usePromoMenu } from '../lib/promoMenu';
 import { useApi } from '../lib/useApi';
 import './store.css';
 
@@ -24,6 +25,7 @@ export default function Promotions() {
   const [sort, setSort] = useState<Sort>('off');
   const products = useApi<ProductSummary[]>('/catalog/products/?promo=1');
   const banners = useSectionBanners('promocoes');
+  const head = usePromoMenu();
 
   const all = products.data || [];
   const departments = [...new Map(all.map(deptOf).filter(Boolean).map((d) => [d!.slug, d!])).values()]
@@ -39,7 +41,7 @@ export default function Promotions() {
     return off(b) - off(a);
   });
 
-  const crumbs = <><Link to="/">Início</Link> / <Link to="/loja">Loja</Link> / <span>Promoções</span></>;
+  const crumbs = <><Link to="/">Início</Link> / <Link to="/loja">Loja</Link> / <span>{head.label}</span></>;
   const filters = departments.length > 1 && (
     <div className="shop__subs" role="group" aria-label="Filtrar promoções por departamento">
       <button type="button" className={!dept ? 'is-on' : ''} aria-pressed={!dept} onClick={() => setParams({}, { replace: true })}>Todas</button>
@@ -57,13 +59,13 @@ export default function Promotions() {
           <Carousel banners={banners.banners} autoplaySeconds={banners.autoplaySeconds} variant="page" pageTitle={false} />
           <div className="wrap shop-head">
             <nav className="shop-head__crumbs" aria-label="Trilha">{crumbs}</nav>
-            <h1>Promoções</h1>
+            <h1>{head.title}</h1>
             {filters}
           </div>
         </>
       ) : (
-        <PageHero tone="patinha" label="Por tempo limitado" title="Promoções" emphasis="da Vila." art="boxes" crumbs={crumbs}>
-          <p>Todos os produtos com preço promocional, num lugar só. Quando a promoção acaba, o produto sai daqui.</p>
+        <PageHero tone="patinha" label={head.intro} title={head.title} emphasis={head.emphasis} art="boxes" crumbs={crumbs}>
+          {head.description && <p>{head.description}</p>}
           {filters}
         </PageHero>
       )}

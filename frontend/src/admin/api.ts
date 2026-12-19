@@ -100,8 +100,12 @@ export interface AdminHomeBanner {
   status: 'live' | 'scheduled' | 'ended' | 'off' | 'no_picture'; status_label: string; updated_at: string;
 }
 interface BannerCount { total: number; live: number }
+export type { PromoMenu } from '../lib/promoMenu';
+import type { PromoMenu } from '../lib/promoMenu';
+
 export interface AdminHomeBanners {
   autoplay_seconds: number; autoplay_choices: number[]; banners: AdminHomeBanner[];
+  promo_menu: PromoMenu; promo_visibility_choices: { value: PromoMenu['visibility']; label: string }[];
   sections: ({ value: StoreSection; label: string } & BannerCount)[];
   departments: ({ slug: string; name: string } & BannerCount)[];
   all_store: BannerCount;

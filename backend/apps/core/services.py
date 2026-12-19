@@ -45,6 +45,8 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                             "quando a transportadora registrar a postagem"),
     "home_banners_autoplay_seconds": (0, "Home da loja: segundos entre um banner e outro no carrossel (0 = só troca "
                                          "quando o cliente clica). Pausa sozinho com o mouse em cima ou foco."),
+    "store_promo_menu": ({}, "Loja: link Promoções no menu, no menu do celular e no rodapé (texto e quando aparece) "
+                             "e o cabeçalho padrão da vitrine /promocoes. Editável em Banners da store › Promoções."),
     "purchase_tax_credits": ([], "Compras (D2): impostos da nota de compra que viram crédito e saem do custo. Valores "
                                  "possíveis: icms, pis, cofins, ipi. Simples Nacional: nenhum (IPI e ICMS ST entram no "
                                  "custo). Confirmar com o contador."),
