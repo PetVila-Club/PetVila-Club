@@ -256,3 +256,26 @@ def test_promo_menu_is_editable_in_admin(api, auth, staff, seeded):
     g.post("/api/v1/admin/home-banners/promo-menu/", {"label": " ", "title": "", "visibility": "off"}, format="json")
     pub = api.get("/api/v1/store/promo-menu/").json()
     assert pub["label"] == "Promoções" and pub["title"] == "Promoções" and pub["visibility"] == "off"
+
+
+def test_home_hero_is_editable_in_admin(api, auth, staff, seeded):
+    pub = api.get("/api/v1/store/home-hero/").json()
+    assert pub["title"] == "Cuidado que faz parte" and pub["emphasis"] == "da rotina." and pub["cta_url"] == "/club"
+    body = {"section": "home", "label": "", "title": "Natal na Vila", "emphasis": "", "text": "Boxes de fim de ano.",
+            "cta_label": "Ver boxes", "cta_url": "/club", "secondary_label": "", "secondary_url": ""}
+    assert auth(staff["operacao"]).post("/api/v1/admin/home-banners/home-hero/", body, format="json").status_code == 403
+    g = auth(staff["gestor"])
+    res = g.post("/api/v1/admin/home-banners/home-hero/", body, format="json")
+    assert res.status_code == 200 and res.json()["home_hero"]["title"] == "Natal na Vila"
+    pub = api.get("/api/v1/store/home-hero/").json()
+    assert pub == {k: v for k, v in body.items() if k != "section"}
+    # Links: só página do site ou https; segundo botão precisa de texto e link juntos.
+    assert g.post("/api/v1/admin/home-banners/home-hero/", {"cta_url": "javascript:alert(1)"}, format="json").status_code == 400
+    assert g.post("/api/v1/admin/home-banners/home-hero/", {"cta_url": "//evil.example"}, format="json").status_code == 400
+    assert g.post("/api/v1/admin/home-banners/home-hero/", {"secondary_label": "Loja"}, format="json").status_code == 400
+    assert g.post("/api/v1/admin/home-banners/home-hero/", {"title": "x" * 61}, format="json").status_code == 400
+    # Título e botão principal vazios voltam ao padrão.
+    g.post("/api/v1/admin/home-banners/home-hero/", {"title": " ", "cta_label": "", "cta_url": ""}, format="json")
+    pub = api.get("/api/v1/store/home-hero/").json()
+    assert pub["title"] == "Cuidado que faz parte" and pub["cta_label"] == "Conheça o Club" and pub["cta_url"] == "/club"
+    assert pub["text"] == "Boxes de fim de ano."

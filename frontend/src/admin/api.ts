@@ -102,10 +102,12 @@ export interface AdminHomeBanner {
 interface BannerCount { total: number; live: number }
 export type { PromoMenu } from '../lib/promoMenu';
 import type { PromoMenu } from '../lib/promoMenu';
+import type { HomeHero } from '../lib/homeHero';
+export type { HomeHero } from '../lib/homeHero';
 
 export interface AdminHomeBanners {
   autoplay_seconds: number; autoplay_choices: number[]; banners: AdminHomeBanner[];
-  promo_menu: PromoMenu; promo_visibility_choices: { value: PromoMenu['visibility']; label: string }[];
+  promo_menu: PromoMenu; home_hero: HomeHero; promo_visibility_choices: { value: PromoMenu['visibility']; label: string }[];
   sections: ({ value: StoreSection; label: string } & BannerCount)[];
   departments: ({ slug: string; name: string } & BannerCount)[];
   all_store: BannerCount;

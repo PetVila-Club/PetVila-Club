@@ -81,17 +81,18 @@ Tudo pelo Terminal do hPanel (root), em `/opt/petvila`. Janela sugerida: madruga
        store.petvilaclub.com.br {
        	encode zstd gzip
        	# API, webhooks, fotos, painel técnico e app do celular continuam aqui.
-       	@keep path /api/* /media/* /static/* /painel/*
-       	handle @keep {
-       		reverse_proxy frontend:80 {
+       	# "route" mantém a ordem (sem ele o Caddy roda redir antes de handle e a API seria redirecionada).
+       	route {
+       		@keep path /api/* /media/* /static/* /painel/*
+       		reverse_proxy @keep frontend:80 {
        			header_up X-Forwarded-Proto https
        		}
+       		@admin path /admin /admin/*
+       		redir @admin https://gestao.petvilaclub.com.br{uri} 308
+       		redir /planos https://petvilaclub.com.br/club{?query} 301
+       		redir / https://petvilaclub.com.br/store 301
+       		redir * https://petvilaclub.com.br{uri} 301
        	}
-       	@admin path /admin /admin/*
-       	redir @admin https://gestao.petvilaclub.com.br{uri} 308
-       	redir / https://petvilaclub.com.br/store 301
-       	redir /planos https://petvilaclub.com.br/club{query} 301
-       	redir * https://petvilaclub.com.br{uri} 301
        }
 
    (Se o `.com` tiver bloco próprio hoje, manter o redirect 308 dele para `petvilaclub.com.br`.)

@@ -1,0 +1,42 @@
+{$DOMAIN} {
+    encode zstd gzip
+    # API, webhooks, fotos e painel técnico continuam aqui (app do celular e Asaas usam este endereço).
+    # "route" mantém a ordem: primeiro o que fica, depois os redirecionamentos.
+    route {
+        @keep path /api/* /media/* /static/* /painel/*
+        reverse_proxy @keep frontend:80 {
+            header_up X-Forwarded-Proto https
+        }
+        @admin path /admin /admin/*
+        redir @admin https://gestao.petvilaclub.com.br{uri} 308
+        redir /planos https://petvilaclub.com.br/club{?query} 301
+        redir / https://petvilaclub.com.br/store 301
+        redir * https://petvilaclub.com.br{uri} 301
+    }
+}
+
+agents.petvilaclub.com.br {
+    encode zstd gzip
+    reverse_proxy paperclip:3100
+}
+
+gestao.petvilaclub.com.br {
+    encode zstd gzip
+    header X-Robots-Tag "noindex, nofollow"
+    redir / /admin 302
+    reverse_proxy frontend:80 {
+        header_up X-Forwarded-Proto https
+    }
+}
+
+petvilaclub.com.br, www.petvilaclub.com.br {
+    encode zstd gzip
+    @www host www.petvilaclub.com.br
+    redir @www https://petvilaclub.com.br{uri} 308
+    @admin path /admin /admin/*
+    redir @admin https://gestao.petvilaclub.com.br{uri} 308
+    redir /crm https://gestao.petvilaclub.com.br/admin/campanhas/crm 301
+    reverse_proxy frontend:80 {
+        header_up X-Forwarded-Proto https
+    }
+}

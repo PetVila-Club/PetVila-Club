@@ -64,6 +64,48 @@ def promo_menu() -> dict:
     return data
 
 
+HOME_HERO_KEY = "home_hero"
+HOME_HERO_DEFAULT = {
+    "label": "PetVila",
+    "title": "Cuidado que faz parte",
+    "emphasis": "da rotina.",
+    "text": ("A PetVila é uma marca de cuidados para cães. No Club, um box com curadoria chega todo mês para o seu cão. "
+             "Na Store, você escolhe produtos avulsos selecionados com o mesmo olhar."),
+    "cta_label": "Conheça o Club",
+    "cta_url": "/club",
+    "secondary_label": "Explore a Store",
+    "secondary_url": "/store",
+}
+HOME_HERO_LIMITS = {"label": 40, "title": 60, "emphasis": 60, "text": 400, "cta_label": 40, "cta_url": 300,
+                    "secondary_label": 40, "secondary_url": 300}
+# Vazios voltam ao padrão; os demais podem ficar vazios (sem etiqueta, sem destaque, sem segundo botão).
+HOME_HERO_REQUIRED = ("title", "cta_label", "cta_url")
+
+
+def home_hero() -> dict:
+    """Topo da home do site (petvilaclub.com.br/) quando não há banner da aba Home no ar."""
+    saved = get_setting(HOME_HERO_KEY, {}) or {}
+    data = dict(HOME_HERO_DEFAULT)
+    if isinstance(saved, dict):
+        data.update({k: v for k, v in saved.items() if k in HOME_HERO_DEFAULT and isinstance(v, str)})
+    for key in HOME_HERO_REQUIRED:
+        if not data[key].strip():
+            data[key] = HOME_HERO_DEFAULT[key]
+    return data
+
+
+def _valid_link(value: str) -> bool:
+    return value.startswith("/") and not value.startswith("//") or value.startswith("https://")
+
+
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+def public_home_hero(request):
+    """Título, texto e botões do topo da home quando não há banner da aba Home no ar."""
+    return Response(home_hero())
+
+
 @api_view(["GET"])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
@@ -254,7 +296,7 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
         departments = [{"slug": c.slug, "name": c.name, **dept_counts.get(c.slug, {"total": 0, "live": 0})}
                        for c in Category.objects.filter(parent__isnull=True, show_in_store=True, is_archived=False)]
         return Response({"autoplay_seconds": autoplay_seconds(), "autoplay_choices": AUTOPLAY_CHOICES,
-                         "promo_menu": promo_menu(),
+                         "promo_menu": promo_menu(), "home_hero": home_hero(),
                          "promo_visibility_choices": [{"value": k, "label": v} for k, v in PROMO_VISIBILITY.items()],
                          "sections": [{"value": v, "label": l, **counts[v]} for v, l in HomeBanner.Section.choices],
                          "departments": departments,
@@ -404,6 +446,30 @@ class HomeBannerViewSet(viewsets.ModelViewSet):
                 data[key] = PROMO_MENU_DEFAULT[key]
         obj, _ = OperationalSetting.objects.update_or_create(
             key=PROMO_MENU_KEY, defaults={"value": data, "description": DEFAULT_SETTINGS[PROMO_MENU_KEY][1]})
+        audit(request.user, "setting_changed", obj, changes=data)
+        return self._listing(*self._scope(request.data))
+
+    @action(detail=False, methods=["post"], url_path="home-hero")
+    def save_home_hero(self, request):
+        """{"label", "title", "emphasis", "text", "cta_label", "cta_url", "secondary_label", "secondary_url"}: topo
+        da home quando não há banner no ar. Título e botão principal vazios voltam ao padrão."""
+        data = home_hero()
+        for key, limit in HOME_HERO_LIMITS.items():
+            if key in request.data:
+                value = str(request.data.get(key) or "").strip()
+                if len(value) > limit:
+                    raise DomainError(f"Texto longo demais (máximo {limit} caracteres).")
+                data[key] = value
+        for key in HOME_HERO_REQUIRED:
+            if not data[key]:
+                data[key] = HOME_HERO_DEFAULT[key]
+        for key in ("cta_url", "secondary_url"):
+            if data[key] and not _valid_link(data[key]):
+                raise DomainError("Link precisa ser uma página do site (começando com /) ou um endereço https://.")
+        if bool(data["secondary_label"]) != bool(data["secondary_url"]):
+            raise DomainError("Para o segundo botão, preencha o texto e o link (ou deixe os dois vazios).")
+        obj, _ = OperationalSetting.objects.update_or_create(
+            key=HOME_HERO_KEY, defaults={"value": data, "description": DEFAULT_SETTINGS[HOME_HERO_KEY][1]})
         audit(request.user, "setting_changed", obj, changes=data)
         return self._listing(*self._scope(request.data))
 
