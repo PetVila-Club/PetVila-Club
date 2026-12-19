@@ -6,11 +6,16 @@ import {
 } from '../ui';
 
 interface Counts { limit: number; confirmed: number; reserved: number; expired_waiting: number; available: number; exceptions: number }
-interface Config {
-  mode: string; mode_label: string; modes: { value: string; label: string }[]; limit: number; include_preexisting: boolean;
-  card_reservation_minutes: number; pix_reservation_hours: number; sold_out_at: string | null; reason: string;
-  updated_at: string; updated_by: string; state: 'pre_launch' | 'open' | 'waitlist'; accepting: boolean;
+type State = 'pre_launch' | 'open' | 'waitlist';
+interface PlanRow {
+  id: number; code: string; name: string; limit: number; sold_out_at: string | null; state: State; accepting: boolean;
   block_reason: string; block_reason_label: string; counts: Counts;
+}
+interface Config {
+  mode: string; mode_label: string; modes: { value: string; label: string }[]; include_preexisting: boolean;
+  card_reservation_minutes: number; pix_reservation_hours: number; reason: string;
+  updated_at: string; updated_by: string; state: State; accepting: boolean;
+  block_reason: string; block_reason_label: string; counts: Counts; plans: PlanRow[];
 }
 interface Slot {
   id: number; status: string; status_label: string; created_at: string; expires_at: string | null; confirmed_at: string | null;
@@ -23,15 +28,15 @@ interface HistoryRow { id: number; action_label: string; actor: string; reason: 
 const STATE_LABEL = { pre_launch: 'Pré-lançamento', open: 'Aberto', waitlist: 'Lista de espera' };
 const STATE_TONE = { pre_launch: 'info', open: 'ok', waitlist: 'warn' } as const;
 const FIELD_LABEL: Record<string, string> = {
-  mode: 'Modo', limit: 'Limite', include_preexisting: 'Contar boxes anteriores', card_reservation_minutes: 'Reserva no cartão (min)',
-  pix_reservation_hours: 'Reserva no Pix (h)', sold_out_at: 'Lote esgotado em',
+  mode: 'Modo', include_preexisting: 'Contar boxes anteriores', card_reservation_minutes: 'Reserva no cartão (min)',
+  pix_reservation_hours: 'Reserva no Pix (h)', plan: 'Box', limit: 'Limite',
 };
 const SLOT_TABS = [
   { value: 'reserved', label: 'Reservas em pagamento' }, { value: 'exception', label: 'Pagos sem vaga' },
   { value: 'confirmed', label: 'Confirmadas' }, { value: 'released', label: 'Liberadas' },
 ] as const;
 
-/** Boxes e preços › Vagas do Club: abrir/pausar novas assinaturas, limite do lote, reservas, exceções e histórico. */
+/** Boxes e preços › Vagas do Club: abrir/pausar novas assinaturas, limite de cada box, reservas, exceções e histórico. */
 export default function ClubAdmission() {
   const { me } = useAdmin();
   const canEdit = me.can.plans_edit;
@@ -49,19 +54,36 @@ export default function ClubAdmission() {
   return (
     <div>
       <PageHeader title="Vagas do Club"
-        subtitle="Controla as NOVAS assinaturas de box. Cada cão assinado ocupa uma vaga. Renovação, troca de box, ração e compras da loja não passam por aqui."
-        actions={canEdit && <Btn variant="primary" onClick={() => setEditing(true)}>Mudar modo ou limite</Btn>} />
+        subtitle="Controla as NOVAS assinaturas de box. Cada box tem o seu limite e cada cão assinado ocupa uma vaga do box dele. Quando um box lota, só ele vai para a lista de espera. Renovação, troca de box, ração e compras da loja não passam por aqui."
+        actions={canEdit && <Btn variant="primary" onClick={() => setEditing(true)}>Mudar modo ou limites</Btn>} />
 
       <div className="adm-callout adm-section">
         Na loja agora: <Badge tone={STATE_TONE[c.state]}>{STATE_LABEL[c.state]}</Badge>{' '}
         {c.block_reason_label && <>· {c.block_reason_label}</>}
         {' '}· Modo: <strong>{c.mode_label}</strong>
-        {c.sold_out_at && <> · Lote esgotado em {fmt.dateTime(c.sold_out_at)}: só volta a abrir com a ação Abrir.</>}
         <div className="adm-muted" style={{ marginTop: '.35rem' }}>A loja não mostra números de vagas, só o botão certo (assinar, lista de espera ou cadastro).</div>
       </div>
 
+      <Card title="Vagas por box" subtitle="O limite de cada box é a capacidade de montar aquele box. Para abrir mais vagas num box esgotado, aumente o limite dele." className="adm-section" flush
+        actions={canEdit && <Btn size="sm" onClick={() => setEditing(true)}>Editar limites</Btn>}>
+        <div className="adm-table-wrap"><table className="adm-table">
+          <thead><tr><th>Box</th><th className="r">Limite</th><th className="r">Confirmadas</th><th className="r">Em pagamento</th><th className="r">Disponíveis</th><th>Na loja</th></tr></thead>
+          <tbody>{c.plans.map((p) => (
+            <tr key={p.id}>
+              <td className="adm-cell-title">{p.name}</td>
+              <td className="r">{p.limit}</td>
+              <td className="r">{p.counts.confirmed}</td>
+              <td className="r">{p.counts.reserved}{p.counts.expired_waiting ? <div className="adm-cell-sub">{p.counts.expired_waiting} vencidas</div> : null}</td>
+              <td className="r">{p.counts.available}</td>
+              <td><Badge tone={STATE_TONE[p.state]}>{p.state === 'waitlist' && p.block_reason === 'sold_out' ? 'Esgotado: lista de espera' : STATE_LABEL[p.state]}</Badge>
+                {p.block_reason_label && p.block_reason !== 'sold_out' && <div className="adm-cell-sub">{p.block_reason_label}</div>}
+                {p.sold_out_at && p.block_reason === 'sold_out' && <div className="adm-cell-sub">esgotou em {fmt.dateTime(p.sold_out_at)}</div>}</td>
+            </tr>))}</tbody>
+        </table></div>
+      </Card>
+
       <div className="adm-grid adm-grid--kpi adm-section">
-        <Kpi label="Limite do lote" value={String(c.counts.limit)} />
+        <Kpi label="Limite somado" value={String(c.counts.limit)} hint="soma dos boxes" />
         <Kpi label="Confirmadas" value={String(c.counts.confirmed)} hint={c.include_preexisting ? 'inclui boxes anteriores ao controle' : 'só depois do controle'} />
         <Kpi label="Em pagamento" value={String(c.counts.reserved)} hint={c.counts.expired_waiting ? `${c.counts.expired_waiting} vencidas aguardando conferência` : 'reservas válidas'} />
         <Kpi label="Disponíveis" value={String(c.counts.available)} tone={c.counts.available ? undefined : 'warn'} />
@@ -166,35 +188,36 @@ function ReasonDrawer({ title, help, busy, onClose, onConfirm }: {
 }
 
 function ConfigDrawer({ cfg, onClose, onSaved }: { cfg: Config; onClose: () => void; onSaved: () => void }) {
+  const [limits, setLimits] = useState<Record<string, string>>(Object.fromEntries(cfg.plans.map((p) => [p.code, String(p.limit)])));
   const [form, setForm] = useState({
-    mode: cfg.mode, limit: String(cfg.limit), include_preexisting: cfg.include_preexisting,
+    mode: cfg.mode, include_preexisting: cfg.include_preexisting,
     card_reservation_minutes: String(cfg.card_reservation_minutes), pix_reservation_hours: String(cfg.pix_reservation_hours), reason: '',
   });
   const { busy, run } = useAction();
   const set = (k: keyof typeof form, v: string | boolean) => setForm((f) => ({ ...f, [k]: v }));
-  const limit = Number(form.limit);
-  const below = Number.isFinite(limit) && limit < cfg.counts.confirmed;
+  const below = cfg.plans.filter((p) => Number(limits[p.code]) < p.counts.confirmed);
   const save = () => run(async () => {
     await adminApi.patch('/club-admission/', {
-      ...form, limit, card_reservation_minutes: Number(form.card_reservation_minutes), pix_reservation_hours: Number(form.pix_reservation_hours),
+      ...form, limits: Object.fromEntries(Object.entries(limits).map(([k, v]) => [k, Number(v)])), card_reservation_minutes: Number(form.card_reservation_minutes), pix_reservation_hours: Number(form.pix_reservation_hours),
     });
     onSaved();
   }, 'Vagas do Club atualizadas');
   return (
-    <Drawer open title="Modo e limite das vagas" onClose={onClose}
+    <Drawer open title="Modo e limites das vagas" onClose={onClose}
       footer={<><Btn variant="ghost" onClick={onClose}>Cancelar</Btn><Btn variant="primary" busy={busy} disabled={!form.reason.trim()} onClick={save}>Salvar</Btn></>}>
       <Field label="Modo">
         <select value={form.mode} onChange={(e) => set('mode', e.target.value)}>
           {cfg.modes.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
         </select>
       </Field>
-      {form.mode === 'open' && cfg.sold_out_at && <p className="adm-muted">Salvar em "Aberto" reabre o lote esgotado (se o limite tiver vaga).</p>}
       {form.mode === 'pre_launch' && <p className="adm-muted">Pré-lançamento: ninguém consegue assinar; a loja mostra "Quero ser um dos primeiros membros" e o cadastro de interesse.</p>}
       {form.mode === 'off' && <p className="adm-muted">Sem controle: a loja vende assinatura livremente, como antes. As vagas continuam sendo registradas.</p>}
-      <Field label="Limite de vagas (boxes)" hint="Cada cão é uma vaga. Aumentar o limite não reabre um lote esgotado sozinho: use o modo Aberto.">
-        <input type="number" min={0} value={form.limit} onChange={(e) => set('limit', e.target.value)} />
-      </Field>
-      {below && <p className="adm-muted"><Badge tone="warn">atenção</Badge> O limite fica abaixo das {cfg.counts.confirmed} vagas já confirmadas. Nenhuma assinatura é cancelada; só as novas ficam bloqueadas.</p>}
+      {cfg.plans.map((p) => (
+        <Field key={p.code} label={`Limite do ${p.name}`} hint={`${p.counts.confirmed} confirmadas · ${p.counts.reserved} em pagamento. Cada cão é uma vaga.`}>
+          <input type="number" min={0} value={limits[p.code] ?? ''} onChange={(e) => setLimits((l) => ({ ...l, [p.code]: e.target.value }))} />
+        </Field>
+      ))}
+      {below.length > 0 && <p className="adm-muted"><Badge tone="warn">atenção</Badge> {below.map((p) => p.name).join(', ')}: o limite fica abaixo das vagas já confirmadas. Nenhuma assinatura é cancelada; só as novas daquele box ficam bloqueadas.</p>}
       <Field label="Contar boxes anteriores ao controle">
         <label><input type="checkbox" checked={form.include_preexisting} onChange={(e) => set('include_preexisting', e.target.checked)} /> Sim, os boxes que já existiam ocupam vagas</label>
       </Field>

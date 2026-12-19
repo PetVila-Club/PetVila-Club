@@ -13,7 +13,7 @@ import { errorMessage, useApi } from '../lib/useApi';
 import { PageHero } from '../components/PageHero';
 import { DeliveryDayPicker } from '../components/DeliveryDay';
 import { JoinVila } from '../components/JoinVila';
-import { CLUB_CLOSED_CODES, fetchClubStatus, useClubStatus, type ClubStatus } from '../lib/club';
+import { CLUB_CLOSED_CODES, fetchClubStatus, statusFor, useClubStatus, type ClubStatus } from '../lib/club';
 import './subscribe.css';
 
 interface FoodOption { product: Product; sku: SKU; list: number; member: number }
@@ -62,7 +62,8 @@ export default function SubscribePlan() {
   const loadedStatus = useClubStatus();
   // O Club pode fechar no meio do checkout: o servidor responde club_full/club_prelaunch e mostramos a lista.
   const [closedNow, setClosedNow] = useState<ClubStatus | null>(null);
-  const clubStatus = closedNow ?? loadedStatus;
+  // Cada box esgota sozinho: vale o estado do box que está sendo assinado.
+  const clubStatus = statusFor(closedNow ?? loadedStatus, plan.data?.code ?? code);
 
   const cartItems = cart.oneTime.map(({ sku_id, quantity }) => ({ sku_id, quantity }));
 
@@ -152,7 +153,10 @@ export default function SubscribePlan() {
       navigate(`/assinatura/confirmada?${next.toString()}`, { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.code && CLUB_CLOSED_CODES.includes(err.code)) {
-        setClosedNow(await fetchClubStatus(true));  // nada foi cobrado: mostra a lista de espera
+        const fresh = await fetchClubStatus(true);  // nada foi cobrado: mostra a lista de espera do box
+        const own = statusFor(fresh, p?.code);
+        // O servidor recusou: mesmo que a consulta ainda diga "aberto" (corrida), mostra a lista de espera.
+        setClosedNow(own && !own.accepting ? fresh : { ...fresh, plans: { ...fresh.plans, ...(p ? { [p.code]: { state: 'waitlist', accepting: false, cta: 'Entrar na lista de espera', message: '' } } : {}) } });
         return;
       }
       setError(errorMessage(err));

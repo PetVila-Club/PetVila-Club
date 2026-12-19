@@ -6,7 +6,7 @@ import { money } from '../lib/format';
 import { recurringFlag } from '../lib/foodFrequency';
 import { DogArt } from './Brand';
 import { PromoPrice, PromoTag } from './PromoPrice';
-import { planCta, useClubStatus } from '../lib/club';
+import { planCta, statusFor, useClubStatus } from '../lib/club';
 import './cards.css';
 
 
@@ -105,7 +105,7 @@ export function ProductRow({ title, link, products }: { title: string; link?: st
 
 /** CTA do plano conforme o estado do Club (pré-lançamento, aberto, lista de espera), vindo do servidor. */
 function PlanCta({ plan }: { plan: Plan }) {
-  const status = useClubStatus();
+  const status = statusFor(useClubStatus(), plan.code);
   if (!plan.available) return <span className="btn btn--ghost btn--block" aria-disabled="true">Em breve</span>;
   const target = planCta(status, plan);
   return <Link to={target.to} className={`btn btn--block ${status && !status.accepting ? 'btn--ghost' : 'btn--brand'}`}>{target.label}</Link>;

@@ -171,7 +171,9 @@ def signup(*, email: str, name: str, phone: str = "", interests=(), plan: str = 
                  "heard_from": heard_from if heard_from in HEARD_FROM else "",
                  "heard_from_detail": (heard_from_detail or "").strip()[:120] if heard_from in HEARD_FROM else ""})
     on_waitlist = False
-    if waitlist and not admission.public_state()["accepting"]:
+    st = admission.public_state()
+    # Lista de espera do box escolhido (cada box esgota sozinho); sem box, vale o Club inteiro.
+    if waitlist and not (st["plans"].get(plan) or st)["accepting"]:
         join_waitlist(contact, plan=plan, source=source, now=now)
         on_waitlist = True
     return {"contact": contact, "created": created, "waitlist": on_waitlist}

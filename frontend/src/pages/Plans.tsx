@@ -11,7 +11,7 @@ import { CampaignPromoNote } from '../components/CampaignInvite';
 import { useApi } from '../lib/useApi';
 import { ClubCalculator, useClubAdvantage } from '../components/ClubCalculator';
 import { JoinVila } from '../components/JoinVila';
-import { useClubStatus } from '../lib/club';
+import { statusFor, useClubStatus } from '../lib/club';
 import { CURADORIA, HOW_IT_WORKS } from './club-content';
 import './unified.css';
 
@@ -19,9 +19,12 @@ import './unified.css';
 export default function Plans() {
   const { data, loading, error } = useApi<Plan[]>('/plans/');
   const advantage = useClubAdvantage();
-  const status = useClubStatus();
+  const clubStatus = useClubStatus();
   const [params] = useSearchParams();
   const location = useLocation();
+  // Cada box esgota sozinho: vindo do card de um box esgotado (?plano=care), o formulário é a lista de espera dele.
+  const chosen = params.get('plano') || '';
+  const status = statusFor(clubStatus, chosen);
   const closed = status !== null && !status.accepting;
   const prelaunch = status?.state === 'pre_launch';
   const formId = prelaunch ? 'faca-parte' : closed ? 'lista-de-espera' : 'faca-parte';
@@ -41,7 +44,7 @@ export default function Plans() {
       <p>São três boxes, cada um com um propósito: brincar, a rotina ou cuidar. Todo mês chega um box montado a partir do perfil do seu cão, com frete grátis. Enquanto a assinatura estiver ativa, você paga preço de membro nos produtos marcados da loja.</p>
     </PageHero>} />
     <div className="wrap page plans">
-      {closed && status && (
+      {closed && status && status.message && (
         <Alert tone="info">{status.message} <a href={`#${formId}`}>{status.cta}</a></Alert>
       )}
       {loading && <Spinner />}

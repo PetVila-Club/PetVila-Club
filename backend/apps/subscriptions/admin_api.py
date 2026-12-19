@@ -17,31 +17,44 @@ EDIT = (Roles.GESTOR,)
 
 ACTIONS = {
     "club_admission_updated": "Configuração alterada",
-    "club_admission_sold_out": "Lote esgotado",
+    "club_admission_sold_out": "Box esgotado",
     "club_admission_extra": "Vaga extra liberada",
     "club_admission_released": "Reserva liberada",
 }
 
 
 def _config(cfg: ClubAdmission) -> dict:
-    eff = admission.effective_state(cfg)
+    st = admission.club_state(cfg)
+    plans = []
+    total = {"limit": 0, "confirmed": 0, "reserved": 0, "expired_waiting": 0, "available": 0, "exceptions": 0}
+    for code, (plan, eff) in st["plans"].items():
+        pa = admission.plan_config(plan)
+        plans.append({"id": plan.pk, "code": code, "name": plan.name, "limit": pa.limit,
+                      "sold_out_at": pa.sold_out_at, "state": eff["state"], "accepting": eff["accepting"],
+                      "block_reason": eff["reason"], "block_reason_label": eff["reason_label"],
+                      "counts": eff["counts"]})
+        for k in total:
+            total[k] += eff["counts"][k]
+    reasons = {p["block_reason"] for p in plans}
+    block = "" if st["accepting"] and cfg.mode != ClubAdmission.Mode.PRE_LAUNCH else (
+        "prelaunch" if cfg.mode == ClubAdmission.Mode.PRE_LAUNCH else "paused" if cfg.mode == ClubAdmission.Mode.PAUSED
+        else "sold_out" if reasons == {"sold_out"} else "reserved")
     return {
         "mode": cfg.mode,
         "mode_label": cfg.get_mode_display(),
         "modes": [{"value": v, "label": label} for v, label in ClubAdmission.Mode.choices],
-        "limit": cfg.limit,
         "include_preexisting": cfg.include_preexisting,
         "card_reservation_minutes": cfg.card_reservation_minutes,
         "pix_reservation_hours": cfg.pix_reservation_hours,
-        "sold_out_at": cfg.sold_out_at,
         "reason": cfg.reason,
         "updated_at": cfg.updated_at,
         "updated_by": cfg.updated_by.get_full_name() or cfg.updated_by.email if cfg.updated_by else "",
-        "state": eff["state"],
-        "accepting": eff["accepting"],
-        "block_reason": eff["reason"],
-        "block_reason_label": eff["reason_label"],
-        "counts": eff["counts"],
+        "state": st["state"],
+        "accepting": st["accepting"],
+        "block_reason": block,
+        "block_reason_label": admission.REASON_LABELS.get(block, "") if block != "sold_out" else "Todos os boxes esgotados",
+        "counts": total,
+        "plans": plans,
     }
 
 
@@ -74,7 +87,7 @@ def club_admission(request):
     require_role(request.user, *EDIT)
     d = request.data
     cfg = admission.update_config(
-        request.user, reason=d.get("reason", ""), mode=d.get("mode"), limit=d.get("limit"),
+        request.user, reason=d.get("reason", ""), mode=d.get("mode"), limits=d.get("limits"),
         include_preexisting=d.get("include_preexisting"),
         card_reservation_minutes=d.get("card_reservation_minutes"),
         pix_reservation_hours=d.get("pix_reservation_hours"),

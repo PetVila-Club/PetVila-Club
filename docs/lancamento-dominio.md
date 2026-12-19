@@ -141,12 +141,14 @@ e o próprio backup do banco. Não versionar nem enviar esses arquivos.
 
 ## 7. Abrir as vagas
 
-**[Felipe]** Só depois de operação, estoque e serviços conferidos. Em `/admin/planos/vagas` › Mudar modo ou limite:
+**[Felipe]** Só depois de operação, estoque e serviços conferidos. Em `/admin/planos/vagas` › Mudar modo ou limites:
 
 - **Pré-lançamento**: ninguém assina; a loja mostra "Quero ser um dos primeiros membros" e o cadastro.
-- **Aberto** com o limite do lote (valor de homologação combinado: 50). Cada cão assinado é uma vaga.
-- Quando as confirmadas chegam ao limite, o lote fica **esgotado** e a loja mostra a lista de espera. Aumentar o limite
-  não reabre sozinho: salve de novo em "Aberto".
+- **Aberto**, com um limite para cada box (Happy, Essential, Care), conforme a capacidade de montar cada um. Todos
+  começam em 50 (valor de homologação). Cada cão assinado é uma vaga do box dele.
+- Quando as confirmadas de um box chegam ao limite dele, só aquele box fica **esgotado**: o card dele mostra "Entrar na
+  lista de espera" e a inscrição vai para a lista com aquele box. Os outros seguem vendendo. Para reabrir, aumente o
+  limite do box.
 - **Pausado**: lista de espera, sem novas assinaturas. Quem já reservou e pagar é ativado normalmente.
 - "Contar boxes anteriores ao controle" decide se os boxes que já existiam entram na conta.
 
