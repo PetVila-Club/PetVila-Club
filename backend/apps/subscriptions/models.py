@@ -239,9 +239,10 @@ class BoxChange(TimeStampedModel):
 class ClubAdmission(models.Model):
     """Vagas do Club para novas assinaturas de box (PDR pré-lançamento, 19/12/2026). Linha única, editada no /admin.
 
-    Conta POR BOX: cada cão assinado ocupa uma vaga (decisão do Felipe, 19/12/2026). A contagem é acumulada: uma
-    vaga confirmada continua ocupada mesmo se a assinatura for cancelada depois; para abrir mais, o gestor aumenta o
-    limite e reabre. Renovação, troca de box, ração e loja não passam por aqui.
+    Conta POR BOX: cada cão assinado ocupa uma vaga (decisão do Felipe, 19/12/2026), e cada box (Happy, Essential,
+    Care) tem o seu limite (PlanAdmission, pedido do Felipe em 19/12/2026: "esgota Vila Essential, abre a fila").
+    A contagem é acumulada: uma vaga confirmada continua ocupada mesmo se a assinatura for cancelada depois; para
+    abrir mais, o gestor aumenta o limite daquele box. Renovação, troca de box, ração e loja não passam por aqui.
     """
 
     class Mode(models.TextChoices):
@@ -251,7 +252,6 @@ class ClubAdmission(models.Model):
         PAUSED = "paused", "Pausado (lista de espera)"
 
     mode = models.CharField("modo", max_length=20, choices=Mode.choices, default=Mode.OFF)
-    limit = models.PositiveIntegerField("limite de vagas (boxes)", default=50)
     include_preexisting = models.BooleanField(
         "contar assinaturas anteriores ao controle", default=True,
         help_text="Boxes já ativos quando o controle foi criado entram na conta das vagas.")
@@ -261,9 +261,6 @@ class ClubAdmission(models.Model):
     pix_reservation_hours = models.PositiveIntegerField(
         "reserva no Pix (horas)", default=48,
         help_text="Quanto tempo a vaga fica segura esperando o Pix da 1ª mensalidade.")
-    sold_out_at = models.DateTimeField(
-        "lote esgotado em", null=True, blank=True,
-        help_text="Preenchido quando as vagas confirmadas chegam ao limite. Só a ação Abrir do gestor limpa.")
     reason = models.CharField("motivo da última mudança", max_length=255, blank=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                    related_name="+", verbose_name="alterado por")
@@ -274,7 +271,25 @@ class ClubAdmission(models.Model):
         verbose_name_plural = "vagas do Club"
 
     def __str__(self):
-        return f"Vagas do Club: {self.get_mode_display()} · limite {self.limit}"
+        return f"Vagas do Club: {self.get_mode_display()}"
+
+
+class PlanAdmission(models.Model):
+    """Limite de vagas de um box (pedido do Felipe, 19/12/2026): quando as confirmadas chegam ao limite, só esse box
+    fica esgotado e mostra a lista de espera; os outros seguem abertos. Editado no /admin › Planos › Vagas."""
+
+    plan = models.OneToOneField(Plan, on_delete=models.CASCADE, related_name="admission", verbose_name="box")
+    limit = models.PositiveIntegerField("limite de vagas", default=50)
+    sold_out_at = models.DateTimeField("esgotou em", null=True, blank=True,
+                                       help_text="Registro de quando as confirmadas chegaram ao limite.")
+    updated_at = models.DateTimeField("alterado em", auto_now=True)
+
+    class Meta:
+        verbose_name = "vagas do box"
+        verbose_name_plural = "vagas dos boxes"
+
+    def __str__(self):
+        return f"Vagas do {self.plan.name}: {self.limit}"
 
 
 class AdmissionSlot(TimeStampedModel):

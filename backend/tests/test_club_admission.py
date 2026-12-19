@@ -17,11 +17,11 @@ from apps.subscriptions.models import AdmissionSlot, ClubAdmission, Subscription
 from .conftest import webhook
 
 
-def contract(client, user, dogs, *, key=None, billing="PIX"):
-    offer = Plan.objects.get(code="care").current_offer()
+def contract(client, user, dogs, *, key=None, billing="PIX", plan="care"):
+    offer = Plan.objects.get(code=plan).current_offer()
     return client.post(
         "/api/v1/checkout/subscription/",
-        {"plan": "care", "dog_ids": [d.pk for d in dogs], "address_id": user.addresses.first().pk,
+        {"plan": plan, "dog_ids": [d.pk for d in dogs], "address_id": user.addresses.first().pk,
          "billing_type": billing, "commitment_months": 3, "offer_id": offer.pk, "accept_terms": True},
         format="json", HTTP_IDEMPOTENCY_KEY=key or uuid.uuid4().hex,
     )
@@ -34,8 +34,13 @@ def pay(api, sub_payload, n=1):
                    subscription=Subscription.objects.get(pk=sub_payload["id"]).asaas_subscription_id)
 
 
-def set_mode(mode, limit=None, actor=None):
-    return admission.update_config(actor, reason="teste", mode=mode, limit=limit)
+def set_mode(mode, limit=None, actor=None, plan="care"):
+    return admission.update_config(actor, reason="teste", mode=mode,
+                                   limits={plan: limit} if limit is not None else None)
+
+
+def state(plan="care"):
+    return admission.effective_state(admission.get_config(), Plan.objects.get(code=plan))
 
 
 @pytest.fixture
@@ -73,7 +78,7 @@ def test_counts_per_dog_and_sells_out(auth, api, tutor, second):
     dogs = list(tutor.dogs.order_by("name"))[:2]
     response = contract(auth(tutor), tutor, dogs)
     assert response.status_code == 201, response.json()
-    eff = admission.effective_state()
+    eff = state()
     assert eff["counts"]["reserved"] == 2 and eff["state"] == "waitlist" and eff["reason"] == "reserved"
 
     # Outro cliente tenta enquanto as 2 vagas estão em pagamento: nada é criado.
@@ -85,16 +90,16 @@ def test_counts_per_dog_and_sells_out(auth, api, tutor, second):
     for sub in subs:
         pay(api, sub)
         pay(api, sub, n=2)  # webhook repetido não conta de novo
-    eff = admission.effective_state()
+    eff = state()
     assert eff["counts"]["confirmed"] == 2 and eff["reason"] == "sold_out"
-    assert admission.get_config().sold_out_at is not None
+    assert admission.plan_config(Plan.objects.get(code="care")).sold_out_at is not None
     assert AuditLog.objects.filter(action="club_admission_sold_out").count() == 1
+    public = api.get("/api/v1/club/status/").json()
+    assert public["plans"]["care"]["state"] == "waitlist" and "Care" in public["plans"]["care"]["message"]
 
-    # Aumentar o limite não reabre sozinho; só a ação Abrir do gestor.
-    admission.update_config(None, reason="lote 2", limit=5)
-    assert admission.effective_state()["reason"] == "sold_out"
-    set_mode("open")
-    assert admission.effective_state()["accepting"] is True
+    # Aumentar o limite do box reabre só ele.
+    admission.update_config(None, reason="lote 2", limits={"care": 5})
+    assert state()["accepting"] is True
 
 
 def test_two_dogs_do_not_fit_in_one_slot(auth, tutor):
@@ -145,7 +150,7 @@ def test_expired_reservation_and_late_payment_without_slot(auth, api, tutor, sec
     slot = AdmissionSlot.objects.get(subscription=sub)
     assert slot.status == "exception"
     assert OperationalAlert.objects.filter(dedupe_key=f"admission-exception:{sub.pk}").count() == 1
-    assert admission.effective_state()["counts"]["confirmed"] == 1
+    assert state()["counts"]["confirmed"] == 1
 
     # O gestor libera uma vaga extra: o box é ativado pelo fluxo normal.
     client = auth(staff["gestor"])
@@ -180,11 +185,12 @@ def test_admin_config_requires_gestor_and_reason(auth, staff):
     assert response.status_code == 403
     gestor = auth(staff["gestor"])
     assert gestor.patch("/api/v1/admin/club-admission/", {"mode": "open"}, format="json").status_code == 400
-    response = gestor.patch("/api/v1/admin/club-admission/", {"mode": "open", "limit": 50, "reason": "abertura"},
+    response = gestor.patch("/api/v1/admin/club-admission/", {"mode": "open", "limits": {"care": 50}, "reason": "abertura"},
                             format="json")
     assert response.status_code == 200
     body = response.json()
-    assert body["mode"] == "open" and body["limit"] == 50 and body["accepting"] is True
+    assert body["mode"] == "open" and body["accepting"] is True
+    assert {p["code"]: p["limit"] for p in body["plans"]}["care"] == 50
     history = gestor.get("/api/v1/admin/club-admission/history/").json()["results"]
     assert history[0]["changes"]["mode"] == ["off", "open"] and history[0]["reason"] == "abertura"
 
@@ -193,9 +199,9 @@ def test_lower_limit_does_not_touch_existing_subscriptions(auth, api, tutor):
     set_mode("open", limit=5)
     for sub in contract(auth(tutor), tutor, list(tutor.dogs.order_by("name"))[:2]).json()["subscriptions"]:
         pay(api, sub)
-    admission.update_config(None, reason="corte", limit=1)
+    admission.update_config(None, reason="corte", limits={"care": 1})
     assert Subscription.objects.filter(user=tutor, status="active").count() == 2
-    eff = admission.effective_state()
+    eff = state()
     assert eff["accepting"] is False and eff["counts"]["available"] == 0
 
 
@@ -236,3 +242,32 @@ def test_last_slot_race_only_one_wins(seeded):
     assert sorted(results) == [201, 409]
     assert Subscription.objects.filter(kind="kit", user__in=users).count() == 1
     assert AdmissionSlot.objects.filter(status="reserved").count() == 1
+
+
+def test_each_box_sells_out_on_its_own(auth, api, tutor, second):
+    """Pedido do Felipe (19/12/2026): cada box tem o seu limite; esgotou o Care, só o Care vai para a lista."""
+    admission.update_config(None, reason="teste", mode="open", limits={"care": 1, "happy": 10})
+    first = contract(auth(tutor), tutor, [tutor.dogs.first()])
+    assert first.status_code == 201, first.json()
+    pay(api, first.json()["subscriptions"][0])
+    assert state("care")["reason"] == "sold_out" and state("happy")["accepting"] is True
+
+    public = api.get("/api/v1/club/status/").json()
+    assert public["state"] == "open" and public["accepting"] is True  # o Club segue aberto
+    assert public["plans"]["care"]["accepting"] is False and public["plans"]["happy"]["accepting"] is True
+    assert "limit" not in str(public) and "confirmed" not in str(public)
+
+    blocked = contract(auth(second), second, list(second.dogs.all()))
+    assert blocked.status_code == 409 and blocked.json()["code"] == "club_full"
+    assert blocked.json()["plan"] == "care"
+    ok = contract(auth(second), second, list(second.dogs.all()), plan="happy")
+    assert ok.status_code == 201, ok.json()
+
+    # Lista de espera do box esgotado: entra; do box aberto: só cadastro.
+    from apps.marketing.models import WaitlistEntry
+    base = {"name": "Ana", "email": "ana@example.com", "accept_privacy": True, "waitlist": True,
+            "heard_from": "instagram"}
+    assert api.post("/api/v1/crm/signup/", {**base, "plan": "care"}, format="json").json()["waitlist"] is True
+    assert api.post("/api/v1/crm/signup/", {**base, "email": "bia@example.com", "plan": "happy"},
+                    format="json").json()["waitlist"] is False
+    assert WaitlistEntry.objects.count() == 1

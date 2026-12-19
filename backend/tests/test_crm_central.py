@@ -96,7 +96,7 @@ def test_waitlist_leave_is_separate_from_opt_out(api, staff, auth, db):
 def test_conversion_only_on_confirmed_first_payment(api, auth, tutor):
     admission.update_config(None, reason="teste", mode="paused")
     api.post(SIGNUP, form(email=tutor.email, waitlist=True), format="json")
-    admission.update_config(None, reason="abre", mode="open", limit=10)
+    admission.update_config(None, reason="abre", mode="open", limits={"care": 10, "happy": 10, "essential": 10})
     offer = Plan.objects.get(code="care").current_offer()
     response = auth(tutor).post(
         "/api/v1/checkout/subscription/",

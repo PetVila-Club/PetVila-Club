@@ -179,7 +179,8 @@ def summary(request):
     wl = dict(WaitlistEntry.objects.values_list("status").annotate(n=Count("pk")))
     from apps.subscriptions import admission
 
-    counts = admission.counts()
+    cfg = admission.get_config()
+    confirmed = sum(admission.counts(cfg, plan)["confirmed"] for plan in admission.club_plans())
     return Response({
         "contacts": Contact.objects.count(),
         "contacts_club": Contact.objects.filter(interests__contains=["club"]).count(),
@@ -189,7 +190,7 @@ def summary(request):
         "waitlist_invited": wl.get("invited", 0),
         "waitlist_converted": wl.get("converted", 0),
         "converted_contacts": Contact.objects.filter(events__kind=ContactEvent.Kind.CONVERTED).distinct().count(),
-        "admissions_confirmed": counts["confirmed"],
+        "admissions_confirmed": confirmed,
         "events_in_period": {k: by_kind.get(k, 0) for k in ContactEvent.Kind.values},
     })
 
