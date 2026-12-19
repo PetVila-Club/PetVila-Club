@@ -60,8 +60,8 @@ export interface Offer {
 export interface Plan {
   id: number; code: string; name: string; tagline: string; purpose: string; description: string;
   highlight: boolean; extras: { title: string; copy: string }[]; offer: Offer | null;
-  /** Vagas do box com a quantidade (ex.: 2 Brinquedos). Os produtos nunca vêm: a surpresa é o item. */
-  composition: { categories: string[]; items?: { name: string; quantity: number }[]; total_items?: number } | null;
+  /** O que vem no box, só os nomes (sem quantidades). Os produtos nunca vêm: a surpresa é o item. */
+  composition: { categories: string[] } | null;
   available: boolean;
 }
 
