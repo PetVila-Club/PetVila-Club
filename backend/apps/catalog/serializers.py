@@ -163,6 +163,8 @@ class ProductListSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
     # Mesmo formato de antes (departamento › subcategoria), agora vindo da categoria única.
     store_category = serializers.SerializerMethodField()
+    # Outras categorias em que o produto também aparece na loja (ex.: mordedor que também é brinquedo).
+    also_in = serializers.SerializerMethodField()
     picture = serializers.CharField(read_only=True)
     from_price_cents = serializers.SerializerMethodField()
     from_list_price_cents = serializers.SerializerMethodField()
@@ -178,7 +180,8 @@ class ProductListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Product
-        fields = ["id", "slug", "name", "short_description", "category", "store_category", "picture", "is_recurring_food",
+        fields = ["id", "slug", "name", "short_description", "category", "store_category", "also_in", "picture",
+                  "is_recurring_food",
                   "recurring_frequencies", "is_originals",
                   "from_price_cents", "from_list_price_cents", "from_member_price_cents", "on_promo", "promo", "sellable",
                   "exclusive", "locked", "boxes", "food"]
@@ -192,6 +195,9 @@ class ProductListSerializer(serializers.ModelSerializer):
 
     def get_store_category(self, obj):
         return category_ref(obj.category)
+
+    def get_also_in(self, obj) -> list[dict]:
+        return [category_ref(c) for c in obj.store_categories()[1:] if c.visible_in_store]
 
     def get_exclusive(self, obj) -> str | None:
         return product_exclusive(obj.skus.all())

@@ -7,7 +7,7 @@ import { ProductRow } from '../components/Cards';
 import { ClubBand } from '../components/Club';
 import { CommunityCarousel } from '../components/CommunityCarousel';
 import { Alert, Spinner } from '../components/common';
-import { departmentOf, hueFor } from '../lib/departments';
+import { departmentOf, hueFor, inDepartment } from '../lib/departments';
 import { useApi } from '../lib/useApi';
 import './home.css';
 
@@ -32,7 +32,7 @@ export default function Home() {
   for (let round = 0; highlights.length < 4 && round < 4; round += 1) {
     groups.forEach((items) => { if (items[round] && highlights.length < 4) highlights.push(items[round]); });
   }
-  const byDepartment = (slug: string) => all.filter((p) => departmentOf(p) === slug && p.sellable).slice(0, 4);
+  const byDepartment = (slug: string) => all.filter((p) => inDepartment(p, slug) && p.sellable).slice(0, 4);
   const rows = (departments.data || []).filter((d) => byDepartment(d.slug).length >= 4);
 
   return (

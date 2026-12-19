@@ -469,7 +469,8 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = (Product.objects.select_related("category__parent")
-              .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product")), "images")
+              .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product")), "images",
+                                "extra_categories")
               .order_by("name"))
         q = self.request.query_params.get("q")
         if q:

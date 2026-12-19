@@ -185,6 +185,10 @@ class Product(TimeStampedModel):
     # OBSOLETO (14/12/2026): só leitura, guarda o menu antigo para volta atrás. A categoria única é `category`.
     store_category = models.ForeignKey(StoreCategory, null=True, blank=True, on_delete=models.SET_NULL,
                                        related_name="products", verbose_name="categoria na loja (antiga)")
+    # Categorias extras (19/12/2026): o produto também aparece nelas na loja (menu, vitrine da categoria, busca).
+    # Boxes, margem, desconto, prefixo do SKU, NF-e e financeiro continuam pela categoria principal (`category`).
+    extra_categories = models.ManyToManyField(Category, blank=True, related_name="extra_products",
+                                              verbose_name="também aparece em")
     short_description = models.CharField("resumo", max_length=200, blank=True)
     description = models.TextField("descrição", blank=True)
     conservation = models.TextField("instruções de conservação", blank=True)
@@ -208,6 +212,12 @@ class Product(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+    def store_categories(self) -> list[Category]:
+        """Categoria principal e as extras, sem repetir (as extras na ordem do menu)."""
+        extras = sorted((c for c in self.extra_categories.all() if c.pk != self.category_id),
+                        key=lambda c: ((c.parent.sort, c.parent.name) if c.parent_id else (c.sort, c.name), c.sort, c.name))
+        return [self.category, *extras]
 
     @property
     def offered_frequencies(self) -> list[int]:

@@ -99,12 +99,12 @@ def _token_match(q: str, words: set[str], *, related: bool = False) -> float:
 
 def _product_fields(product) -> list[tuple[set[str], float]]:
     """Campos do produto com o peso de cada um: nome vale mais que categoria, que vale mais que descrição."""
-    cat = product.category
-    parent = cat.parent if cat and cat.parent_id else None
+    cats = product.store_categories() if product.category_id else []
+    cat_names = [n for c in cats for n in (c.name, c.parent.name if c.parent_id else "")]
     skus = list(product.skus.all())
     return [
         (set(tokens(product.name)), 3.0),
-        (set(tokens(" ".join(filter(None, [cat.name if cat else "", parent.name if parent else ""])))), 2.0),
+        (set(tokens(" ".join(filter(None, cat_names)))), 2.0),
         (set(tokens(product.brand)), 2.0),
         (set(tokens(" ".join([product.short_description or ""] + [s.variant_name for s in skus]
                              + [t.name for s in skus for t in s.contains.all()]))), 1.2),

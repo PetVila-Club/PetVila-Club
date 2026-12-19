@@ -296,7 +296,7 @@ class AdminProductSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Product
-        fields = ["id", "name", "slug", "category", "category_name", "in_store_menu",
+        fields = ["id", "name", "slug", "category", "category_name", "in_store_menu", "extra_categories",
                   "short_description", "description", "conservation", "image_url", "picture", "images", "is_active",
                   "is_recurring_food", "recurring_frequencies", "brand", "supplier", "skus", "updated_at"]
 
@@ -320,7 +320,18 @@ class AdminProductSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Categoria arquivada. Escolha uma de Configurações › Categorias.")
         return value
 
+    def validate_extra_categories(self, value):
+        if any(c.is_archived for c in value):
+            raise serializers.ValidationError("Categoria arquivada. Escolha uma de Configurações › Categorias.")
+        return value
+
     def validate(self, attrs):
+        # A principal não se repete nas extras (vale para quem troca a principal para uma que estava nas extras).
+        if "extra_categories" in attrs or "category" in attrs:
+            main = attrs.get("category") or getattr(self.instance, "category", None)
+            extras = attrs["extra_categories"] if "extra_categories" in attrs else \
+                (list(self.instance.extra_categories.all()) if self.instance else [])
+            attrs["extra_categories"] = [c for c in extras if not main or c.pk != main.pk]
         if self.instance and attrs.get("is_active") and not self.instance.is_active \
                 and any(s.on_demand for s in self.instance.skus.all()):
             # Ração sob demanda só vai ao ar com preço, pesos e fornecedor conferidos (mesma regra da aba Rações).
