@@ -36,6 +36,8 @@ KIT_TO_TREE = {
     "snack-padrao": ["snacks"],
     "racoes": ["racao-seca", "racao-umida"],
     "racao": ["racao-seca"],
+    # "Só loja (fora dos kits)": sobra da época sem menu; o menu já tem Store e os departamentos (Felipe, 19/12).
+    "loja": ["comedouros"],
 }
 # Categorias de box que entram na árvore como subcategoria nova: slug -> (departamento, nome, ordem).
 KIT_AS_SUBCATEGORY = {
