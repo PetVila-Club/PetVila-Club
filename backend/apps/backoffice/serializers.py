@@ -5,7 +5,7 @@ from rest_framework import serializers
 from apps.catalog.models import SKU, Product
 from apps.inventory.models import StockLevel
 
-from .coupons import describe, uses_of
+from .coupons import club_uses_qs, describe, uses_of
 from .models import CostItemChange, Campaign, CostItem, Coupon, ProjectionScenario
 
 
@@ -89,13 +89,15 @@ class CouponSerializer(serializers.ModelSerializer):
         model = Coupon
         fields = ["id", "code", "campaign", "campaign_name", "description", "kind", "kind_label", "percent_bp", "amount_cents",
                   "min_order_cents", "max_discount_cents", "valid_from", "valid_until", "max_uses", "max_uses_per_customer",
-                  "first_order_only", "combine_with_member_price", "is_active", "summary", "stats", "created_at"]
+                  "first_order_only", "combine_with_member_price", "valid_in_store", "valid_in_club", "club_months",
+                  "is_active", "summary", "stats", "created_at"]
 
     def get_summary(self, obj):
         return describe(obj)
 
     def get_stats(self, obj):
-        return {**_order_stats(obj.orders.all()), "uses": uses_of(obj)}
+        return {**_order_stats(obj.orders.all()), "uses": uses_of(obj),
+                "subscriptions": club_uses_qs(obj).count()}
 
     def validate_code(self, value):
         value = (value or "").strip().upper()

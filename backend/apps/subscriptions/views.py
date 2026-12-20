@@ -254,11 +254,40 @@ def contract_kit_view(request):
         food=request.data.get("food") or None,
         discount_bp=campaign.subscription_discount_bp if campaign else 0,
         delivery_day=request.data.get("delivery_day"),
+        coupon_code=request.data.get("coupon_code") or "",
     )
     if campaign is not None:
         register_promos(subs, campaign)
     attribute(request, "subscription", user=request.user, subscriptions=subs)
     return Response({"subscriptions": SubscriptionSerializer(subs, many=True).data}, status=201)
+
+
+@api_view(["POST"])
+@authentication_classes([OptionalJWTAuthentication])
+@permission_classes([permissions.AllowAny])
+def club_coupon_view(request):
+    """Confere um cupom na assinatura do Club antes de fechar: {plan, commitment_months, code}."""
+    from apps.backoffice.coupons import evaluate_club
+    from apps.plans.models import Plan
+
+    plan = Plan.objects.filter(code=request.data.get("plan") or "", is_active=True).first()
+    offer = plan.current_offer() if plan else None
+    if offer is None or not offer.price_cents:
+        return Response({"detail": "Plano não encontrado."}, status=400)
+    try:
+        months = int(request.data.get("commitment_months") or 0) or None
+    except (TypeError, ValueError):
+        months = None
+    full = offer.price_for(months)
+    code = request.data.get("code") or ""
+    if not code.strip():
+        return Response({"coupon": None})
+    user = request.user if request.user.is_authenticated else None
+    if user is not None and promo_campaign(request, user) is not None:
+        return Response({"coupon": {"code": code.strip().upper(), "valid": False, "discount_cents": 0,
+                                    "error": "Você já tem o desconto da campanha na mensalidade; o cupom não vale junto."}})
+    result = evaluate_club(code, user, price_cents=full, shipping_cents=offer.shipping_cents)
+    return Response({"coupon": result.as_dict(full)})
 
 
 @api_view(["POST"])

@@ -107,9 +107,9 @@ def create_lead(request):
     )
     coupon_summary = ""
     if lead.coupon_code and campaign and campaign.lead_coupon_id:
-        from apps.backoffice.coupons import describe
+        from apps.backoffice.coupons import describe_store
 
-        coupon_summary = describe(campaign.lead_coupon)
+        coupon_summary = describe_store(campaign.lead_coupon)
     if created:
         from apps.notifications import services as emails
         from apps.notifications.models import OutboundEmail

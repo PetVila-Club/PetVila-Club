@@ -201,7 +201,7 @@ def _retry_with_billing(sub: Subscription, billing_type: str) -> None:
 def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, billing_type: str,
                   commitment_months: int | None, offer_id: int, accept_terms: bool, checkout_key: str,
                   ip: str = "", food: dict | None = None, discount_bp: int = 0,
-                  delivery_day=None) -> list[Subscription]:
+                  delivery_day=None, coupon_code: str = "") -> list[Subscription]:
     """J01/J02: cada contratação cria um vínculo por cão; o mesmo cão pode ter vários planos.
 
     `food` (opcional, cross sell): {sku_id, quantity, expected_price_cents}. Contrata junto uma recorrência de
@@ -209,6 +209,8 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
     no provedor (kit e ração seguem separados, PDR seção 7), mas entra na mesma contratação.
 
     `discount_bp`: desconto de campanha (QR Code) na mensalidade do box, decidido pela view (apps.marketing).
+    `coupon_code`: cupom marcado "vale na assinatura do Club". Não soma com o desconto de campanha. Desconta na
+    mensalidade de cada box pelas mensalidades escolhidas no cupom; depois a recorrência volta ao preço cheio.
     `delivery_day`: dia do mês em que o tutor quer receber (entre os liberados no /admin). Vale para o box e para a
     ração contratada junto, quando ela é mensal ou a cada 60 dias.
     """
@@ -254,7 +256,20 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
         return existing + list(Subscription.objects.filter(user=user, checkout_key=food_key, kind=Subscription.Kind.FOOD))
 
     full_price = offer.price_for(commitment_months)
-    price = full_price - round(full_price * discount_bp / 10000) if discount_bp else full_price
+    club_coupon = None
+    if (coupon_code or "").strip():
+        from apps.backoffice.coupons import evaluate_club
+
+        if discount_bp:
+            raise DomainError("Você já tem o desconto da campanha na mensalidade; o cupom não vale junto.",
+                              code="coupon_invalid")
+        club_coupon = evaluate_club(coupon_code, user, price_cents=full_price, shipping_cents=offer.shipping_cents)
+        if club_coupon.error:
+            raise DomainError(club_coupon.error, code="coupon_invalid")
+    if club_coupon is not None:
+        price = full_price - club_coupon.discount_cents
+    else:
+        price = full_price - round(full_price * discount_bp / 10000) if discount_bp else full_price
     accepted = {
         "terms_version": SUBSCRIPTION_TERMS_VERSION,
         "offer": offer.snapshot(),
@@ -266,6 +281,9 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
     if discount_bp:
         accepted["campaign_discount"] = {"percent_bp": discount_bp, "full_price_cents": full_price,
                                          "price_cents": price}
+    if club_coupon is not None:
+        accepted["coupon"] = {"code": club_coupon.code, "months": club_coupon.months, "full_price_cents": full_price,
+                              "price_cents": price}
     from . import admission
 
     subs = []
@@ -287,6 +305,13 @@ def contract_kits(user, *, plan_code: str, dog_ids: list[int], address_id: int, 
             if created:
                 log_event(sub, "contracted", actor=user, offer_version=offer.version)
                 audit(user, "subscription_contracted", sub, changes={"offer": offer.pk, "dog": dog.pk})
+                if club_coupon is not None and club_coupon.discount_cents:
+                    from apps.marketing.models import SubscriptionPromo
+
+                    c = club_coupon.coupon
+                    SubscriptionPromo.objects.create(
+                        subscription=sub, coupon=c, percent_bp=c.percent_bp if c.kind == c.Kind.PERCENT else 0,
+                        months=c.club_months, full_price_cents=full_price, discounted_price_cents=price)
             subs.append(sub)
         admission.reserve_for_checkout(cfg, [s for s in subs if s.started_at is None])
     for sub in subs:

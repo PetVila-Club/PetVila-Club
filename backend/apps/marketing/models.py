@@ -108,13 +108,16 @@ class Conversion(models.Model):
 
 
 class SubscriptionPromo(models.Model):
-    """Desconto da campanha na assinatura do box: valor cheio guardado para voltar a ele depois dos meses de promoção."""
+    """Desconto na assinatura do box, vindo de uma campanha (QR Code) ou de um cupom com "vale na assinatura do Club".
+    O valor cheio fica guardado para voltar a ele depois dos meses de desconto."""
 
     subscription = models.OneToOneField("subscriptions.Subscription", on_delete=models.CASCADE, related_name="campaign_promo",
                                         verbose_name="assinatura")
-    campaign = models.ForeignKey("backoffice.Campaign", on_delete=models.PROTECT, related_name="subscription_promos",
-                                 verbose_name="campanha")
-    percent_bp = models.PositiveIntegerField("desconto (centésimos de %)")
+    campaign = models.ForeignKey("backoffice.Campaign", null=True, blank=True, on_delete=models.PROTECT,
+                                 related_name="subscription_promos", verbose_name="campanha")
+    coupon = models.ForeignKey("backoffice.Coupon", null=True, blank=True, on_delete=models.PROTECT,
+                               related_name="subscription_promos", verbose_name="cupom")
+    percent_bp = models.PositiveIntegerField("desconto (centésimos de %)", default=0, help_text="0 em cupom de valor fixo.")
     months = models.PositiveSmallIntegerField("meses com desconto", help_text="0 = enquanto durar a assinatura.")
     full_price_cents = models.PositiveIntegerField("mensalidade cheia (centavos)")
     discounted_price_cents = models.PositiveIntegerField("mensalidade com desconto (centavos)")
@@ -127,7 +130,8 @@ class SubscriptionPromo(models.Model):
         verbose_name_plural = "descontos de campanha nas assinaturas"
 
     def __str__(self):
-        return f"{self.subscription} · {self.percent_bp / 100:g}%"
+        off = self.full_price_cents - self.discounted_price_cents
+        return f"{self.subscription} · {self.coupon or self.campaign} · −{off / 100:.2f}"
 
 
 class Contact(TimeStampedModel):
