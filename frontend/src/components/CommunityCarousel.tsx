@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import type { CommunityMediaItem } from '../api/types';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import type { CommunityMediaItem, CommunityMediaResponse } from '../api/types';
+import { useApi } from '../lib/useApi';
 import './community-carousel.css';
 
 const PHOTO_SECONDS = 5;
@@ -128,5 +130,42 @@ export function CommunityCarousel({ items }: { items: CommunityMediaItem[] }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Fotos e vídeos aprovados dos assinantes (mesma lista em todas as páginas do site). */
+export function useCommunityMoments(): CommunityMediaItem[] {
+  const moments = useApi<CommunityMediaResponse>('/community/media/?placement=home');
+  return moments.data?.items || [];
+}
+
+/**
+ * Arte da faixa "manifesto": as fotos dos assinantes quando houver alguma no ar; sem fotos, a arte padrão da página.
+ * Use no lugar da ilustração do cão em qualquer página (home, /store, /sobre, /club...).
+ */
+export function CommunityArt({ fallback }: { fallback: ReactNode }) {
+  const items = useCommunityMoments();
+  if (!items.length) return <>{fallback}</>;
+  return <div className="vila-manifesto__art vila-manifesto__art--moments"><CommunityCarousel items={items} /></div>;
+}
+
+/** Faixa "É sobre viver junto" para páginas que não têm a faixa manifesto. Sem fotos no ar, não aparece. */
+export function CommunityBand({ id, label = 'É sobre viver junto', title, text, cta }: {
+  id: string; label?: string; title: ReactNode; text: ReactNode; cta?: { to: string; label: string };
+}) {
+  const items = useCommunityMoments();
+  if (!items.length) return null;
+  return (
+    <section className="vila-manifesto vila-manifesto--band" aria-labelledby={id}>
+      <div className="wrap vila-manifesto__grid">
+        <div className="vila-manifesto__art vila-manifesto__art--moments"><CommunityCarousel items={items} /></div>
+        <div className="vila-manifesto__copy">
+          <p className="vila-label">{label}</p>
+          <h2 id={id}>{title}</h2>
+          <p>{text}</p>
+          {cta && <Link to={cta.to} className="btn vila-button">{cta.label} <span aria-hidden="true">↗</span></Link>}
+        </div>
+      </div>
+    </section>
   );
 }

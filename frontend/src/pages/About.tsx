@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { CommunityBand } from '../components/CommunityCarousel';
 import { PageHero } from '../components/PageHero';
 import { CURADORIA, ROTINA } from './club-content';
 import './home.css';
@@ -21,6 +22,8 @@ export default function About() {
           {ROTINA.map((m) => <li key={m.label}><strong>{m.label}</strong>{m.copy}</li>)}
         </ul>
       </section>
+      <CommunityBand id="about-vila" title={<>Pra brincar.<br />Pra cuidar.<br /><span>Pra fazer parte.</span></>}
+        text="Quem já vive a Vila mostra como é: o box chegando, o brinquedo favorito, o cochilo depois do passeio." />
       <section className="wrap uh-section uh-prose" aria-labelledby="about-curadoria">
         <p className="vila-label">Curadoria</p>
         <h2 id="about-curadoria">{CURADORIA.title[0]} {CURADORIA.title[1]}</h2>

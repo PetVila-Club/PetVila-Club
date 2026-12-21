@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { HomeBannersResponse, Plan, ProductSummary } from '../api/types';
 import { BoxArt, DogArt } from '../components/Brand';
 import { Carousel } from '../components/CampaignCarousel';
+import { CommunityArt } from '../components/CommunityCarousel';
 import { PlanCard, ProductRow } from '../components/Cards';
 import { JoinVila } from '../components/JoinVila';
 import { PageHero } from '../components/PageHero';
@@ -107,7 +108,7 @@ export default function Home() {
 
       <section className="vila-manifesto" aria-labelledby="uh-brand">
         <div className="wrap vila-manifesto__grid">
-          <div className="vila-manifesto__art" aria-hidden="true"><span className="vila-manifesto__halo" /><DogArt /></div>
+          <CommunityArt fallback={<div className="vila-manifesto__art" aria-hidden="true"><span className="vila-manifesto__halo" /><DogArt /></div>} />
           <div className="vila-manifesto__copy">
             <p className="vila-label">Menos coisas. Mais coisas certas.</p>
             <h2 id="uh-brand">Cães não são parte da nossa rotina.<br /><span>Eles fazem parte da nossa vida.</span></h2>
