@@ -248,6 +248,20 @@ export function statusTone(status: string): 'ok' | 'warn' | 'danger' | 'info' | 
   return '';
 }
 
+/** Botão de excluir em dois passos: o primeiro clique arma, o segundo confirma. */
+export function ConfirmDelete({ label, onConfirm, busy, confirmLabel = 'Confirmar exclusão' }: {
+  label: string; onConfirm: () => void; busy?: boolean; confirmLabel?: string;
+}) {
+  const [armed, setArmed] = useState(false);
+  if (!armed) return <Btn size="sm" variant="danger" onClick={() => setArmed(true)}>{label}</Btn>;
+  return (
+    <span className="adm-row">
+      <Btn size="sm" variant="danger" busy={busy} onClick={onConfirm}>{confirmLabel}</Btn>
+      <Btn size="sm" variant="ghost" onClick={() => setArmed(false)}>Cancelar</Btn>
+    </span>
+  );
+}
+
 export function Btn({ children, variant = 'default', size, busy, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: 'default' | 'primary' | 'ghost' | 'danger'; size?: 'sm'; busy?: boolean;
 }) {

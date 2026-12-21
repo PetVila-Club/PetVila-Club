@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, useAdminApi } from '../api';
+import { adminApi, MAX_PRODUCT_IMAGES, type RemoveResult, uploadProductImages, useAdminApi } from '../api';
 import {
-  Badge, Btn, BulkBar, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader,
+  Badge, Btn, BulkBar, Card, ConfirmDelete, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader,
   SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useSelection,
 } from '../ui';
 
@@ -30,7 +30,7 @@ interface FoodRow {
   id: number; name: string; slug: string; brand: string; line: string; flavor: string; source_code: string; category: string;
   category_id: number; published: boolean; picture: string; life_stages: string[]; sizes: string[]; breed: string; features: string[];
   variations: number; active_variations: number; sellable_variations: number; unavailable_variations: number;
-  stale_variations: number; from_price_cents: number | null; weights: string[]; publish_problems: string[];
+  stale_variations: number; from_price_cents: number | null; weights: string[]; publish_problems: string[]; archived: boolean;
 }
 interface FoodDetail extends FoodRow {
   short_description: string; description: string; conservation: string; composition: string; nutrition: string;
@@ -119,6 +119,16 @@ function Formulas({ data, q, setQ, loading, reload }: { data: FoodList; q: strin
     sel.clear();
     reload();
   }, 'Disponibilidade atualizada');
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const remove = () => run(async () => {
+    const r = await adminApi.post<{ deleted: { name: string }[]; archived: { name: string }[] }>('/food/remove/', { ids: sel.selected });
+    toast(r.archived.length
+      ? `${r.deleted.length} excluída(s). ${r.archived.length} com venda ou abastecimento foi(ram) arquivada(s): saíram da loja e os pedidos antigos continuam intactos.`
+      : `${r.deleted.length} ração(ões) excluída(s).`);
+    setConfirmRemove(false);
+    sel.clear();
+    reload();
+  });
   const importCatalog = () => run(async () => {
     const r = await adminApi.post<{ products_created: number; skus_created: number }>('/food/import/');
     toast(`Catálogo inicial: ${r.products_created} fórmulas e ${r.skus_created} pesos criados em rascunho.`);
@@ -146,6 +156,10 @@ function Formulas({ data, q, setQ, loading, reload }: { data: FoodList; q: strin
         {(data.can.catalog || data.can.commercial) && <>
           <Btn size="sm" busy={busy} onClick={() => availability('available')}>Confirmar disponível</Btn>
           <Btn size="sm" busy={busy} onClick={() => availability('unavailable')}>Indisponível</Btn></>}
+        {data.can.catalog && (confirmRemove
+          ? <><Btn size="sm" variant="danger" busy={busy} onClick={remove}>Confirmar exclusão de {sel.selected.length}</Btn>
+            <Btn size="sm" variant="ghost" onClick={() => setConfirmRemove(false)}>Cancelar</Btn></>
+          : <Btn size="sm" variant="danger" onClick={() => setConfirmRemove(true)}>Excluir</Btn>)}
       </BulkBar>
       <Card className="adm-section" flush>
         {!rows.length ? (
@@ -163,8 +177,8 @@ function Formulas({ data, q, setQ, loading, reload }: { data: FoodList; q: strin
                 <td>{p.sellable_variations ? <Badge tone="ok">{p.sellable_variations} vendável(is)</Badge> : null}{' '}
                   {p.unavailable_variations ? <Badge tone="warn">{p.unavailable_variations} indisponível(is)</Badge> : null}{' '}
                   {p.stale_variations ? <Badge tone="info">confirmar de novo</Badge> : null}</td>
-                <td>{p.published ? <Badge tone="ok">Publicada</Badge> : <Badge tone="warn">Rascunho</Badge>}
-                  {!p.published && p.publish_problems.length > 0 && <span className="adm-cell-sub">{p.publish_problems.length} pendência(s) para publicar</span>}</td>
+                <td>{p.published ? <Badge tone="ok">Publicada</Badge> : p.archived ? <Badge>Arquivada</Badge> : <Badge tone="warn">Rascunho</Badge>}
+                  {!p.published && !p.archived && p.publish_problems.length > 0 && <span className="adm-cell-sub">{p.publish_problems.length} pendência(s) para publicar</span>}</td>
               </tr>))}</tbody>
           </table></div>
         )}
@@ -228,11 +242,18 @@ function FoodDrawer({ id, lookups, can, onClose, onCreated }: { id: number | 'ne
     setNewWeight('');
     reload();
   }, 'Peso adicionado');
+  const { toast } = useAdmin();
+  const removeFood = () => run(async () => {
+    const r = await adminApi.del<RemoveResult>(`/food/${id}/`);
+    toast(r.message);
+    onClose();
+  });
   const addPhotos = (files: FileList | null) => files && run(async () => { await uploadProductImages(id as number, Array.from(files)); reload(); }, 'Foto enviada');
 
   return (
     <Drawer open xl title={id === 'new' ? 'Nova fórmula' : data?.name || 'Ração'} onClose={onClose}
       footer={<>
+        {data && can.catalog && <ConfirmDelete label="Excluir ração" busy={busy} onConfirm={removeFood} />}
         {data && can.publish && (data.published
           ? <Btn busy={busy} onClick={() => publish(false)}>Despublicar</Btn>
           : <Btn variant="primary" busy={busy} disabled={data.publish_problems.length > 0} onClick={() => publish(true)}>Publicar na loja</Btn>)}
@@ -302,6 +323,12 @@ function SkuCard({ sku, lookups, can, onChange }: { sku: FoodSku; lookups: FoodL
   const dirty = Object.keys(f).length > 0;
   const save = () => run(async () => { await adminApi.patch(`/food/skus/${sku.id}/`, f); setF({}); onChange(); }, `${sku.code} salvo`);
   const status = (st: string) => run(async () => { await adminApi.post('/food/availability/', { sku_ids: [sku.id], status: st }); onChange(); }, 'Disponibilidade atualizada');
+  const { toast } = useAdmin();
+  const remove = () => run(async () => {
+    const r = await adminApi.del<RemoveResult>(`/food/skus/${sku.id}/`);
+    toast(r.message);
+    onChange();
+  });
   const saveOffer = () => offer && run(async () => {
     if (offer.id) await adminApi.patch(`/food/skus/${sku.id}/offers/${offer.id}/`, offer);
     else await adminApi.post(`/food/skus/${sku.id}/offers/`, offer);
@@ -379,6 +406,7 @@ function SkuCard({ sku, lookups, can, onChange }: { sku: FoodSku; lookups: FoodL
       <div className="adm-row">
         {can.commercial && !offer && <Btn size="sm" onClick={() => setOffer({ lead_time_value: 72, lead_time_unit: 'hours', lead_time_business: true, available: true })}>Adicionar fornecedor</Btn>}
         <span className="adm-spacer" />
+        {can.catalog && <ConfirmDelete label="Excluir peso" busy={busy} onConfirm={remove} />}
         {dirty && <Btn size="sm" variant="primary" busy={busy} onClick={save}>Salvar peso</Btn>}
       </div>
     </Card>

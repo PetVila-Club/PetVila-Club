@@ -168,6 +168,7 @@ urlpatterns = [
     path("food/", food_admin.food_list, name="admin-food"),
     path("food/publish/", food_admin.food_publish, name="admin-food-publish"),
     path("food/import/", food_admin.food_import, name="admin-food-import"),
+    path("food/remove/", food_admin.food_remove, name="admin-food-remove"),
     path("food/availability/", food_admin.food_availability, name="admin-food-availability"),
     path("food/supply/", food_admin.supply_list, name="admin-food-supply"),
     path("food/supply/bulk-request/", food_admin.supply_bulk_request, name="admin-food-supply-bulk"),
