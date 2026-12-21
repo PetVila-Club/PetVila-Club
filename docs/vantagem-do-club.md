@@ -21,7 +21,7 @@ Club, inspirado (não copiado) na calculadora do clube de descontos da Petlove. 
 - **Frete**: só conta com regra de frete grátis ativa **"só membros do Club"** (Configurações › Frete). Valor por pedido:
   média do frete cotado dos pedidos pagos dos últimos 90 dias (com 5 ou mais), senão o valor fixo (vazio = frete de
   reserva). O limite "frete cotado até" da regra corta o valor.
-- **Box**: soma na loja dos produtos do box (mesma conta de Financeiro › Preço dos boxes › Valor na loja) menos a
+- **Box**: soma na loja dos produtos do box no preço de membro (coluna "Membro" do card Financeiro › Preço dos boxes › Valor do box na loja) menos a
   mensalidade da modalidade escolhida, vezes o número de cães. Só entra se for positivo.
 - No pedido, o servidor reaplica as regras de frete grátis à mesma cotação com o "outro lado" (membro/não membro),
   sem chamar o Melhor Envio de novo (`apps/orders/delivery.price_for`). O quote devolve `club_advantage`.

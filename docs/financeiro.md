@@ -111,19 +111,19 @@ Simular nunca muda preço, custo ou assinatura.
 - Cupom continua somando com promoção na loja avulsa (regra de cupom não mudou).
 - Todas as modalidades cobram mês a mês no Asaas; antecipação e parcelamento são só hipóteses do simulador.
 
-## Valor do box na loja e exclusividades (17/12/2026)
+## Valor do box na loja e exclusividades (17/12/2026, revisto em 21/12/2026)
 
-- **Regra**: a soma, na loja, dos produtos de um box (no preço que o assinante vê: preço de membro, sem promoção) tem que
-  ficar pelo menos X% acima do preço do box. X fica em Financeiro › Preço dos boxes › "Valor na loja" (padrão 30%,
-  `box_value_premium_bp`). Código em `apps/backoffice/box_value.py`.
-- Preço do box usado na comparação (18/12/2026, `box_value_basis`, no mesmo botão "Valor na loja"): padrão a modalidade
-  mais barata por mês entre as ligadas na loja; dá para fixar Mensal/Trimestral/Semestral/Anual ou desligar a regra
-  (a soma na loja continua aparecendo, sem alertas nem selo "box abaixo da regra"). Mudança fica na auditoria.
-- Produtos de cada vaga: os mesmos do custo do box (escolhidos com estoque > em estoque > cadastro). Valor da vaga = média
-  dos preços × quantidade. Exclusivo do box não tem preço na loja e fica fora da soma.
-- Preço dos boxes mostra o card "Valor do box na loja" e alerta; Preço dos produtos marca os produtos dos boxes, tem o
-  filtro "Produtos dos boxes fora da regra" e, na simulação, mostra como o box fica e o preço mínimo ("Usar no preço").
-  A sugestão é subir todos os produtos do box na mesma proporção. Nada muda sozinho: o preço muda por proposta.
+- **Só informação, sem meta (Felipe, 21/12/2026)**. A regra de 17/12 (soma na loja X% acima do box, com alerta "box
+  abaixo da regra" nos produtos) saiu: o box tem serviço embutido (curadoria, surpresa, entrega) e quem compra avulso
+  paga frete, então o preço de cada produto segue só a margem da categoria. Os settings `box_value_premium_bp` e
+  `box_value_basis` não são mais lidos. Código em `apps/backoffice/box_value.py`.
+- **Conta**: produtos de cada vaga = os mesmos do custo do box (escolhidos com estoque > em estoque > cadastro); valor
+  da vaga = média dos preços × quantidade; exclusivo do box fica fora. **Avulso** = preço público sem promoção + frete
+  médio cotado dos pedidos pagos (90 dias, mínimo 5 pedidos; senão o frete de reserva). **Membro** = preço de membro sem
+  promoção, sem frete (é a soma que a Vantagem do Club usa). **Box** = preço do Mensal.
+- Preço dos boxes mostra o card "Valor do box na loja" (avulso e membro por vaga, frete, total e % vs. box) e o resumo
+  "Avulso na loja" em cada box. Preço dos produtos só diz em quais boxes o produto entra (filtro "Produtos dos boxes")
+  e, na simulação, mostra como ficariam os totais do box com o preço novo. Nada disso gera alerta.
 - **Disponibilidade do SKU** (Produtos › SKU): Loja e boxes, Só loja, Exclusivo do box (aparece no catálogo com selo
   "Só no box" e "Assine o Club", sem preço e sem venda) e Exclusivo para membros (todos veem com selo; quem não é membro
   vê "Torne-se membro"; o checkout recusa para não membro). Exclusivo para membros também entra nos boxes.
