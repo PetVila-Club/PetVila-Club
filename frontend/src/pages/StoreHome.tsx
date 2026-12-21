@@ -1,11 +1,11 @@
 import { Link } from 'react-router-dom';
-import type { CommunityMediaResponse, Department, ProductSummary } from '../api/types';
+import type { Department, ProductSummary } from '../api/types';
 import { DogArt } from '../components/Brand';
 import { CampaignCarousel } from '../components/CampaignCarousel';
 import { CategoryArt } from '../components/CategoryArt';
 import { ProductRow } from '../components/Cards';
 import { ClubBand } from '../components/Club';
-import { CommunityCarousel } from '../components/CommunityCarousel';
+import { CommunityArt } from '../components/CommunityCarousel';
 import { Alert, Spinner } from '../components/common';
 import { departmentOf, hueFor, inDepartment } from '../lib/departments';
 import { useApi } from '../lib/useApi';
@@ -21,8 +21,6 @@ const QUESTIONS = [
 export default function StoreHome() {
   const products = useApi<ProductSummary[]>('/catalog/products/');
   const departments = useApi<Department[]>('/catalog/departments/');
-  const moments = useApi<CommunityMediaResponse>('/community/media/?placement=home');
-  const momentItems = moments.data?.items || [];
   const all = products.data || [];
   const pool = [...all].filter((p) => p.sellable && departmentOf(p))
     .sort((a, b) => Number(b.from_member_price_cents !== null) - Number(a.from_member_price_cents !== null));
@@ -61,9 +59,7 @@ export default function StoreHome() {
 
       <section className="vila-manifesto" aria-labelledby="manifesto-title">
         <div className="wrap vila-manifesto__grid">
-          {momentItems.length > 0
-            ? <div className="vila-manifesto__art vila-manifesto__art--moments"><CommunityCarousel items={momentItems} /></div>
-            : <div className="vila-manifesto__art" aria-hidden="true"><span className="vila-manifesto__halo" /><DogArt /><span className="vila-manifesto__stamp">Mais carinho<br />na rotina. ♡</span></div>}
+          <CommunityArt fallback={<div className="vila-manifesto__art" aria-hidden="true"><span className="vila-manifesto__halo" /><DogArt /><span className="vila-manifesto__stamp">Mais carinho<br />na rotina. ♡</span></div>} />
           <div className="vila-manifesto__copy"><p className="vila-label">É sobre viver junto</p><h2 id="manifesto-title">Pra brincar.<br />Pra cuidar.<br /><span>Pra fazer parte.</span></h2><p>Tem cuidado nos pequenos detalhes. No brinquedo favorito, no snack depois do passeio e em cada escolha que faz bem à rotina.</p><Link to="/loja" className="btn vila-button">Encontre o próximo favorito <span aria-hidden="true">↗</span></Link></div>
         </div>
       </section>

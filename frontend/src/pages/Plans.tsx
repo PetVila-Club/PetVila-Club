@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { Plan } from '../api/types';
 import { SectionBanners } from '../components/CampaignCarousel';
+import { CommunityBand } from '../components/CommunityCarousel';
 import { PageHero } from '../components/PageHero';
 import { FAQ, FaqList } from './Static';
 import { COMMITMENT_LABEL, money } from '../lib/format';
@@ -13,6 +14,7 @@ import { ClubCalculator, useClubAdvantage } from '../components/ClubCalculator';
 import { JoinVila } from '../components/JoinVila';
 import { statusFor, useClubStatus } from '../lib/club';
 import { CURADORIA, HOW_IT_WORKS } from './club-content';
+import './home.css';
 import './unified.css';
 
 /** /club: página do Club (planos, como funciona, curadoria, valores, FAQ) com o CTA pelo estado real das vagas. */
@@ -68,6 +70,8 @@ export default function Plans() {
       <p>{CURADORIA.intro}</p>
       <p>{CURADORIA.support}</p>
     </section>
+    <CommunityBand id="club-vila" label="Quem já faz parte" title={<>Todo mês,<br /><span>um momento novo.</span></>}
+      text="Fotos de quem recebe o box em casa. É a Vila de verdade, com os cães de verdade." />
     {status && (
       <div className="wrap uh-section">
         {closed
