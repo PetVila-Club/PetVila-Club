@@ -25,7 +25,7 @@ const LABELS: Record<string, string> = {
   support_sla_hours: 'Prazo de retorno do atendimento (horas)',
   subscriber_price_enabled: 'Aplicar preço de membro a assinantes em dia',
   payment_fee_rate: 'Taxa média do meio de pagamento',
-  low_stock_threshold: 'Estoque baixo abaixo de (unidades)',
+  low_stock_threshold: 'Estoque baixo: até quantas unidades',
   originals_enabled: 'PetVila Originals ligados',
   melhorenvio_quote_enabled: 'Frete pelo Melhor Envio no checkout',
   melhorenvio_handling_days: 'Dias de separação somados ao prazo do frete',
@@ -111,6 +111,7 @@ function SettingEditor({ s, onDone }: { s: SettingRow; onDone: () => void }) {
 }
 
 function SettingsTab({ only }: { only?: string[] }) {
+  const { reloadLookups } = useAdmin();
   const { data, error, reload } = useAdminApi<{ settings: SettingRow[]; can_edit: boolean }>('/admin/settings/');
   const [edit, setEdit] = useState<string | null>(null);
   return (
@@ -121,7 +122,7 @@ function SettingsTab({ only }: { only?: string[] }) {
           <tbody>{data.settings.filter((s) => (only ? only.includes(s.key) : !PAYMENT_KEYS.includes(s.key) && !DELIVERY_KEYS.includes(s.key))).map((s) => (
             <tr key={s.key}>
               <td className="adm-cell-title">{LABELS[s.key] || s.key}<div className="adm-cell-sub">{s.description}</div></td>
-              <td>{edit === s.key ? <SettingEditor s={s} onDone={() => { setEdit(null); reload(); }} /> : <>{show(s)} {s.customized && <Badge tone="info">ajustado</Badge>}</>}</td>
+              <td>{edit === s.key ? <SettingEditor s={s} onDone={() => { setEdit(null); reload(); reloadLookups(); }} /> : <>{show(s)} {s.customized && <Badge tone="info">ajustado</Badge>}</>}</td>
               <td className="r">{data.can_edit && edit !== s.key && <Btn size="sm" onClick={() => setEdit(s.key)}>Alterar</Btn>}</td>
             </tr>))}</tbody>
         </table></div>

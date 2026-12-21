@@ -53,7 +53,7 @@ export function centsToInput(c: number | null | undefined): string {
 
 /* ------------------------------------------------------------------ contexto */
 
-export interface AdminCtx { me: AdminMe; lookups: Lookups | null; toast: (msg: string, tone?: 'ok' | 'error') => void }
+export interface AdminCtx { me: AdminMe; lookups: Lookups | null; reloadLookups: () => void; toast: (msg: string, tone?: 'ok' | 'error') => void }
 export const AdminContext = createContext<AdminCtx | null>(null);
 export function useAdmin(): AdminCtx {
   const ctx = useContext(AdminContext);

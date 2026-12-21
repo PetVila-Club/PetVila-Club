@@ -47,6 +47,26 @@ def test_dashboard_shape(auth, staff):
     assert [m["code"] for m in data["mix"]]  # boxes ativos
 
 
+def test_low_stock_follows_setting(auth, staff):
+    """Configurações › Estoque baixo: o Resumo e a lista de Produtos usam o número configurado, não um 5 fixo."""
+    from apps.core.models import OperationalSetting
+    from apps.inventory.models import StockLevel
+
+    s = sku("bolinha-vila")
+    StockLevel.objects.filter(sku=s).update(physical=3, reserved=0, quarantine=0)
+    client = auth(staff["gestor"])
+    assert client.get("/api/v1/admin/lookups/").json()["low_stock_threshold"] == 5
+    assert s.pk in [r["sku_id"] for r in client.get("/api/v1/admin/dashboard/").json()["low_stock"]]
+
+    OperationalSetting.objects.update_or_create(key="low_stock_threshold", defaults={"value": 1})
+    assert client.get("/api/v1/admin/lookups/").json()["low_stock_threshold"] == 1
+    assert s.pk not in [r["sku_id"] for r in client.get("/api/v1/admin/dashboard/").json()["low_stock"]]
+
+    # 0 vale (só os zerados), em vez de voltar para 5
+    OperationalSetting.objects.update_or_create(key="low_stock_threshold", defaults={"value": 0})
+    assert client.get("/api/v1/admin/lookups/").json()["low_stock_threshold"] == 0
+
+
 def test_coupon_discount_is_server_side_and_reported(auth, api, tutor, staff):
     Coupon.objects.create(code="vila10", kind="percent", percent_bp=1000, max_uses_per_customer=1)
     client = auth(tutor)

@@ -14,7 +14,7 @@ from datetime import date, timedelta
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from apps.core.services import get_setting
+from apps.core.services import get_setting, low_stock_threshold
 
 from .fincalc import apply_rate, ratio, round_cents, split_proportional
 from .models import Campaign, CostItem, month_start
@@ -727,11 +727,12 @@ def dashboard(months: int = 12) -> dict:
 
     from apps.inventory.models import StockLevel
 
-    low_stock = [
+    threshold = low_stock_threshold()
+    low_stock = sorted((
         {"sku_id": lv.sku_id, "sku_code": lv.sku.code, "name": lv.sku.display_name, "available": lv.available}
-        for lv in StockLevel.objects.select_related("sku__product").filter(sku__is_active=True).order_by("physical")[:200]
-        if lv.available <= int(get_setting("low_stock_threshold", 5) or 5)
-    ][:8]
+        for lv in StockLevel.objects.select_related("sku__product").filter(sku__is_active=True, sku__product__is_active=True)
+        if lv.available <= threshold
+    ), key=lambda r: r["available"])[:8]
 
     recent_orders = [
         {"id": o.pk, "number": o.number, "customer": o.user.full_name or o.user.email, "status": o.status,

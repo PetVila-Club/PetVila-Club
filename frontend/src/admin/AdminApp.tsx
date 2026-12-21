@@ -214,18 +214,22 @@ export default function AdminApp() {
     };
   }, []);
 
+  const reloadLookups = useCallback(() => {
+    adminApi.get<Lookups>('/lookups/').then(setLookups).catch(() => undefined);
+  }, []);
+
   const loadMe = useCallback(async () => {
     try {
       const data = await adminApi.get<AdminMe>('/me/');
       setMe(data);
-      adminApi.get<Lookups>('/lookups/').then(setLookups).catch(() => undefined);
+      reloadLookups();
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) adminSession.tokens.clear();
       setMe(null);
     } finally {
       setChecking(false);
     }
-  }, []);
+  }, [reloadLookups]);
 
   useEffect(() => { if (checking) loadMe(); }, [checking, loadMe]);
 
@@ -241,7 +245,7 @@ export default function AdminApp() {
   if (!me) return <AdminLogin onSignedIn={loadMe} />;
 
   return (
-    <AdminContext.Provider value={{ me, lookups, toast }}>
+    <AdminContext.Provider value={{ me, lookups, reloadLookups, toast }}>
       <div className={`adm adm-shell ${menuOpen ? 'is-menu-open' : ''}`}>
         <aside className="adm-side">
           <div className="adm-side__brand">

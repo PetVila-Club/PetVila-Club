@@ -20,7 +20,7 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
     "support_sla_hours": (48, "VIL-03: prazo de primeiro retorno do atendimento"),
     "subscriber_price_enabled": (True, "LOJ-02: aplicar preço de assinante para assinatura ativa e adimplente"),
     "payment_fee_rate": (0.035, "Gestão: taxa média do provedor de pagamento usada enquanto não há valor líquido real"),
-    "low_stock_threshold": (5, "Gestão: unidades disponíveis abaixo das quais o SKU aparece como estoque baixo"),
+    "low_stock_threshold": (5, "Gestão: o SKU aparece como estoque baixo quando tem esta quantidade disponível ou menos"),
     "food_recurring_discount_rate": (0.10, "Ração recorrente: desconto sobre o preço da ração quando o cliente escolhe "
                                            "receber todo mês (0,10 = 10%). Vale para novas recorrências; as já "
                                            "contratadas mantêm o valor aceito."),
@@ -95,6 +95,14 @@ def get_setting(key: str, default: Any = None) -> Any:
         if key in DEFAULT_SETTINGS:
             return DEFAULT_SETTINGS[key][0]
         return default
+
+
+def low_stock_threshold() -> int:
+    """Configurações › Estoque baixo: SKU com até este número de unidades disponíveis aparece como estoque baixo."""
+    try:
+        return max(0, int(get_setting("low_stock_threshold")))
+    except (TypeError, ValueError):
+        return int(DEFAULT_SETTINGS["low_stock_threshold"][0])
 
 
 def ensure_default_settings() -> None:
