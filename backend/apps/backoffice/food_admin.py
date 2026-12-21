@@ -118,6 +118,7 @@ def _product_dict(p: Product, *, full=False, items=None, units=1.0, show_cost=Fa
         "published": p.is_active, "picture": p.picture, "life_stages": food.life_stages, "sizes": food.sizes,
         "breed": food.breed, "features": food.features,
         "variations": len(skus), "active_variations": len(active),
+        "archived": not p.is_active and bool(skus) and not active,
         "sellable_variations": sum(1 for s in active if s.is_sellable()),
         "unavailable_variations": sum(1 for s in active if s.on_demand and not s.on_demand_ready()),
         "stale_variations": sum(1 for s in active if _stale(s)),
@@ -286,9 +287,36 @@ def _detail(pk: int, user) -> dict:
     return out
 
 
-@api_view(["GET", "PATCH"])
+# Fornecedor do peso e histórico de custo manual são configuração da ração, não venda: somem junto com o SKU.
+FOOD_CONFIG = ("purchasing.supplierproductlink", "purchasing.skucostchange")
+
+
+def _remove_food(product: Product, user) -> dict:
+    """Ração nunca vendida (sem pedido, assinatura, abastecimento, nota de compra): apaga de vez, com fotos, ficha e
+    fornecedores. Com histórico: arquiva (sai da loja, pesos inativos), como em Produtos (LOJ-01)."""
+    from .catalog import remove_product
+
+    return remove_product(product, user, FOOD_CONFIG)
+
+
+@api_view(["POST"])
+def food_remove(request):
+    """Exclui várias fórmulas: {"ids": [...]}. Cada uma é apagada ou arquivada conforme o histórico."""
+    require_role(request.user, *CATALOG)
+    deleted, archived = [], []
+    for p in Product.objects.filter(pk__in=request.data.get("ids") or [], food__isnull=False):
+        pk, name = p.pk, p.name
+        r = _remove_food(p, request.user)
+        (deleted if r["result"] == "deleted" else archived).append({"id": pk, "name": name, "message": r["message"]})
+    return Response({"deleted": deleted, "archived": archived})
+
+
+@api_view(["GET", "PATCH", "DELETE"])
 def food_detail(request, pk: int):
     require_role(request.user, *VIEW)
+    if request.method == "DELETE":
+        require_role(request.user, *CATALOG)
+        return Response(_remove_food(get_object_or_404(Product, pk=pk, food__isnull=False), request.user))
     if request.method == "PATCH":
         require_role(request.user, *CATALOG)
         product = get_object_or_404(Product.objects.select_related("food"), pk=pk, food__isnull=False)
@@ -403,10 +431,17 @@ def food_sku_create(request, pk: int):
     return Response(_detail(pk, request.user), status=201)
 
 
-@api_view(["PATCH"])
+@api_view(["PATCH", "DELETE"])
 def food_sku(request, sku_id: int):
     require_role(request.user, *CATALOG, *COMMERCIAL)
     sku = get_object_or_404(SKU.objects.select_related("product"), pk=sku_id, product__food__isnull=False)
+    if request.method == "DELETE":
+        require_role(request.user, *CATALOG)
+        from .catalog import remove_sku
+
+        product_id = sku.product_id
+        result = remove_sku(sku, request.user, FOOD_CONFIG)
+        return Response({**result, "detail": _detail(product_id, request.user)})
     with transaction.atomic():
         _apply_sku(sku, request.data, request.user)
         sku.save()

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type CategoryOption, type Lookups, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
-import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
+import { Badge, BulkBar, Btn, Card, ConfirmDelete, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
 /** Frequências da ração recorrente (dias). 14 = quinzenal no Asaas (cobra a cada 14 dias). */
 const FOOD_FREQS: [number, string][] = [[14, 'Quinzenal (a cada 14 dias)'], [30, 'Todo mês'], [60, 'A cada 60 dias']];
@@ -265,17 +265,6 @@ function StockCell({ sku, onSaved }: { sku: AdminSKU; onSaved: () => void }) {
 }
 
 /** Botão que pede um segundo clique antes de excluir. */
-function ConfirmDelete({ label, onConfirm, busy }: { label: string; onConfirm: () => void; busy?: boolean }) {
-  const [armed, setArmed] = useState(false);
-  if (!armed) return <Btn size="sm" variant="danger" onClick={() => setArmed(true)}>{label}</Btn>;
-  return (
-    <span className="adm-row">
-      <Btn size="sm" variant="danger" busy={busy} onClick={onConfirm}>Confirmar exclusão</Btn>
-      <Btn size="sm" variant="ghost" onClick={() => setArmed(false)}>Cancelar</Btn>
-    </span>
-  );
-}
-
 function ProductDrawer({ product, onClose, onChanged, onPurge }: {
   product: Partial<AdminProduct> | null; onClose: () => void; onChanged: () => void; onPurge?: (id: number) => void;
 }) {

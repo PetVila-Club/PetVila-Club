@@ -366,3 +366,39 @@ def test_recurring_food_cycle_uses_stock_bought_ahead_or_supply(seeded, staff, c
     logistics.create_shipment_for_food_cycle(c2)
     assert not SupplyRequest.objects.filter(food_cycle=c2).exists()
     assert StockLevel.objects.get(sku=small).reserved == 1
+
+
+def test_delete_food_without_sales_even_with_supplier_and_photos(auth, staff, catalog, supplier):
+    """Ração cadastrada e nunca vendida sai de vez, com ficha, pesos e fornecedores (pedido do Felipe, 21/12/2026)."""
+    ready(catalog, supplier, staff["gestor"])
+    on_demand.set_published(catalog, False, staff["gestor"])
+    small = catalog.skus.order_by("net_weight_g").first()
+    gestor = auth(staff["gestor"])
+    assert auth(staff["atendimento"]).delete(f"{ADMIN}/skus/{small.pk}/").status_code == 403
+    # Um peso só.
+    r = gestor.delete(f"{ADMIN}/skus/{small.pk}/").json()
+    assert r["result"] == "deleted" and len(r["detail"]["skus"]) == 1
+    assert not SKU.objects.filter(pk=small.pk).exists()
+    # A fórmula inteira.
+    pk = catalog.pk
+    assert auth(staff["atendimento"]).delete(f"{ADMIN}/{pk}/").status_code == 403
+    r = gestor.delete(f"{ADMIN}/{pk}/").json()
+    assert r["result"] == "deleted"
+    assert not Product.objects.filter(pk=pk).exists() and not SKU.objects.filter(product_id=pk).exists()
+    assert not supplier.product_links.exists()
+
+
+def test_delete_food_with_sale_archives_and_bulk_remove(api, auth, tutor, staff, catalog, supplier):
+    small, _ = ready(catalog, supplier, staff["gestor"])
+    client = auth(tutor)
+    items = [{"sku_id": small.pk, "quantity": 1}]
+    checkout(client, tutor, items, quote(client, items)["total_cents"])
+    other = Product.objects.get(food__source_code="RAC-RC-02")
+    r = auth(staff["operacao"]).post(f"{ADMIN}/remove/", {"ids": [catalog.pk, other.pk]}, format="json").json()
+    assert [x["id"] for x in r["deleted"]] == [other.pk]
+    assert [x["id"] for x in r["archived"]] == [catalog.pk]
+    catalog.refresh_from_db()
+    assert not catalog.is_active and not catalog.skus.filter(is_active=True).exists()
+    assert Order.objects.filter(lines__sku=small).exists()  # pedido intacto
+    row = next(p for p in auth(staff["gestor"]).get(f"{ADMIN}/").json()["products"] if p["id"] == catalog.pk)
+    assert row["archived"] is True

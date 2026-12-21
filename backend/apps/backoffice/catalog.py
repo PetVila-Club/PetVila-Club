@@ -20,11 +20,15 @@ FRIENDLY = {"orders.orderline": "pedidos", "curation.kitline": "boxes montados",
             "subscriptions.subscription": "assinaturas de ração", "logistics.shipmentline": "envios"}
 
 
-def sku_history(sku: SKU) -> list[str]:
-    """Onde o SKU já foi usado (fora do próprio estoque). Lista vazia = pode apagar."""
+def sku_history(sku: SKU, ignore: tuple[str, ...] = ()) -> list[str]:
+    """Onde o SKU já foi usado (fora do próprio estoque). Lista vazia = pode apagar.
+
+    ignore: rótulos de modelos (ex.: "purchasing.supplierproductlink") que são só configuração do SKU e somem junto
+    com ele (CASCADE), então não contam como histórico.
+    """
     found = []
     for rel in SKU._meta.related_objects:
-        if rel.related_model in STOCK_MODELS or rel.many_to_many:
+        if rel.related_model in STOCK_MODELS or rel.many_to_many or rel.related_model._meta.label_lower in ignore:
             continue
         if rel.related_model.objects.filter(**{rel.field.name: sku}).exists():
             meta = rel.related_model._meta
@@ -55,8 +59,8 @@ def _archive_sku(sku: SKU) -> None:
             getattr(sku, rel.get_accessor_name()).clear()
 
 
-def remove_sku(sku: SKU, actor) -> dict:
-    history = sku_history(sku)
+def remove_sku(sku: SKU, actor, ignore: tuple[str, ...] = ()) -> dict:
+    history = sku_history(sku, ignore)
     if not history:
         try:
             with transaction.atomic():
@@ -73,9 +77,9 @@ def remove_sku(sku: SKU, actor) -> dict:
                        "saiu da loja e do box, e os pedidos antigos continuam intactos."}
 
 
-def remove_product(product: Product, actor) -> dict:
+def remove_product(product: Product, actor, ignore: tuple[str, ...] = ()) -> dict:
     skus = list(product.skus.select_related("stock"))
-    history = sorted({h for s in skus for h in sku_history(s)})
+    history = sorted({h for s in skus for h in sku_history(s, ignore)})
     if not history:
         try:
             with transaction.atomic():
