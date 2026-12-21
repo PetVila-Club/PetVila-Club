@@ -11,7 +11,7 @@ const FREQ_SHORT: Record<number, string> = { 14: 'quinzenal', 30: 'mensal', 60: 
 interface Row {
   sku_id: number; code: string; name: string; product_id: number; section: string; list_price_cents: number;
   member_price_cents: number; recurring_price_cents: number; recurring_member_price_cents: number; cost_cents: number;
-  recurring_margin: number | null; recurring_member_margin: number | null; frequencies?: number[];
+  recurring_margin: number | null; recurring_member_margin: number | null; frequencies?: number[]; below_cost?: boolean;
 }
 interface Data {
   discount_rate: number; with_member_price: boolean; max_rate: number; can_edit: boolean; skus: Row[];
@@ -89,7 +89,7 @@ export default function RecurringFood() {
             </tr></thead>
             <tbody>{data.skus.map((r) => (
               <tr key={r.sku_id}>
-                <td className="adm-cell-title">{r.name}<div className="adm-cell-sub">{r.code}{r.section ? ` · ${r.section}` : ''}{r.frequencies?.length ? ` · ${r.frequencies.map((f) => FREQ_SHORT[f] || `${f} dias`).join(', ')}` : ''}</div></td>
+                <td className="adm-cell-title">{r.name}{r.below_cost && <> <Badge tone="danger">abaixo do custo</Badge></>}<div className="adm-cell-sub">{r.code}{r.section ? ` · ${r.section}` : ''}{r.frequencies?.length ? ` · ${r.frequencies.map((f) => FREQ_SHORT[f] || `${f} dias`).join(', ')}` : ''}</div></td>
                 <td className="r adm-num">{fmt.money(r.list_price_cents)}</td>
                 <td className="r adm-num"><strong>{fmt.money(r.recurring_price_cents)}</strong></td>
                 <td className="r">{r.recurring_margin === null ? <span className="adm-muted">sem custo</span> : <Badge tone={marginTone(r.recurring_margin)}>{fmt.pct(r.recurring_margin, 0)}</Badge>}</td>

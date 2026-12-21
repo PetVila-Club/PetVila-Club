@@ -103,6 +103,29 @@ def recurring_eligible(sku: SKU) -> bool:
     return bool(sku.product.is_recurring_food and sku.price_cents)
 
 
+def recurring_price_from(full: int, base: int, *, rate: float | None = None, stack: bool | None = None) -> int:
+    """Preço recorrente a partir do preço cheio (`full`) e do preço que a pessoa pagaria hoje (`base`).
+
+    `rate` e `stack` simulam outro desconto de recorrência (tela de Rações); vazios, valem os de Configurações.
+    """
+    rate = recurring_discount_rate() if rate is None else rate
+    stack = bool(get_setting("food_recurring_discount_with_member_price")) if stack is None else stack
+    if base < full and not stack:
+        return min(base, full - round(full * rate))
+    return base - round(base * rate)
+
+
+def lowest_recurring_price(price_cents: int | None, member_price_cents: int | None, *, rate: float | None = None,
+                           stack: bool | None = None) -> int | None:
+    """O menor preço recorrente que alguém pode pagar por esta ração (visitante ou membro)."""
+    if not price_cents:
+        return None
+    options = [recurring_price_from(price_cents, price_cents, rate=rate, stack=stack)]
+    if member_price_cents and get_setting("subscriber_price_enabled"):
+        options.append(recurring_price_from(price_cents, min(member_price_cents, price_cents), rate=rate, stack=stack))
+    return min(options)
+
+
 def recurring_unit_price(sku: SKU, member: bool) -> int:
     """Preço unitário da ração quando vira pedido recorrente mensal.
 
@@ -110,11 +133,7 @@ def recurring_unit_price(sku: SKU, member: bool) -> int:
     de recorrência. Se o desconto não somar com o preço de membro, o membro paga o menor dos dois.
     """
     base = unit_price(sku, member, promo=False)  # promoção é da compra avulsa, não fica presa à recorrência
-    rate = recurring_discount_rate()
-    full = sku.price_cents or 0
-    if base < full and not get_setting("food_recurring_discount_with_member_price"):
-        return min(base, full - round(full * rate))
-    return base - round(base * rate)
+    return recurring_price_from(sku.price_cents or 0, base)
 
 
 @dataclass

@@ -32,6 +32,10 @@ class ProductImageInline(admin.TabularInline):
     fields = ["image", "position"]
 
 
+PRICE_READONLY = ["price_cents", "member_price_cents", "promo_price_cents", "promo_starts_at", "promo_ends_at",
+                  "min_price_cents"]
+
+
 class SKUInline(admin.StackedInline):
     model = SKU
     extra = 0
@@ -40,6 +44,8 @@ class SKUInline(admin.StackedInline):
               ("attributes_complete", "requires_refrigeration", "tracks_lots"), ("ncm", "fiscal_notes"),
               ("is_active", "sellable_in_store")]
     filter_horizontal = ["contains"]
+    # Preço só pelo /admin (validação de custo, propostas e auditoria). Decisão D7 do PDR de 21/12/2026.
+    readonly_fields = PRICE_READONLY
 
 
 @admin.register(Product)
@@ -60,6 +66,7 @@ class SKUAdmin(admin.ModelAdmin):
     search_fields = ["code", "product__name"]
     filter_horizontal = ["contains"]
     list_select_related = ["product", "stock"]
+    readonly_fields = PRICE_READONLY
 
     @admin.display(description="preço")
     def price(self, obj):

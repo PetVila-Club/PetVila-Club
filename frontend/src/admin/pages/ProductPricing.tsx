@@ -9,7 +9,9 @@ import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Kpi, Loading, MoneyInpu
 
 const LEVEL: Record<string, { tone: 'ok' | 'warn' | 'danger'; label: string }> = {
   ok: { tone: 'ok', label: 'Na meta' }, warn: { tone: 'warn', label: 'Abaixo da meta' }, danger: { tone: 'danger', label: 'Crítico' },
+  nodata: { tone: 'warn', label: 'Informação insuficiente' },
 };
+const BELOW_LABEL: Record<string, string> = { price_cents: 'público', member_price_cents: 'membro', promo_price_cents: 'promoção', recurring: 'recorrente' };
 const PRICE_LABEL: Record<string, string> = {
   price_cents: 'Preço público', member_price_cents: 'Preço de membro', promo_price_cents: 'Preço promocional',
   min_price_cents: 'Preço mínimo', promo_starts_at: 'Promoção a partir de', promo_ends_at: 'Promoção até',
@@ -43,7 +45,7 @@ export default function ProductPricing() {
             <Kpi label="Produtos" value={fmt.num(data.summary.skus)} hint={`meta padrão ${fmt.pct(data.targets.target_bp / 10000, 0)} · mínimo ${fmt.pct(data.targets.min_bp / 10000, 0)}`} />
             <Kpi label="Críticos" value={fmt.num(data.summary.danger)} hint="abaixo do custo, da margem mínima ou do piso" tone={data.summary.danger ? 'danger' : 'ok'} />
             <Kpi label="Abaixo da meta" value={fmt.num(data.summary.warn)} hint="preço público" tone={data.summary.warn ? 'warn' : 'ok'} />
-            <Kpi label="Propostas abertas" value={fmt.num(data.summary.pending)} hint={`${data.summary.promo} em promoção · ${data.summary.without_cost} sem custo`} />
+            <Kpi label="Propostas abertas" value={fmt.num(data.summary.pending)} hint={`${data.summary.promo} em promoção · ${data.summary.without_cost} sem custo${data.summary.below_cost ? ` · ${data.summary.below_cost} abaixo do custo` : ''}`} />
             <Kpi label="Produtos dos boxes" value={fmt.num(data.summary.in_boxes ?? 0)} hint="entram em algum box; o preço segue a margem da categoria" />
           </div>
 
@@ -65,6 +67,7 @@ export default function ProductPricing() {
               </select>
               <select value={filters.level} onChange={(e) => set('level', e.target.value)} aria-label="Situação">
                 <option value="">Todas as situações</option><option value="warn">Abaixo da meta ou crítico</option><option value="danger">Só críticos</option>
+                <option value="below_cost">Preço abaixo do custo</option><option value="nodata">Sem custo cadastrado</option>
               </select>
               <select value={filters.box} onChange={(e) => set('box', e.target.value)} aria-label="Boxes">
                 <option value="">Todos os produtos</option><option value="1">Produtos dos boxes</option>
@@ -97,6 +100,7 @@ export default function ProductPricing() {
                       <td className="r">{fmt.money(r.suggested_price_cents)}{r.floor_price_cents && <div className="adm-cell-sub">mín. {fmt.money(r.floor_price_cents)}</div>}</td>
                       <td>
                         <Badge tone={LEVEL[r.level].tone}>{LEVEL[r.level].label}</Badge>
+                        {!!r.below_cost?.length && <div><Badge tone="danger">abaixo do custo: {r.below_cost.map((k) => BELOW_LABEL[k] ?? k).join(', ')}</Badge></div>}
                         {r.pending_proposal && <div><Badge tone="info">proposta aberta</Badge></div>}
                         {r.alerts.filter((a) => a.level !== 'info').slice(0, 2).map((a) => <div key={a.text} className="adm-cell-sub">{a.text}</div>)}
                       </td>
@@ -146,6 +150,10 @@ function ProposalsCard({ list, onChanged }: { list: PriceProposalData[]; onChang
       note = window.prompt('Por que a proposta foi recusada?') || '';
       if (!note) return;
     }
+    if (verb === 'approve' && p.allows_loss) {
+      note = window.prompt('Esta proposta vende abaixo do custo. Por que você aprova?') || '';
+      if (!note) return;
+    }
     run(async () => { await adminApi.post(`/pricing/proposals/${p.id}/${verb}/`, { note }); onChanged(); }, label);
   };
   return (
@@ -167,7 +175,9 @@ function ProposalsCard({ list, onChanged }: { list: PriceProposalData[]; onChang
                   <td>{Object.keys(p.proposed).filter((k) => p.proposed[k] !== p.current[k]).map((k) => (
                     <div key={k} className="adm-cell-sub">{PRICE_LABEL[k] ?? k}: {fmtValue(k, p.current[k])} → <strong>{fmtValue(k, p.proposed[k])}</strong></div>
                   ))}</td>
-                  <td><div className="adm-cell-sub" style={{ maxWidth: 260 }}>{p.reason}</div>{p.decision_note && <div className="adm-cell-sub">Decisão: {p.decision_note}</div>}</td>
+                  <td><div className="adm-cell-sub" style={{ maxWidth: 260 }}>{p.reason}</div>
+                    {p.allows_loss && <div><Badge tone="danger">venda abaixo do custo</Badge><div className="adm-cell-sub" style={{ maxWidth: 260 }}>{p.loss_reason}</div></div>}
+                    {p.decision_note && <div className="adm-cell-sub">Decisão: {p.decision_note}</div>}</td>
                   <td><Badge tone={p.status === 'published' ? 'ok' : p.status === 'rejected' ? 'danger' : p.status === 'archived' ? '' : 'info'}>{p.status_label}</Badge></td>
                   <td className="r">
                     <span className="adm-row" style={{ justifyContent: 'flex-end', gap: '0.3rem' }}>
@@ -204,14 +214,17 @@ function SimulateDrawer({ row, paymentMethod, onClose, onSaved }: { row: Product
   const [sim, setSim] = useState<ProductSimulation | null>(null);
   const [reason, setReason] = useState('');
   const [submit, setSubmit] = useState(true);
+  const [allowLoss, setAllowLoss] = useState(false);
+  const [lossReason, setLossReason] = useState('');
   const [loadedFor, setLoadedFor] = useState<number | null>(null);
   if (row && loadedFor !== row.id) {
     setLoadedFor(row.id);
     setVals({ price_cents: row.price_cents, member_price_cents: row.member_price_cents, promo_price_cents: row.promo_price_cents,
       min_price_cents: row.min_price_cents, promo_starts_at: row.promo_starts_at, promo_ends_at: row.promo_ends_at });
-    setCost(row.cost_cents); setReason(''); setSim(null);
+    setCost(row.cost_cents); setReason(''); setSim(null); setAllowLoss(false); setLossReason('');
   }
-  const body = useMemo(() => vals && ({ ...vals, cost_cents: cost, payment_method: paymentMethod }), [vals, cost, paymentMethod]);
+  const body = useMemo(() => vals && ({ ...vals, cost_cents: cost, payment_method: paymentMethod, allow_loss: allowLoss }), [vals, cost, paymentMethod, allowLoss]);
+  const loss = !!sim?.below_cost?.length;
   useEffect(() => {
     if (!row || !body) return;
     let alive = true;
@@ -223,13 +236,13 @@ function SimulateDrawer({ row, paymentMethod, onClose, onSaved }: { row: Product
   const set = (k: keyof Vals, v: number | string | null) => setVals((cur) => (cur ? { ...cur, [k]: v } : cur));
   const changed = !!(row && vals && (Object.keys(vals) as (keyof Vals)[]).some((k) => (vals[k] ?? null) !== ((row as unknown as Vals)[k] ?? null)));
   const save = () => row && vals && run(async () => {
-    await adminApi.post('/pricing/proposals/', { sku: row.id, ...vals, reason, submit });
+    await adminApi.post('/pricing/proposals/', { sku: row.id, ...vals, reason, submit, allow_loss: loss && allowLoss, loss_reason: loss && allowLoss ? lossReason : '' });
     setLoadedFor(null); onSaved();
   }, submit ? 'Proposta enviada para revisão' : 'Proposta salva em rascunho');
 
   return (
     <Drawer open={!!row} wide title={row ? `Simular preço · ${row.name}` : ''} onClose={() => { setLoadedFor(null); onClose(); }}
-      footer={<><Btn onClick={onClose}>Fechar</Btn><Btn variant="primary" busy={busy} disabled={!changed || !reason.trim() || !!sim?.errors.length} onClick={save}>Enviar proposta</Btn></>}>
+      footer={<><Btn onClick={onClose}>Fechar</Btn><Btn variant="primary" busy={busy} disabled={!changed || !reason.trim() || !!sim?.errors.length || (loss && allowLoss && !lossReason.trim())} onClick={save}>Enviar proposta</Btn></>}>
       {row && vals && (
         <>
           <div className="adm-form">
@@ -256,6 +269,16 @@ function SimulateDrawer({ row, paymentMethod, onClose, onSaved }: { row: Product
                 </div>
               ))}
               {sim.errors.map((e) => <div key={e} className="adm-callout adm-callout--danger" style={{ marginBottom: '0.4rem' }}>{e}</div>)}
+              {(sim.warnings ?? []).map((w) => <div key={w} className="adm-callout adm-callout--warn" style={{ marginBottom: '0.4rem' }}>{w}</div>)}
+              {loss && (
+                <div className="adm-callout adm-callout--danger" style={{ marginBottom: '0.4rem' }}>
+                  <label><input type="checkbox" checked={allowLoss} onChange={(e) => setAllowLoss(e.target.checked)} /> <strong>Venda abaixo do custo (campanha)</strong></label>
+                  <div className="adm-cell-sub">{sim.below_cost!.map((b) => `${b.label}: ${fmt.money(b.price_cents)}`).join(' · ')} · custo {fmt.money(sim.cost_cents)}.
+                    {' '}Só vale com justificativa e aprovação do gestor, e fica registrado na auditoria.</div>
+                  {allowLoss && <input style={{ marginTop: '0.4rem', width: '100%' }} value={lossReason} onChange={(e) => setLossReason(e.target.value)}
+                    placeholder="Por que vender abaixo do custo? Ex.: campanha de aquisição de dezembro, até 31/12" />}
+                </div>
+              )}
               <div className="adm-table-wrap">
                 <table className="adm-table">
                   <thead><tr><th>Por unidade</th>{sim.points.map((p) => <th key={p.key} className="r">{p.label}</th>)}</tr></thead>
@@ -288,7 +311,7 @@ function TargetsDrawer({ open, data, onClose, onSaved }: { open: boolean; data: 
   const { busy, run } = useAction();
   const [t, setT] = useState(data.targets.target_bp / 100);
   const [m, setM] = useState(data.targets.min_bp / 100);
-  const [cats, setCats] = useState<Record<number, { t: string; m: string }>>({});
+  const [cats, setCats] = useState<Record<number, { t: string; m: string; d: string }>>({});
   const [reason, setReason] = useState('');
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {
@@ -296,33 +319,35 @@ function TargetsDrawer({ open, data, onClose, onSaved }: { open: boolean; data: 
     if (open) {
       setT(data.targets.target_bp / 100); setM(data.targets.min_bp / 100); setReason('');
       setCats(Object.fromEntries(data.categories.map((c) => [c.id, {
-        t: c.margin_target_bp === null ? '' : String(c.margin_target_bp / 100), m: c.margin_min_bp === null ? '' : String(c.margin_min_bp / 100) }])));
+        t: c.margin_target_bp === null ? '' : String(c.margin_target_bp / 100), m: c.margin_min_bp === null ? '' : String(c.margin_min_bp / 100),
+        d: c.member_discount_bp === null || c.member_discount_bp === undefined ? '' : String(c.member_discount_bp / 100) }])));
     }
   }
   const bp = (v: string) => (v === '' ? null : Math.round(Number(v) * 100));
   const save = () => run(async () => {
     await adminApi.post('/pricing/products/', {
       target_bp: Math.round(t * 100), min_bp: Math.round(m * 100), reason,
-      categories: Object.entries(cats).map(([id, v]) => ({ id: Number(id), margin_target_bp: bp(v.t), margin_min_bp: bp(v.m) })),
+      categories: Object.entries(cats).map(([id, v]) => ({ id: Number(id), margin_target_bp: bp(v.t), margin_min_bp: bp(v.m), member_discount_bp: bp(v.d) })),
     });
     onSaved();
   }, 'Metas salvas');
   return (
     <Drawer open={open} wide title="Metas de margem da loja" onClose={onClose}
       footer={<><Btn onClick={onClose}>Cancelar</Btn><Btn variant="primary" busy={busy} disabled={m > t} onClick={save}>Salvar</Btn></>}>
-      <p className="adm-note">Margem após custos variáveis. A meta vale para o preço público; a mínima vale para todos os preços (membro e promoção). Categoria em branco usa o padrão.</p>
+      <p className="adm-note">Margem após custos variáveis. A meta vale para o preço público; a mínima vale para todos os preços (membro e promoção) e define o preço mínimo sustentável. Categoria em branco usa o padrão. O desconto de membro sugerido é usado ao precificar produtos novos (ex.: nota de compra). Preço abaixo do custo nunca é aceito na edição direta.</p>
       <div className="adm-form">
         <Field label="Meta padrão"><span className="adm-input-affix adm-input-affix--end"><input type="number" step="0.5" value={t} onChange={(e) => setT(Number(e.target.value))} /><span>%</span></span></Field>
         <Field label="Mínima padrão"><span className="adm-input-affix adm-input-affix--end"><input type="number" step="0.5" value={m} onChange={(e) => setM(Number(e.target.value))} /><span>%</span></span></Field>
       </div>
       <table className="adm-table" style={{ marginTop: '1rem' }}>
-        <thead><tr><th>Categoria</th><th className="r">Meta (%)</th><th className="r">Mínima (%)</th></tr></thead>
+        <thead><tr><th>Categoria</th><th className="r">Meta (%)</th><th className="r">Mínima (%)</th><th className="r">Desconto de membro sugerido (%)</th></tr></thead>
         <tbody>
           {data.categories.map((c) => (
             <tr key={c.id}>
               <td>{c.name}<div className="adm-cell-sub">{c.skus} SKU{c.skus === 1 ? '' : 's'}</div></td>
               <td className="r"><input type="number" step="0.5" style={{ width: 90 }} placeholder={String(t)} value={cats[c.id]?.t ?? ''} onChange={(e) => setCats((x) => ({ ...x, [c.id]: { ...x[c.id], t: e.target.value } }))} /></td>
               <td className="r"><input type="number" step="0.5" style={{ width: 90 }} placeholder={String(m)} value={cats[c.id]?.m ?? ''} onChange={(e) => setCats((x) => ({ ...x, [c.id]: { ...x[c.id], m: e.target.value } }))} /></td>
+              <td className="r"><input type="number" step="0.5" style={{ width: 90 }} placeholder={c.inherited_member_discount_bp != null ? String(c.inherited_member_discount_bp / 100) : '—'} value={cats[c.id]?.d ?? ''} onChange={(e) => setCats((x) => ({ ...x, [c.id]: { ...x[c.id], d: e.target.value } }))} /></td>
             </tr>
           ))}
         </tbody>

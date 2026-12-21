@@ -3,6 +3,12 @@
 Lê preços e custos que já estão no SKU e os custos da Estrutura de custos (operação Loja ou Todas). Só calcula.
 Preço muda por dois caminhos, ambos auditados: o cadastro do produto (como sempre) ou uma proposta de preço
 publicada pelo gestor. Nenhum preço muda sozinho.
+
+Proteção contra prejuízo (PDR Precificação estratégica, fase 1, 21/12/2026): nenhum preço (público, de membro,
+promocional ou o recorrente da ração) entra abaixo do custo de aquisição. A única exceção é uma proposta marcada
+como "venda abaixo do custo", com justificativa, aprovada e publicada pelo gestor, e registrada na auditoria. Abaixo
+do preço mínimo sustentável (margem mínima da categoria) o preço passa, mas com alerta. Produto sem custo não tem
+margem: aparece como informação insuficiente.
 """
 
 from __future__ import annotations
@@ -138,13 +144,47 @@ def price_points(sku, values: dict | None = None) -> list[dict]:
     return [p for p in out if p["price_cents"]]
 
 
-def validate_prices(values: dict, cost_cents: int) -> list[str]:
-    """Regras que bloqueiam publicar um preço."""
+POINT_LABELS = {"price_cents": "público", "member_price_cents": "de membro", "promo_price_cents": "promocional"}
+LOSS_HINT = " Venda abaixo do custo só por proposta de preço marcada como campanha e aprovada pelo gestor."
+
+
+def _brl(cents: int) -> str:
+    return f"R$ {cents / 100:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def below_cost(values: dict, cost_cents: int | None, *, changed=None, recurring: bool = False) -> list[dict]:
+    """Preços abaixo do custo de aquisição. `changed` limita aos preços que estão mudando (um custo que subiu não trava
+    a edição de outros campos); `recurring` inclui o menor preço da ração recorrente."""
+    if not cost_cents:
+        return []
+    keys = set(POINT_LABELS) if changed is None else set(changed)
+    out = [{"key": k, "label": f"O preço {label}", "price_cents": values[k]}
+           for k, label in POINT_LABELS.items() if k in keys and values.get(k) and values[k] < cost_cents]
+    if recurring and keys & {"price_cents", "member_price_cents"}:
+        from apps.orders.pricing import lowest_recurring_price
+
+        low = lowest_recurring_price(values.get("price_cents"), values.get("member_price_cents"))
+        if low is not None and low < cost_cents:
+            out.append({"key": "recurring", "label": "O preço da ração recorrente", "price_cents": low})
+    return out
+
+
+def validate_prices(values: dict, cost_cents: int | None, *, changed=None, allow_loss: bool = False,
+                    recurring: bool = False) -> list[str]:
+    """Regras que bloqueiam publicar um preço.
+
+    Abaixo do custo bloqueia, salvo `allow_loss` (proposta de campanha aprovada pelo gestor). `changed` são as chaves
+    de preço que estão mudando; vazio, confere todos.
+    """
     errors = []
     price, member, promo, floor = (values.get(k) for k in PRICE_KEYS)
     if not price:
         errors.append("Informe o preço público.")
         return errors
+    if not allow_loss:
+        for b in below_cost(values, cost_cents, changed=changed, recurring=recurring):
+            errors.append(f"{b['label']} ({_brl(b['price_cents'])}) fica abaixo do custo do produto "
+                          f"({_brl(cost_cents)}).{LOSS_HINT}")
     if member and member > price:
         errors.append("O preço de membro não pode ser maior que o preço público.")
     if promo and promo >= price:
@@ -159,10 +199,26 @@ def validate_prices(values: dict, cost_cents: int) -> list[str]:
     return errors
 
 
+def price_warnings(values: dict, floor_cents: int | None) -> list[str]:
+    """Avisos que não bloqueiam: preço abaixo do mínimo sustentável (margem mínima da categoria)."""
+    if not floor_cents:
+        return []
+    return [f"O preço {label} ({_brl(values[k])}) fica abaixo do preço mínimo sustentável ({_brl(floor_cents)}), "
+            "calculado pela margem mínima da categoria." for k, label in POINT_LABELS.items()
+            if values.get(k) and values[k] < floor_cents]
+
+
+def changed_keys(before: dict, after: dict) -> set[str]:
+    return {k for k in PRICE_KEYS if before.get(k) != after.get(k)}
+
+
+NO_COST = "Informação insuficiente: produto sem custo cadastrado. Cadastre o custo para ver a margem e o preço sugerido."
+
+
 def _alerts(sku, points: list[dict], targets: dict, breakdowns: dict[str, dict], promo_active: bool) -> list[dict]:
     alerts = []
     if not sku.cost_cents:
-        alerts.append({"level": "info", "text": "Produto sem custo cadastrado: a margem fica superestimada."})
+        return [{"level": "warn", "text": NO_COST}]
     for p in points:
         b = breakdowns[p["key"]]
         m = b["contribution_margin"]
@@ -195,6 +251,9 @@ def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "
     alerts = _alerts(sku, points, targets, breakdowns, promo_active)
     level = "danger" if any(a["level"] == "danger" for a in alerts) else "warn" if any(
         a["level"] == "warn" for a in alerts) else "ok"
+    has_cost = bool(sku.cost_cents)
+    if not has_cost:
+        level = "nodata"
     product = sku.product
     return {
         "id": sku.pk, "code": sku.code, "name": sku.display_name, "product_id": product.pk,
@@ -203,11 +262,15 @@ def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "
         "cost_cents": sku.cost_cents, "price_cents": sku.price_cents, "member_price_cents": sku.member_price_cents,
         "promo_price_cents": sku.promo_price_cents, "promo_starts_at": sku.promo_starts_at, "promo_ends_at": sku.promo_ends_at,
         "promo_active": promo_active, "min_price_cents": sku.min_price_cents,
-        "margins": {k: {"gross": b["gross_margin"], "contribution": b["contribution_margin"],
-                        "contribution_cents": b["contribution_cents"]} for k, b in breakdowns.items()},
+        # Sem custo não há margem: nada de margem artificialmente alta.
+        "margins": {k: ({"gross": b["gross_margin"], "contribution": b["contribution_margin"],
+                         "contribution_cents": b["contribution_cents"]} if has_cost else
+                        {"gross": None, "contribution": None, "contribution_cents": None}) for k, b in breakdowns.items()},
         "target_bp": targets["target_bp"], "min_bp": targets["min_bp"], "target_source": targets["source"],
-        "suggested_price_cents": price_for(probe, targets["target_bp"]),
-        "floor_price_cents": price_for(probe, targets["min_bp"]),
+        "suggested_price_cents": price_for(probe, targets["target_bp"]) if has_cost else None,
+        "floor_price_cents": price_for(probe, targets["min_bp"]) if has_cost else None,
+        "below_cost": [b["key"] for b in below_cost({k: getattr(sku, k) for k in PRICE_KEYS}, sku.cost_cents,
+                                                    recurring=product.is_recurring_food)],
         "alerts": alerts, "level": level,
         "purpose": sku.purpose, "exclusive": sku.exclusive,
         # Em quais boxes o produto entra: só informação (a regra do valor do box saiu em 21/12/2026).
@@ -250,7 +313,11 @@ def list_rows(params) -> dict:
     if params.get("box") == "1":
         rows = [r for r in rows if r["box"]]
     if params.get("level") in ("danger", "warn"):
-        rows = [r for r in rows if r["level"] == params["level"] or (params["level"] == "warn" and r["level"] == "danger")]
+        rows = [r for r in rows if r["level"] == params["level"] or (params["level"] == "warn" and r["level"] in ("danger", "nodata"))]
+    elif params.get("level") == "nodata":
+        rows = [r for r in rows if r["level"] == "nodata"]
+    elif params.get("level") == "below_cost":
+        rows = [r for r in rows if r["below_cost"]]
     from apps.catalog.models import Category, Product, category_options
 
     by_id = {c.pk: c for c in Category.objects.select_related("parent").prefetch_related("children")}
@@ -258,8 +325,10 @@ def list_rows(params) -> dict:
     counts = dict(Category.objects.annotate(n=Count("products__skus")).values_list("pk", "n"))
     cats = [{"id": o["id"], "name": o["name"], "parent": o["parent"],
              "margin_target_bp": c.margin_target_bp, "margin_min_bp": c.margin_min_bp,
+             "member_discount_bp": c.member_discount_bp,
              "inherited_target_bp": c.parent.margin_target_bp if c.parent_id else None,
              "inherited_min_bp": c.parent.margin_min_bp if c.parent_id else None,
+             "inherited_member_discount_bp": c.parent.member_discount_bp if c.parent_id else None,
              "skus": counts.get(o["id"], 0) + sum(counts.get(k.pk, 0) for k in c.children.all() if not c.parent_id)}
             for o in category_options() for c in [by_id[o["id"]]]]
     brands = sorted({b for b in Product.objects.exclude(brand="").values_list("brand", flat=True)})
@@ -268,6 +337,7 @@ def list_rows(params) -> dict:
                "warn": sum(r["level"] == "warn" for r in rows),
                "promo": sum(bool(r["promo_active"]) for r in rows),
                "without_cost": sum(not r["cost_cents"] for r in rows),
+               "below_cost": sum(bool(r["below_cost"]) for r in rows),
                "pending": PriceProposal.objects.filter(status__in=["draft", "in_review", "approved"]).count(),
                "in_boxes": sum(bool(r["box"]) for r in rows)}
     return {"targets": {k: v for k, v in defaults.items() if k != "originals_target_bp"}, "items_per_order": units,
@@ -315,12 +385,28 @@ def simulate(sku, data: dict) -> dict:
     probe = out[0]["breakdown"] if out else unit_breakdown(price_cents=10000, cost_cents=cost, items=items,
                                                             payment_method=method, per_order_units=units)
     current = {p["key"]: p["price_cents"] for p in price_points(sku)}
+    live = {k: getattr(sku, k) for k in PRICE_KEYS + DATE_KEYS}
+    changed = changed_keys(live, values)
+    recurring = sku.product.is_recurring_food
+    allow_loss = bool(data.get("allow_loss"))
+    if not cost:
+        for p in out:  # sem custo não há margem
+            for k in ("gross_margin", "gross_margin_cents", "contribution_margin", "contribution_cents",
+                      "after_allocation_margin", "after_allocation_cents"):
+                if k in p["breakdown"]:
+                    p["breakdown"][k] = None
+    floor = price_for(probe, targets["min_bp"]) if cost else None
+    loss = below_cost(values, cost, changed=changed, recurring=recurring)
     return {"sku": {"id": sku.pk, "code": sku.code, "name": sku.display_name, "cost_cents": sku.cost_cents},
             "values": _jsonable(values), "current": current, "cost_cents": cost, "items_per_order": units,
             "boxes": simulate_boxes(sku, values),
-            "targets": targets, "points": out, "errors": validate_prices(values, cost),
-            "suggested_price_cents": price_for(probe, targets["target_bp"]),
-            "floor_price_cents": price_for(probe, targets["min_bp"])}
+            "targets": targets, "points": out,
+            "errors": validate_prices(values, cost, changed=changed, allow_loss=allow_loss, recurring=recurring),
+            "warnings": ([NO_COST] if not cost else []) + price_warnings(values, floor),
+            "below_cost": [{"key": b["key"], "label": b["label"], "price_cents": b["price_cents"]} for b in loss],
+            "allow_loss": allow_loss and bool(loss),
+            "suggested_price_cents": price_for(probe, targets["target_bp"]) if cost else None,
+            "floor_price_cents": floor}
 
 
 def simulate_boxes(sku, values: dict) -> list[dict]:
@@ -352,7 +438,15 @@ def create_proposal(sku, data: dict, user) -> PriceProposal:
     proposed = _jsonable(values)
     if proposed == current:
         raise DomainError("A proposta é igual aos preços atuais.")
-    errors = validate_prices(values, sku.cost_cents)
+    cost = int(data.get("cost_cents") or sku.cost_cents or 0)
+    changed = changed_keys({k: getattr(sku, k) for k in PRICE_KEYS + DATE_KEYS}, values)
+    recurring = sku.product.is_recurring_food
+    loss = below_cost(values, cost, changed=changed, recurring=recurring)
+    allow_loss = bool(data.get("allow_loss")) and bool(loss)
+    loss_reason = (data.get("loss_reason") or "").strip()
+    if allow_loss and not loss_reason:
+        raise DomainError("Explique por que este produto vai ser vendido abaixo do custo (ex.: campanha de aquisição).")
+    errors = validate_prices(values, cost, changed=changed, allow_loss=allow_loss, recurring=recurring)
     if errors:
         raise DomainError(" ".join(errors))
     reason = (data.get("reason") or "").strip()
@@ -361,12 +455,17 @@ def create_proposal(sku, data: dict, user) -> PriceProposal:
     analysis = simulate(sku, data)
     status = PriceProposal.Status.IN_REVIEW if data.get("submit") else PriceProposal.Status.DRAFT
     p = PriceProposal.objects.create(sku=sku, status=status, current=current, proposed=proposed, reason=reason[:2000],
+                                     allows_loss=allow_loss, loss_reason=loss_reason[:2000] if allow_loss else "",
                                      created_by=user if user.is_authenticated else None,
                                      analysis={"points": [{"key": x["key"], "price_cents": x["price_cents"],
                                                            "contribution_margin": x["breakdown"]["contribution_margin"]}
                                                           for x in analysis["points"]],
                                                "targets": analysis["targets"], "cost_cents": analysis["cost_cents"]})
-    audit(user, "price_proposal_created", p, reason=reason[:500], changes={"de": current, "para": proposed})
+    changes = {"de": current, "para": proposed}
+    if allow_loss:
+        changes["abaixo_do_custo"] = {"custo": cost, "precos": {b["key"]: b["price_cents"] for b in loss},
+                                      "justificativa": loss_reason[:500]}
+    audit(user, "price_proposal_created", p, reason=reason[:500], changes=changes)
     return p
 
 
@@ -384,6 +483,8 @@ def act(proposal: PriceProposal, verb: str, user, note: str = "") -> PricePropos
         require_role(user, Roles.GESTOR)
         if p.status not in (S.DRAFT, S.IN_REVIEW):
             raise DomainError("Esta proposta não está aguardando aprovação.")
+        if p.allows_loss and not note:
+            raise DomainError("Esta proposta vende abaixo do custo: escreva na aprovação por que ela foi aceita.")
         p.status, p.decided_by, p.decided_at, p.decision_note = S.APPROVED, user, timezone.now(), note
     elif verb == "reject":
         require_role(user, Roles.GESTOR)
@@ -409,7 +510,8 @@ def act(proposal: PriceProposal, verb: str, user, note: str = "") -> PricePropos
     else:
         raise DomainError("Ação desconhecida.")
     p.save()
-    audit(user, f"price_proposal_{verb}", p, reason=note[:500])
+    audit(user, f"price_proposal_{verb}", p, reason=note[:500],
+          changes={"abaixo_do_custo": True, "justificativa": p.loss_reason[:500]} if p.allows_loss else None)
     return p
 
 
@@ -421,14 +523,17 @@ def _publish(p: PriceProposal, user) -> None:
     if live != p.current:
         raise DomainError("Os preços do produto mudaram depois da proposta. Crie uma proposta nova.")
     values = _clean_values(sku, p.proposed)
-    errors = validate_prices(values, sku.cost_cents)
+    errors = validate_prices(values, sku.cost_cents, changed=changed_keys(p.current, p.proposed),
+                             allow_loss=p.allows_loss, recurring=sku.product.is_recurring_food)
     if errors:
         raise DomainError(" ".join(errors))
     for k, v in values.items():
         setattr(sku, k, v)
     sku.save(update_fields=[*values.keys(), "updated_at"])
     audit(user, "sku_price_changed", sku, reason=f"Proposta de preço #{p.pk}",
-          changes={k: [p.current.get(k), p.proposed.get(k)] for k in p.proposed if p.current.get(k) != p.proposed.get(k)})
+          changes={**{k: [p.current.get(k), p.proposed.get(k)] for k in p.proposed if p.current.get(k) != p.proposed.get(k)},
+                   **({"abaixo_do_custo": {"custo": sku.cost_cents, "justificativa": p.loss_reason[:500]}}
+                      if p.allows_loss else {})})
     _activate_from_purchase(p, sku, user)
 
 
@@ -477,6 +582,7 @@ def proposal_dict(p: PriceProposal) -> dict:
     return {"id": p.pk, "sku_id": p.sku_id, "sku_code": p.sku.code, "sku_name": p.sku.display_name,
             "status": p.status, "status_label": p.get_status_display(), "current": p.current, "proposed": p.proposed,
             "analysis": p.analysis, "reason": p.reason, "decision_note": p.decision_note,
+            "allows_loss": p.allows_loss, "loss_reason": p.loss_reason,
             "created_by": p.created_by.get_full_name() or p.created_by.email if p.created_by else None,
             "decided_by": (p.decided_by.get_full_name() or p.decided_by.email) if p.decided_by else None,
             "published_by": (p.published_by.get_full_name() or p.published_by.email) if p.published_by else None,
@@ -512,12 +618,16 @@ def save_targets(data: dict, user) -> dict:
         if not cat:
             continue
         t, m = bp(row.get("margin_target_bp")), bp(row.get("margin_min_bp"))
+        d = bp(row.get("member_discount_bp")) if "member_discount_bp" in row else cat.member_discount_bp
         if t is not None and m is not None and m > t:
             raise DomainError(f"{cat.name}: a margem mínima não pode passar da meta.")
-        if (t, m) != (cat.margin_target_bp, cat.margin_min_bp):
-            changes[f"categoria {cat.name}"] = {"de": [cat.margin_target_bp, cat.margin_min_bp], "para": [t, m]}
-            cat.margin_target_bp, cat.margin_min_bp = t, m
-            cat.save(update_fields=["margin_target_bp", "margin_min_bp", "updated_at"])
+        if d is not None and d > 9000:
+            raise DomainError(f"{cat.name}: o desconto de membro vai até 90%.")
+        if (t, m, d) != (cat.margin_target_bp, cat.margin_min_bp, cat.member_discount_bp):
+            changes[f"categoria {cat.name}"] = {"de": [cat.margin_target_bp, cat.margin_min_bp, cat.member_discount_bp],
+                                                "para": [t, m, d]}
+            cat.margin_target_bp, cat.margin_min_bp, cat.member_discount_bp = t, m, d
+            cat.save(update_fields=["margin_target_bp", "margin_min_bp", "member_discount_bp", "updated_at"])
     if changes:
         anchor, _ = OperationalSetting.objects.get_or_create(
             key="store_margin_target_bp", defaults={"value": DEFAULT_STORE_TARGET_BP, "description": "Precificação de produtos (bp)."})

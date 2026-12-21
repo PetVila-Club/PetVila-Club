@@ -643,6 +643,9 @@ class PriceProposal(models.Model):
     analysis = models.JSONField("análise de margem", default=dict, blank=True)
     reason = models.TextField("justificativa", blank=True)
     decision_note = models.TextField("observação da decisão", blank=True)
+    # Venda abaixo do custo (campanha de aquisição): só por proposta, com justificativa e aprovação do gestor.
+    allows_loss = models.BooleanField("venda abaixo do custo", default=False)
+    loss_reason = models.TextField("justificativa da venda abaixo do custo", blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                    related_name="+", verbose_name="proposta por")
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
