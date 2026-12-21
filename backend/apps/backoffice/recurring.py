@@ -39,6 +39,7 @@ def _payload(request) -> dict:
             "list_price_cents": sku.price_cents, "member_price_cents": unit_price(sku, True),
             "recurring_price_cents": recurring, "recurring_member_price_cents": recurring_member,
             "cost_cents": sku.cost_cents, "recurring_margin": _margin(recurring, sku.cost_cents),
+            "below_cost": bool(sku.cost_cents and min(recurring, recurring_member) < sku.cost_cents),
             "recurring_member_margin": _margin(recurring_member, sku.cost_cents),
             "frequencies": sku.product.offered_frequencies,
         })
@@ -58,6 +59,35 @@ def _payload(request) -> dict:
     }
 
 
+def below_cost_rows(rate: float, stack: bool) -> list[dict]:
+    """Rações cujo menor preço recorrente ficaria abaixo do custo com este desconto (decisão D6, 21/12/2026)."""
+    from apps.orders.pricing import lowest_recurring_price
+
+    out = []
+    for sku in (SKU.objects.select_related("product")
+                .filter(is_active=True, product__is_active=True, product__is_recurring_food=True,
+                        price_cents__isnull=False, cost_cents__gt=0)):
+        low = lowest_recurring_price(sku.price_cents, sku.member_price_cents, rate=rate, stack=stack)
+        if low is not None and low < sku.cost_cents:
+            out.append({"sku_id": sku.pk, "name": sku.display_name, "recurring_cents": low, "cost_cents": sku.cost_cents})
+    return out
+
+
+def _check_below_cost(data) -> None:
+    """Recusa um desconto de recorrência que leve alguma ração abaixo do custo, dizendo quais."""
+    rate = data.get("discount_rate", recurring_discount_rate())
+    stack = data.get("with_member_price", bool(get_setting(STACK_KEY)))
+    if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not isinstance(stack, bool):
+        return  # o formato inválido é recusado logo abaixo, com a mensagem certa
+    rows = below_cost_rows(float(rate), stack)
+    if rows:
+        names = ", ".join(f"{r['name']} ({r['recurring_cents'] / 100:.2f} < custo {r['cost_cents'] / 100:.2f})"
+                          for r in rows[:5]).replace(".", ",")
+        more = f" e mais {len(rows) - 5}" if len(rows) > 5 else ""
+        raise DomainError(f"Com esse desconto, {len(rows)} ração(ões) ficariam abaixo do custo na recorrência: "
+                          f"{names}{more}. Ajuste o preço dessas rações ou use um desconto menor.")
+
+
 def _save(key: str, value) -> OperationalSetting:
     obj, _ = OperationalSetting.objects.update_or_create(key=key, defaults={"value": value, "description": DEFAULT_SETTINGS[key][1]})
     return obj
@@ -68,6 +98,7 @@ def recurring_food(request):
     require_role(request.user, *Roles.ALL)
     if request.method == "PATCH":
         require_role(request.user, Roles.GESTOR)
+        _check_below_cost(request.data)
         changes = {}
         if "discount_rate" in request.data:
             rate = request.data["discount_rate"]

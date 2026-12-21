@@ -655,19 +655,23 @@ export type ProductPricingRow = {
   supplier: string; is_active: boolean; cost_cents: number; price_cents: number | null; member_price_cents: number | null;
   promo_price_cents: number | null; promo_starts_at: string | null; promo_ends_at: string | null; promo_active: boolean;
   min_price_cents: number | null;
-  margins: Record<string, { gross: number | null; contribution: number | null; contribution_cents: number }>;
+  margins: Record<string, { gross: number | null; contribution: number | null; contribution_cents: number | null }>;
   target_bp: number; min_bp: number; target_source: string; suggested_price_cents: number | null;
   floor_price_cents: number | null; alerts: { level: 'danger' | 'warn' | 'info'; text: string }[];
-  level: 'ok' | 'warn' | 'danger'; pending_proposal: { id: number; status: string } | null;
+  /** nodata = sem custo cadastrado (informação insuficiente, sem margem). */
+  level: 'ok' | 'warn' | 'danger' | 'nodata'; pending_proposal: { id: number; status: string } | null;
+  /** Preços hoje abaixo do custo (price/member/promo/recurring). */
+  below_cost?: string[];
   purpose?: string; exclusive?: 'box' | 'members' | null;
   /** Produto que entra em algum box: em quais (só informação). */
   box?: { plans: string[] } | null;
 };
 export type ProductPricingList = {
   targets: { target_bp: number; min_bp: number }; items_per_order: number; items_per_order_note: string;
-  categories: { id: number; name: string; margin_target_bp: number | null; margin_min_bp: number | null; skus: number }[];
+  categories: { id: number; name: string; margin_target_bp: number | null; margin_min_bp: number | null; skus: number;
+    member_discount_bp?: number | null; inherited_member_discount_bp?: number | null }[];
   brands: string[]; suppliers: string[];
-  summary: { skus: number; danger: number; warn: number; promo: number; without_cost: number; pending: number; in_boxes?: number };
+  summary: { skus: number; danger: number; warn: number; promo: number; without_cost: number; pending: number; in_boxes?: number; below_cost?: number };
   rows: ProductPricingRow[];
 };
 export type ProductSimulation = {
@@ -676,6 +680,10 @@ export type ProductSimulation = {
   items_per_order: number; targets: { target_bp: number; min_bp: number; source: string };
   points: { key: string; label: string; price_cents: number; breakdown: PriceBreakdownData }[];
   errors: string[]; suggested_price_cents: number | null; floor_price_cents: number | null;
+  /** Avisos que não bloqueiam (abaixo do mínimo sustentável, sem custo). */
+  warnings?: string[];
+  /** Preços simulados abaixo do custo: só passam como proposta de venda abaixo do custo, aprovada pelo gestor. */
+  below_cost?: { key: string; label: string; price_cents: number }[]; allow_loss?: boolean;
   boxes?: { plan: string; box_price_cents: number | null; box_price_label: string | null; store_total_cents: number | null;
     member_value_pct: number | null; public_total_cents: number | null; shipping_cents: number; avulso_total_cents: number | null; value_pct: number | null }[];
 };
@@ -684,6 +692,7 @@ export type PriceProposalData = {
   current: Record<string, number | string | null>; proposed: Record<string, number | string | null>;
   analysis: { points?: { key: string; price_cents: number; contribution_margin: number | null }[] };
   reason: string; decision_note: string; created_by: string | null; decided_by: string | null; published_by: string | null;
+  allows_loss?: boolean; loss_reason?: string;
   created_at: string; decided_at: string | null; published_at: string | null;
 };
 

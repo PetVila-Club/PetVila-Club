@@ -282,7 +282,12 @@ class AdminSKUSerializer(serializers.ModelSerializer):
             if values["promo_price_cents"]:
                 raise serializers.ValidationError("Defina o preço público antes do promocional.")
             return attrs
-        errors = validate_prices(values, attrs.get("cost_cents", getattr(self.instance, "cost_cents", 0)))
+        # Edição direta: o piso pelo custo vale para os preços que estão mudando (custo que subiu não trava o cadastro).
+        # Abaixo do custo aqui é sempre bloqueado; a exceção é só por proposta aprovada pelo gestor.
+        changed = [k for k in PRICE_KEYS if k in attrs and (self.instance is None or attrs[k] != getattr(self.instance, k))]
+        recurring = bool(self.instance and self.instance.product.is_recurring_food)
+        errors = validate_prices(values, attrs.get("cost_cents", getattr(self.instance, "cost_cents", 0)),
+                                 changed=changed, recurring=recurring)
         if errors:
             raise serializers.ValidationError(" ".join(errors))
         return attrs
