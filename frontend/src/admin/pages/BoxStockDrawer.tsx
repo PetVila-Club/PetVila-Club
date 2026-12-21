@@ -196,7 +196,7 @@ function FinancePanel({ fin, live, canBudget, budgets, setBudget, onSuggest }: {
         <Kpi label="Valor na loja" value={fmt.money(ev.store_value_cents)} hint="Preço público dos mesmos produtos" />
         <Kpi label={`Preço pela regra (${fin.modality?.label ?? 'Anual'})`} value={fmt.money(ev.price_cents)}
           hint={fin.modality ? `itens na loja − ${fmt.pct(fin.modality.discount_bp / 10000, 0)} · publicado hoje ${fmt.money(fin.modality.published_cents)}` : undefined} />
-        <Kpi label="Economia do assinante" value={fmt.pct(ev.economy)} hint={`Meta ${fmt.pct(ev.economy_target_bp / 10000, 0)} no ${fin.modality?.label ?? 'Anual'}`}
+        <Kpi label="Economia do assinante" value={fmt.pct(ev.economy)} hint={`Meta do ${fin.modality?.label ?? 'Anual'}: ${fmt.pct(ev.economy_target_bp / 10000, 0)} (Regra de preço)`}
           tone={ev.status.advantage_ok === false ? 'warn' : undefined} />
         <Kpi label="Margem bruta" value={fmt.pct(ev.gross_margin)} hint="Antes de embalagem, frete do box e taxas" />
         <Kpi label="Margem após custos variáveis" value={fmt.pct(ev.after_variable_margin)}
@@ -246,7 +246,8 @@ function FinancePanel({ fin, live, canBudget, budgets, setBudget, onSuggest }: {
 
       <div className="adm-grid adm-grid--3" style={{ marginTop: '0.8rem' }}>
         <Kpi label="Preço mínimo (trava por caixa)" value={fmt.money(pr.floor_cents)} hint={`Custo completo + ${fmt.money(pr.min_contribution_cents)}`} />
-        <Kpi label="Preço máximo (desconto da modalidade)" value={fmt.money(pr.ceiling_cents)} hint={`Valor na loja − ${fmt.pct(pr.adequate_bp / 10000, 0)}`} />
+        <Kpi label={`Preço máximo no ${fin.modality?.label ?? 'Anual'}`} value={fmt.money(pr.ceiling_cents)}
+          hint={`Valor na loja − ${fmt.pct(pr.adequate_bp / 10000, 0)}, desconto do ${fin.modality?.label ?? 'Anual'} na Regra de preço`} />
         <Kpi label="Faixa de preço" value={pr.compatible === null ? '—' : pr.compatible ? 'Viável' : 'Sem faixa'}
           hint={pr.compatible === false ? 'O mínimo passa do máximo' : undefined} tone={pr.compatible === false ? 'danger' : undefined} />
       </div>
