@@ -239,18 +239,24 @@ def simulated_values(items: list[dict]) -> dict:
 
 
 def kits_values(plan) -> list[dict]:
-    """Kits fechados deste box, a preços de hoje (valor) e custo do fechamento."""
+    """Kits fechados deste box: custo e valor na loja do fechamento (preços congelados desde 21/12/2026; kits
+    fechados antes usam o preço de hoje e ficam marcados com `current_prices`)."""
     from apps.curation.models import KitLine
 
     rows = list(KitLine.objects.filter(kit__status="closed", status="active", kit__cycle__plan_id=plan.pk)
-                .values("kit_id", "sku_id", "quantity", "unit_cost_cents"))
-    live = _sku_rows(r["sku_id"] for r in rows)
+                .values("kit_id", "sku_id", "quantity", "unit_cost_cents", "unit_public_cents", "unit_member_cents",
+                        "prices_frozen_at"))
+    live = _sku_rows(r["sku_id"] for r in rows if not r["prices_frozen_at"])
     kits: dict[int, dict] = {}
     for r in rows:
         k = kits.setdefault(r["kit_id"], {"kit_id": r["kit_id"], "public": 0, "member": 0, "promo": 0, "cost": 0,
-                                          "partial": False})
-        info = live.get(r["sku_id"])
-        prices = product_prices(info, promo_active=info["promo_active"]) if info else {}
+                                          "partial": False, "current_prices": False})
+        if r["prices_frozen_at"]:
+            prices = {"public": r["unit_public_cents"], "member": r["unit_member_cents"], "promo": r["unit_public_cents"]}
+        else:
+            k["current_prices"] = True
+            info = live.get(r["sku_id"])
+            prices = product_prices(info, promo_active=info["promo_active"]) if info else {}
         for b in ("public", "member", "promo"):
             if prices.get(b):
                 k[b] += prices[b] * r["quantity"]

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  adminApi, type AdvantageBands, type BoxAdvantage, type PlanPricingDetail, type PlanPricingOverview,
+  adminApi, type AdvantageBands, type BoxAdvantage, type PlanMonth, type PlanPricingDetail, type PlanPricingOverview,
   type PlanPricingRow, useAdminApi,
 } from '../api';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, useAction, useAdmin } from '../ui';
@@ -233,6 +233,8 @@ function PlanDetail({ planId, target, onChanged }: { planId: number; target: num
       )}
 
       {data.advantage && <AdvantageCard a={data.advantage} selected={params.commitment_months} />}
+
+      <MonthCard planId={planId} />
 
       <Card className="adm-section" flush title="Modalidades"
         subtitle="Cada modalidade é cobrada mês a mês (fidelidade de 1, 3, 6 ou 12 meses): uma cobrança, uma nota, uma notificação e um envio por mês. Antecipação e parcelamento só entram se marcados acima.">
@@ -570,5 +572,73 @@ function BandsDrawer({ open, data, onClose, onSaved }: { open: boolean; data: Pl
         <Field label="Justificativa" hint="Fica na auditoria." wide><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       </div>
     </Drawer>
+  );
+}
+
+/** Rentabilidade consolidada do box no mês: kits fechados (valores do fechamento) somados em reais, ou simulação. */
+function MonthCard({ planId }: { planId: number }) {
+  const today = new Date();
+  const [month, setMonth] = useState(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`);
+  const [boxes, setBoxes] = useState(30);
+  const { data, error, reload } = useAdminApi<PlanMonth>(`/admin/pricing/plans/${planId}/month/?month=${month}&boxes=${boxes}`);
+  const t = data?.totals;
+  return (
+    <Card className="adm-section" title="Rentabilidade no mês"
+      subtitle="Boxes fechados no mês, com custo e valor na loja do dia do fechamento. Margens sobre os totais em reais."
+      actions={<div className="adm-row">
+        <input type="month" aria-label="Mês" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+        {data?.kind === 'simulation' && <label className="adm-row adm-cell-sub" style={{ gap: '0.3rem' }}>Boxes
+          <input type="number" min={1} style={{ width: 70 }} value={boxes} onChange={(e) => setBoxes(Math.max(1, Number(e.target.value) || 1))} /></label>}
+      </div>}>
+      {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : !t ? (
+        <p className="adm-cell-sub">Sem composição publicada para simular.</p>
+      ) : (
+        <>
+          <div className="adm-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: '0.6rem' }}>
+            <span className="adm-cell-sub">
+              {data.kind === 'realized' ? `${fmt.num(t.boxes)} box${t.boxes === 1 ? '' : 'es'} montado${t.boxes === 1 ? '' : 's'} em ${fmt.month(data.month, true)}`
+                : `Simulação: nenhum box fechado em ${fmt.month(data.month, true)}. ${fmt.num(data.boxes)} boxes da composição atual (${data.method}), preço do ${data.modality?.label ?? 'Mensal'}.`}
+            </span>
+            <Badge tone={t.status.tone}>{t.status.label}</Badge>
+          </div>
+          <div className="adm-grid adm-grid--kpi">
+            <Kpi label="Receita do plano" value={fmt.money(t.revenue_cents)} />
+            <Kpi label="Custo dos produtos" value={fmt.money(t.product_cost_cents)} hint={`média ${fmt.money(t.avg_cost_cents)} · de ${fmt.money(t.min_cost_cents)} a ${fmt.money(t.max_cost_cents)}`} />
+            <Kpi label="Margem bruta" value={fmt.money(t.gross_margin_cents)} hint={fmt.pct(t.gross_margin)} />
+            <Kpi label="Custos operacionais" value={fmt.money(t.variable_costs_cents)} hint="Embalagem, frete do box, taxas e imposto" />
+            <Kpi label="Margem após custos variáveis" value={fmt.money(t.after_variable_cents)} hint={`${fmt.pct(t.after_variable_margin)} · meta ${fmt.pct(data.target_margin_bp / 10000, 0)}`}
+              tone={t.status.profitability_ok === false ? 'warn' : undefined} />
+            <Kpi label="Resultado" value={t.net_cents === null ? 'Incompleto' : fmt.money(t.net_cents)}
+              hint={t.net_cents === null ? `Falta lançar: ${t.missing_costs.join(', ')}` : `${fmt.pct(t.net_margin)} · após rateio das despesas fixas`} />
+            <Kpi label="Economia média do assinante" value={fmt.pct(t.avg_economy)} hint={`${fmt.money(t.saving_cents)} no total · meta ${fmt.pct(data.bands.adequate_bp / 10000, 0)}`}
+              tone={t.status.advantage_ok === false ? 'warn' : undefined} />
+            <Kpi label="Fora das metas" value={`${fmt.num(t.over_budget)} · ${fmt.num(t.below_commercial_target)}`} hint="acima do orçamento · abaixo da meta de economia" />
+          </div>
+          {!!data.current_prices && <div className="adm-callout" style={{ marginTop: '0.6rem' }}>{fmt.num(data.current_prices)} box(es) fechado(s) antes de 21/12/2026 usam o preço de hoje na loja (o do fechamento não foi guardado).</div>}
+          {data.kits.length > 0 && (
+            <div className="adm-table-wrap" style={{ marginTop: '0.8rem' }}>
+              <table className="adm-table">
+                <thead><tr><th>Box</th><th className="r">Preço</th><th className="r">Custo</th><th className="r">Valor na loja</th><th className="r">Economia</th>
+                  <th className="r">Margem bruta</th><th className="r">Após variáveis</th><th>Situação</th></tr></thead>
+                <tbody>
+                  {data.kits.map((k) => (
+                    <tr key={k.kit_id}>
+                      <td>{k.cycle}<div className="adm-cell-sub">{k.dog} · {new Date(k.closed_at).toLocaleDateString('pt-BR')}</div></td>
+                      <td className="r">{fmt.money(k.price_cents)}</td>
+                      <td className="r">{fmt.money(k.product_cost_cents)}{k.over_budget && <div><Badge tone="warn">acima do orçamento</Badge></div>}</td>
+                      <td className="r">{fmt.money(k.store_value_cents)}{k.partial && <div className="adm-cell-sub">parcial</div>}</td>
+                      <td className="r">{fmt.pct(k.evaluation.economy)}</td>
+                      <td className="r">{fmt.pct(k.evaluation.gross_margin)}</td>
+                      <td className="r">{fmt.money(k.evaluation.after_variable_cents)}</td>
+                      <td><Badge tone={k.evaluation.status.tone}>{k.evaluation.status.label}</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </Card>
   );
 }

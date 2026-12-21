@@ -64,7 +64,8 @@ def evaluate(plan, *, price_cents: int | None, cost_cents: int | None, store_val
     out = {"price_cents": price_cents, "product_cost_cents": cost_cents, "store_value_cents": store_value_cents,
            "saving_cents": eco["saving_cents"], "economy": eco["pct"], "gross_margin_cents": None,
            "gross_margin": None, "variable_costs_cents": None, "after_variable_cents": None,
-           "after_variable_margin": None, "operating_cost_cents": None}
+           "after_variable_margin": None, "operating_cost_cents": None, "allocated_fixed_cents": None,
+           "after_allocation_cents": None, "missing_costs": []}
     if price_cents and cost_cents is not None:
         b = plan_breakdown(plan, price_cents=price_cents, product_cost_cents=cost_cents, **(breakdown_kw or {}))
         variable = sum(b["variable_costs"].values())
@@ -72,7 +73,9 @@ def evaluate(plan, *, price_cents: int | None, cost_cents: int | None, store_val
                     "gross_margin": round((price_cents - cost_cents) / price_cents, 4),
                     "variable_costs_cents": variable, "after_variable_cents": b["contribution_cents"],
                     "after_variable_margin": b["contribution_margin"],
-                    "operating_cost_cents": cost_cents + variable})
+                    "operating_cost_cents": cost_cents + variable,
+                    "allocated_fixed_cents": b["allocated_fixed_cents"],
+                    "after_allocation_cents": b["after_allocation_cents"], "missing_costs": b["missing"]})
     out["status"] = matrix(out["after_variable_margin"], out["economy"], target_bp=target,
                            adequate_bp=bands["adequate_bp"])
     return out
@@ -256,4 +259,158 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
         "budget": budget, "lines": lines, "estimated": estimated, "planned": planned,
         "current_view": "planned" if planned else "estimated", "status": status, "alerts": alerts,
         "exclusive_box_products": values["exclusive_box_products"],
+    }
+
+
+# ---------------------------------------------------------------- composição realizada (kits fechados)
+
+
+def _month_bounds(month):
+    from .finance import month_end
+    from .models import month_start
+
+    first = month_start(month)
+    return first, month_end(first)
+
+
+def realized_kits(plan, month, *, items=None, boxes_in_month: int | None = None) -> list[dict]:
+    """Cada box deste plano fechado no mês (decisão E4: mês do fechamento), com o custo e o valor na loja congelados
+    no fechamento e o preço contratado pelo assinante (valor do ciclo)."""
+    from apps.curation.models import CycleKit, KitLine
+
+    from .plan_pricing import _items
+
+    first, last = _month_bounds(month)
+    kits = list(CycleKit.objects.filter(status="closed", closed_at__date__gte=first, closed_at__date__lte=last)
+                .filter(models_q_plan(plan)).select_related("cycle", "dog").order_by("closed_at"))
+    if not kits:
+        return []
+    items = items if items is not None else _items()
+    lines = (KitLine.objects.filter(kit__in=kits, status="active")
+             .values("kit_id", "sku_id", "quantity", "unit_cost_cents", "unit_public_cents", "unit_member_cents",
+                     "prices_frozen_at"))
+    per: dict[int, dict] = {}
+    unfrozen = set()
+    for r in lines:
+        k = per.setdefault(r["kit_id"], {"cost": 0, "public": 0, "member": 0, "partial": False, "rows": []})
+        k["cost"] += r["unit_cost_cents"] * r["quantity"]
+        k["rows"].append(r)
+        if not r["prices_frozen_at"]:
+            unfrozen.add(r["sku_id"])
+    live = box_advantage._sku_rows(unfrozen)
+    for k in per.values():
+        k["current_prices"] = False
+        for r in k["rows"]:
+            if r["prices_frozen_at"]:
+                pub, mem = r["unit_public_cents"], r["unit_member_cents"]
+            else:
+                k["current_prices"] = True
+                info = live.get(r["sku_id"])
+                p = box_advantage.product_prices(info, promo_active=False) if info else {}
+                pub, mem = p.get("public"), p.get("member")
+            if pub:
+                k["public"] += pub * r["quantity"]
+            else:
+                k["partial"] = True
+            if mem:
+                k["member"] += mem * r["quantity"]
+    bands = box_advantage.bands_for(plan)
+    from .plan_pricing import target_margin_bp
+
+    target = target_margin_bp()
+    kw = {"items": items, "include_allocation": True, "boxes_per_month": boxes_in_month or len(kits)}
+    out = []
+    for kit in kits:
+        k = per.get(kit.pk, {"cost": 0, "public": 0, "member": 0, "partial": True, "current_prices": False})
+        price = kit.cycle.price_cents
+        ev = evaluate(plan, price_cents=price, cost_cents=k["cost"], store_value_cents=k["public"] or None,
+                      bands=bands, target_bp=target, breakdown_kw=kw)
+        out.append({
+            "kit_id": kit.pk, "cycle": kit.cycle.code, "dog": kit.dog.name, "closed_at": kit.closed_at.isoformat(),
+            "price_cents": price, "product_cost_cents": k["cost"], "store_value_cents": k["public"] or None,
+            "member_value_cents": k["member"] or None, "partial": k["partial"], "current_prices": k["current_prices"],
+            "over_budget": bool(plan.max_cost_cents and k["cost"] > plan.max_cost_cents),
+            "below_commercial_target": ev["economy"] is not None and ev["economy"] * 10000 < bands["adequate_bp"],
+            "evaluation": ev,
+        })
+    return out
+
+
+def models_q_plan(plan):
+    """Kit do plano: o box do ciclo ou, em ciclos antigos sem box, o da assinatura."""
+    from django.db.models import Q
+
+    return Q(cycle__plan=plan) | Q(cycle__plan__isnull=True, cycle__subscription__plan=plan)
+
+
+def plan_month(plan, month, *, simulate_boxes: int | None = None) -> dict:
+    """Rentabilidade consolidada do plano no mês: soma em reais (nunca média de percentuais).
+
+    Sem kits fechados no mês, mostra a simulação com N boxes da composição atual (planejada ou estimada)."""
+    from apps.curation.models import CycleKit
+
+    from .plan_pricing import _items, target_margin_bp
+
+    first, last = _month_bounds(month)
+    items = _items()
+    total_month = CycleKit.objects.filter(status="closed", closed_at__date__gte=first, closed_at__date__lte=last).count()
+    kits = realized_kits(plan, first, items=items, boxes_in_month=total_month or None)
+    bands = box_advantage.bands_for(plan)
+    target = target_margin_bp()
+    base = {"plan": {"id": plan.pk, "name": plan.name}, "month": first.isoformat()[:7], "bands": bands,
+            "target_margin_bp": target, "budget_cents": plan.max_cost_cents}
+    if not kits:
+        comp = plan.current_composition()
+        if comp is None:
+            return {**base, "kind": "empty", "kits": [], "totals": None}
+        from apps.plans.box_stock import composition_stock
+
+        panel = composition_panel(plan, composition_stock(comp))
+        view = panel["planned"] or panel["estimated"]
+        ev = view["evaluation"]
+        n = max(1, int(simulate_boxes or 30))
+        totals = _totals([{"price_cents": ev["price_cents"] or 0, "product_cost_cents": view["cost_cents"] or 0,
+                           "store_value_cents": view["store_value_cents"], "evaluation": ev,
+                           "over_budget": bool(panel["budget"]["within"] is False),
+                           "below_commercial_target": bool(ev["economy"] is not None
+                                                           and ev["economy"] * 10000 < bands["adequate_bp"])}] * n,
+                         bands, target)
+        return {**base, "kind": "simulation", "boxes": n, "view": panel["current_view"], "method": view["method"],
+                "modality": panel["modality"], "kits": [], "totals": totals}
+    return {**base, "kind": "realized", "kits": kits, "totals": _totals(kits, bands, target),
+            "current_prices": sum(1 for k in kits if k["current_prices"])}
+
+
+def _totals(rows: list[dict], bands: dict, target: int) -> dict:
+    n = len(rows)
+    revenue = sum(r["price_cents"] for r in rows)
+    cost = sum(r["product_cost_cents"] for r in rows)
+    variable = sum(r["evaluation"]["variable_costs_cents"] or 0 for r in rows)
+    allocated = sum(r["evaluation"]["allocated_fixed_cents"] or 0 for r in rows)
+    missing = sorted({m for r in rows for m in r["evaluation"]["missing_costs"]})
+    valued = [r for r in rows if r["store_value_cents"]]
+    value = sum(r["store_value_cents"] for r in valued)
+    value_price = sum(r["price_cents"] for r in valued)
+    costs = [r["product_cost_cents"] for r in rows]
+    gross = revenue - cost
+    after_variable = gross - variable
+    economy = round((value - value_price) / value, 4) if value else None
+    margin = round(after_variable / revenue, 4) if revenue else None
+    return {
+        "boxes": n, "revenue_cents": revenue, "product_cost_cents": cost,
+        "avg_cost_cents": fincalc.round_cents(cost / n) if n else None,
+        "min_cost_cents": min(costs) if costs else None, "max_cost_cents": max(costs) if costs else None,
+        "variable_costs_cents": variable, "operating_cost_cents": cost + variable,
+        "gross_margin_cents": gross, "gross_margin": round(gross / revenue, 4) if revenue else None,
+        "after_variable_cents": after_variable, "after_variable_margin": margin,
+        # Resultado só quando todos os custos estão lançados no Financeiro.
+        "allocated_fixed_cents": allocated if not missing else None,
+        "net_cents": (after_variable - allocated) if not missing else None,
+        "net_margin": round((after_variable - allocated) / revenue, 4) if (revenue and not missing) else None,
+        "missing_costs": missing,
+        "store_value_cents": value or None, "saving_cents": (value - value_price) if value else None,
+        "avg_economy": economy,
+        "over_budget": sum(1 for r in rows if r["over_budget"]),
+        "below_commercial_target": sum(1 for r in rows if r["below_commercial_target"]),
+        "status": matrix(margin, economy, target_bp=target, adequate_bp=bands["adequate_bp"]),
     }

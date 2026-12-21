@@ -169,6 +169,25 @@ def pricing_plan_detail(request, pk: int):
     return Response(plan_pricing.plan_pricing(plan, request.data or {}))
 
 
+@api_view(["GET"])
+def pricing_plan_month(request, pk: int):
+    """Rentabilidade consolidada do box no mês (?month=AAAA-MM): kits fechados no mês, um a um e somados.
+    Sem kits, simulação com ?boxes=N (padrão 30) da composição atual. Nada é salvo."""
+    from apps.plans.models import Plan
+
+    from . import box_composition
+    from .finance import parse_month
+
+    require_role(request.user, *FINANCE)
+    plan = get_object_or_404(Plan, pk=pk)
+    try:
+        boxes = int(request.query_params.get("boxes") or 30)
+    except ValueError as exc:
+        raise DomainError("Quantidade de boxes inválida.") from exc
+    return Response(box_composition.plan_month(plan, parse_month(request.query_params.get("month")),
+                                               simulate_boxes=min(max(boxes, 1), 10000)))
+
+
 @api_view(["GET", "POST"])
 def pricing_products(request):
     """Precificação de produtos: lista com margens (GET, filtros) e metas da loja e das categorias (POST)."""

@@ -160,3 +160,15 @@ produto marcado, meta ou unidade digitada (prévia, sem gravar). Código: `apps/
   entregue, Rever custos ou Crítico. Dentro do orçamento não basta para Ideal.
 - Orçamento e distribuição nunca entram na curadoria do cão (quantidades, restrições e perfil seguem iguais) e nada
   muda preço, estoque ou assinatura.
+
+### Composição realizada e rentabilidade no mês (PR B)
+
+- No fechamento do kit, cada linha guarda o preço público e o de membro do dia (`KitLine.unit_public_cents`,
+  `unit_member_cents`, `prices_frozen_at`), como já acontecia com o custo. A análise do box montado não muda se o
+  preço do produto mudar depois. Kits fechados antes de 21/12/2026 usam o preço de hoje e aparecem marcados.
+- **Financeiro › Preço dos boxes › Rentabilidade no mês** (`GET /admin/pricing/plans/<id>/month/?month=AAAA-MM`):
+  boxes do plano fechados no mês (decisão E4), um a um (preço contratado, custo, valor na loja, economia, margens,
+  situação na matriz) e somados em reais: receita, custo médio ponderado, menor e maior, custos operacionais, margem
+  bruta, margem após custos variáveis, resultado após rateio (só com todos os custos lançados), economia média,
+  boxes acima do orçamento e abaixo da meta de economia. Margens sempre sobre os totais, nunca média de percentuais.
+- Mês sem boxes fechados: simulação com N boxes (padrão 30) da composição atual (planejada ou estimada).

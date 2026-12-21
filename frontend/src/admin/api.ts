@@ -832,3 +832,23 @@ export interface LabelProductRow {
 }
 export interface LabelProductList { results: LabelProductRow[]; counts: { empty: number; draft: number; all: number }; vision_enabled: boolean }
 export interface LabelApplyResult { applied: number; failed: number; results: { id: number; ok: boolean; error?: string; fields?: string[] }[] }
+
+export interface PlanMonthKit {
+  kit_id: number; cycle: string; dog: string; closed_at: string; price_cents: number; product_cost_cents: number;
+  store_value_cents: number | null; member_value_cents: number | null; partial: boolean; current_prices: boolean;
+  over_budget: boolean; below_commercial_target: boolean; evaluation: CompositionEvaluation;
+}
+export interface PlanMonthTotals {
+  boxes: number; revenue_cents: number; product_cost_cents: number; avg_cost_cents: number | null;
+  min_cost_cents: number | null; max_cost_cents: number | null; variable_costs_cents: number; operating_cost_cents: number;
+  gross_margin_cents: number; gross_margin: number | null; after_variable_cents: number; after_variable_margin: number | null;
+  allocated_fixed_cents: number | null; net_cents: number | null; net_margin: number | null; missing_costs: string[];
+  store_value_cents: number | null; saving_cents: number | null; avg_economy: number | null;
+  over_budget: number; below_commercial_target: number; status: CompositionStatus;
+}
+export interface PlanMonth {
+  plan: { id: number; name: string }; month: string; kind: 'realized' | 'simulation' | 'empty';
+  bands: AdvantageBands; target_margin_bp: number; budget_cents: number | null;
+  kits: PlanMonthKit[]; totals: PlanMonthTotals | null; boxes?: number; method?: string; current_prices?: number;
+  modality?: { label: string; price_cents: number } | null;
+}
