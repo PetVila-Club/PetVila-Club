@@ -377,6 +377,12 @@ export interface CompositionView {
   cost_cents: number | null; store_value_cents: number | null; member_value_cents: number | null; promo_value_cents: number | null;
   method: string; evaluation: CompositionEvaluation; price_range: CompositionPriceRange;
   ranges?: Record<'cost' | 'public' | 'member' | 'promo', AdvantageRange | null>; worst?: CompositionEvaluation;
+  by_modality?: CompositionModalityRow[];
+}
+export interface CompositionModalityRow {
+  commitment_months: number; label: string; discount_bp: number; price_cents: number | null; published_cents: number | null;
+  economy: number | null; saving_cents: number | null; economy_target_bp: number; after_variable_cents: number | null;
+  after_variable_margin: number | null; status: CompositionStatus;
 }
 export interface CompositionPanelLine {
   line_id: number; label: string; quantity: number; method: 'weighted' | 'simple'; method_label: string;
@@ -387,6 +393,7 @@ export interface CompositionPanel {
   plan: { id: number; name: string };
   modality: { commitment_months: number; label: string; discount_bp: number; price_cents: number | null; published_cents: number | null } | null;
   bands: AdvantageBands & { source?: string }; min_contribution_cents: number;
+  sold_modalities?: { commitment_months: number; label: string }[];
   budget: {
     total_cents: number | null; lines_total_cents: number | null; used_cents: number | null; used_pct: number | null;
     available_cents: number | null; within: boolean | null; lines_over: string[]; lines_without_budget: string[];
@@ -862,7 +869,7 @@ export interface PriceRule {
 }
 export interface PlanPriceRuleModality {
   commitment_months: number; label: string; discount_bp: number; suggested_cents: number; current_cents: number | null;
-  store_discount: number; after_variable_cents: number; after_variable_margin: number | null; below_floor: boolean;
+  store_discount: number; after_variable_cents: number; after_variable_margin: number | null; below_floor: boolean; on_sale?: boolean;
 }
 export interface PlanPriceRule {
   rule: PriceRule; store_value_cents: number | null; product_cost_cents: number | null;
