@@ -356,11 +356,50 @@ export interface BoxStockLine {
   in_stock: number; units_available: number; boxes_possible: number | null;
   cost_basis: 'chosen' | 'stock' | 'catalog' | 'none'; unit_cost_cents: number | null; cost_cents: number | null;
   chosen_out_of_stock: string[];
+  budget_cents: number | null; planned: Record<string, number>; planned_units: number;
+  planned_unit_cost_cents: number | null; planned_cost_cents: number | null;
+}
+export type CompositionStatusKey = 'ideal' | 'review_value' | 'review_costs' | 'critical' | 'unknown';
+export interface CompositionStatus {
+  key: CompositionStatusKey; label: string; tone: 'ok' | 'warn' | 'danger' | ''; text: string;
+  profitability_ok: boolean | null; advantage_ok: boolean | null;
+}
+export interface CompositionEvaluation {
+  price_cents: number | null; product_cost_cents: number | null; store_value_cents: number | null;
+  saving_cents: number | null; economy: number | null; gross_margin_cents: number | null; gross_margin: number | null;
+  variable_costs_cents: number | null; after_variable_cents: number | null; after_variable_margin: number | null;
+  operating_cost_cents: number | null; status: CompositionStatus;
+}
+export interface CompositionPriceRange {
+  floor_cents: number | null; ceiling_cents: number | null; compatible: boolean | null; target_margin_bp: number; adequate_bp: number;
+}
+export interface CompositionView {
+  cost_cents: number | null; store_value_cents: number | null; member_value_cents: number | null; promo_value_cents: number | null;
+  method: string; evaluation: CompositionEvaluation; price_range: CompositionPriceRange;
+  ranges?: Record<'cost' | 'public' | 'member' | 'promo', AdvantageRange | null>; worst?: CompositionEvaluation;
+}
+export interface CompositionPanelLine {
+  line_id: number; label: string; quantity: number; method: 'weighted' | 'simple'; method_label: string;
+  budget_cents: number | null; estimated_cost_cents: number | null; planned_cost_cents: number | null; cost_cents: number | null;
+  cost_range: AdvantageRange | null; public_cents: number | null; diff_cents: number | null; over_budget: boolean; planned_units: number;
+}
+export interface CompositionPanel {
+  plan: { id: number; name: string }; modality: { commitment_months: number; label: string; price_cents: number } | null;
+  bands: AdvantageBands & { source?: string }; target_margin_bp: number;
+  budget: {
+    total_cents: number | null; lines_total_cents: number | null; used_cents: number | null; used_pct: number | null;
+    available_cents: number | null; within: boolean | null; lines_over: string[]; lines_without_budget: string[];
+    suggested: Record<string, number>; view: 'planned' | 'estimated';
+  };
+  lines: CompositionPanelLine[]; estimated: CompositionView; planned: CompositionView | null;
+  current_view: 'planned' | 'estimated'; status: CompositionStatus; alerts: { level: string; text: string }[];
+  exclusive_box_products: string[];
 }
 export interface BoxStock {
   composition_id: number; version: number; status: string; plan_id: number; plan: string; max_cost_cents: number | null;
   lines: BoxStockLine[]; boxes_possible: number; bottleneck: string | null; estimated_cost_cents: number | null;
-  lines_without_product: string[]; from_stock: boolean; can_edit: boolean;
+  lines_without_product: string[]; from_stock: boolean; can_edit: boolean; can_edit_budget?: boolean;
+  finance?: CompositionPanel; preview?: boolean;
 }
 
 export interface OrderCard {

@@ -30,8 +30,26 @@ def _candidates(line):
     return hide_products(qs, "product__").select_related("product", "product__category", "stock")
 
 
-def line_stock(line) -> dict:
-    chosen = set(line.skus.values_list("pk", flat=True)) if line.pk else set()
+def clean_planned(raw) -> dict[int, int]:
+    """Distribuição planejada {sku_id: unidades}, só com unidades positivas."""
+    out = {}
+    for k, v in (raw or {}).items():
+        try:
+            sku, units = int(k), int(v or 0)
+        except (TypeError, ValueError):
+            continue
+        if units > 0:
+            out[sku] = units
+    return out
+
+
+def line_stock(line, *, chosen: list[int] | None = None, planned: dict | None = None,
+               budget_cents: int | None | bool = False) -> dict:
+    """Retrato de uma vaga. `chosen`, `planned` e `budget_cents` simulam uma edição sem gravar (False = o gravado)."""
+    if chosen is None:
+        chosen = set(line.skus.values_list("pk", flat=True)) if line.pk else set()
+    else:
+        chosen = {int(x) for x in chosen}
     rows = []
     for sku in _candidates(line):
         level = getattr(sku, "stock", None)
@@ -60,6 +78,12 @@ def line_stock(line) -> dict:
     unit_weight = _round(sum(weighed) / len(weighed)) if weighed else None
     pool = chosen_in_stock or in_stock
     units = sum(r["available"] for r in pool)
+    by_id = {r["sku_id"]: r for r in rows}
+    plan_units = {k: v for k, v in clean_planned(line.planned_units if planned is None else planned).items() if k in by_id}
+    planned_total = sum(plan_units.values())
+    planned_unit = None
+    if planned_total and all(by_id[k]["cost_cents"] for k in plan_units):
+        planned_unit = _round(sum(by_id[k]["cost_cents"] * u for k, u in plan_units.items()) / planned_total)
     return {
         "line_id": line.pk, "label": line.display_name, "quantity": qty, "basis_sku_ids": [r["sku_id"] for r in basis_rows],
         "categories": [c.name for c in line.categories()],
@@ -69,6 +93,11 @@ def line_stock(line) -> dict:
         "cost_basis": basis, "unit_cost_cents": unit, "cost_cents": unit * qty if unit is not None else None,
         "unit_weight_g": unit_weight, "weight_g": unit_weight * qty if unit_weight is not None else None,
         "chosen_out_of_stock": [r["name"] for r in rows if r["chosen"] and r["available"] <= 0],
+        "budget_cents": line.budget_cents if budget_cents is False else budget_cents,
+        "planned": {str(k): v for k, v in plan_units.items()}, "planned_units": planned_total,
+        # Média ponderada pela distribuição planejada (custo de uma unidade da vaga) ou nada, sem distribuição.
+        "planned_unit_cost_cents": planned_unit,
+        "planned_cost_cents": planned_unit * qty if planned_unit is not None else None,
     }
 
 
@@ -80,9 +109,24 @@ BASIS_LABEL = {
 }
 
 
-def composition_stock(composition) -> dict:
-    """Retrato do estoque para montar o box desta composição."""
-    lines = [line_stock(line) for line in composition.ordered_lines()]
+def composition_stock(composition, *, choices: dict | None = None, planned: dict | None = None,
+                      budgets: dict | None = None) -> dict:
+    """Retrato do estoque para montar o box desta composição. `choices`, `planned` e `budgets` (por id de vaga)
+    simulam uma edição sem gravar: a tela recalcula os indicadores enquanto a curadoria escolhe."""
+    def pick(src, line):
+        if src is None:
+            return None
+        key = str(line.pk)
+        return src.get(key, src.get(line.pk)) if (key in src or line.pk in src) else None
+
+    def budget(line):
+        if budgets is None or not (str(line.pk) in budgets or line.pk in budgets):
+            return False
+        raw = budgets.get(str(line.pk), budgets.get(line.pk))
+        return int(raw) if raw not in (None, "") else None
+
+    lines = [line_stock(line, chosen=pick(choices, line), planned=pick(planned, line), budget_cents=budget(line))
+             for line in composition.ordered_lines()]
     counted = [line for line in lines if line["quantity"]]
     possible = [line["boxes_possible"] for line in counted]
     cost = sum(line["cost_cents"] or 0 for line in counted)
@@ -140,3 +184,59 @@ def set_chosen_products(composition, choices: dict[int, list[int]], actor) -> di
         if changes:
             audit(actor, "box_products_chosen", composition, changes=changes)
     return composition_stock(composition)
+
+
+def save_finance_inputs(composition, *, budgets: dict | None = None, planned: dict | None = None, actor) -> None:
+    """Grava orçamento por vaga (gestor e financeiro) e distribuição planejada (gestor e curadoria).
+
+    Os dois são referência: não mudam vagas, quantidades prometidas nem a escolha de produtos para o cão.
+    O orçamento das vagas, somado, não pode passar do orçamento do box (custo máximo interno do plano)."""
+    from django.db import transaction
+
+    from apps.core.exceptions import DomainError
+    from apps.core.services import Roles, audit, require_role
+
+    if composition.status == "archived":
+        raise DomainError("Composição arquivada não pode ser alterada.")
+    lines = {line.pk: line for line in composition.ordered_lines()}
+    changes: dict = {}
+    with transaction.atomic():
+        if budgets is not None:
+            require_role(actor, Roles.GESTOR, Roles.FINANCEIRO)
+            new = {}
+            for raw_id, value in budgets.items():
+                line = lines.get(int(raw_id))
+                if line is None:
+                    raise DomainError("Vaga não encontrada nesta composição.")
+                cents = None if value in (None, "") else int(value)
+                if cents is not None and cents < 0:
+                    raise DomainError(f"“{line.display_name}”: orçamento não pode ser negativo.")
+                new[line.pk] = cents
+            total = sum(v or 0 for pk, v in {**{pk: ln.budget_cents for pk, ln in lines.items()}, **new}.items())
+            cap = composition.plan.max_cost_cents
+            if cap and total > cap:
+                raise DomainError(f"A soma das vagas (R$ {total / 100:.2f}) passa do orçamento do box "
+                                  f"(R$ {cap / 100:.2f}). Ajuste as vagas ou o orçamento do box.".replace(".", ","))
+            for pk, cents in new.items():
+                line = lines[pk]
+                if line.budget_cents != cents:
+                    changes.setdefault("orçamento", {})[line.display_name] = {"antes": line.budget_cents, "depois": cents}
+                    line.budget_cents = cents
+                    line.save(update_fields=["budget_cents"])
+        if planned is not None:
+            require_role(actor, Roles.GESTOR, Roles.CURADOR)
+            for raw_id, dist in planned.items():
+                line = lines.get(int(raw_id))
+                if line is None:
+                    raise DomainError("Vaga não encontrada nesta composição.")
+                dist = clean_planned(dist)
+                valid = set(_candidates(line).filter(pk__in=dist).values_list("pk", flat=True))
+                if set(dist) - valid:
+                    raise DomainError(f"“{line.display_name}”: a distribuição só aceita produtos da vaga.")
+                stored = {str(k): v for k, v in dist.items()}
+                if (line.planned_units or {}) != stored:
+                    changes.setdefault("distribuição", {})[line.display_name] = {"antes": line.planned_units, "depois": stored}
+                    line.planned_units = stored
+                    line.save(update_fields=["planned_units"])
+        if changes:
+            audit(actor, "box_composition_finance_changed", composition, changes=changes)

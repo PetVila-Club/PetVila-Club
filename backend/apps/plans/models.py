@@ -257,6 +257,17 @@ class CompositionLine(models.Model):
     )
     counts_toward_total = models.BooleanField("conta no total", default=True)
     sort = models.PositiveSmallIntegerField("ordem", default=0)
+    # Inteligência financeira da composição (PDR complementar, 21/12/2026). Referências para a curadoria, nunca regra:
+    # não entram na escolha de produtos do cão nem mudam quantidade, restrição ou adequação ao perfil.
+    budget_cents = models.PositiveIntegerField(
+        "orçamento de custo da vaga (centavos)", null=True, blank=True,
+        help_text="Referência por vaga (todas as unidades). Pode passar, se outra vaga compensar dentro do orçamento do box.",
+    )
+    planned_units = models.JSONField(
+        "distribuição planejada", default=dict, blank=True,
+        help_text="Unidades previstas de cada produto no mês ({sku_id: unidades}). Com ela, custo e valor da vaga saem "
+                  "pela média ponderada; sem ela, pela média simples.",
+    )
 
     class Meta:
         verbose_name = "vaga da composição"

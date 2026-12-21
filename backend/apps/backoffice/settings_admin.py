@@ -531,6 +531,8 @@ def composition_slots(request, pk: int):
         slots.is_valid(raise_exception=True)
         valid = {c["id"] for c in category_options(with_boxes_only=True)}
         with transaction.atomic():
+            # Orçamento e distribuição planejada seguem a vaga de mesmo nome.
+            kept = {line.label.strip(): (line.budget_cents, line.planned_units) for line in comp.lines.all()}
             comp.lines.all().delete()
             for i, s in enumerate(slots.validated_data):
                 cats = [c for c in s["categories"] if c in valid]
@@ -538,7 +540,9 @@ def composition_slots(request, pk: int):
                     raise DomainError(f"A vaga “{s['label']}” precisa de ao menos uma categoria de kit.")
                 line = CompositionLine.objects.create(composition=comp, label=s["label"].strip(), quantity=s["quantity"],
                                                       counts_toward_total=s["counts_toward_total"], sort=(i + 1) * 10,
-                                                      category_id=cats[0] if len(cats) == 1 else None)
+                                                      category_id=cats[0] if len(cats) == 1 else None,
+                                                      budget_cents=kept.get(s["label"].strip(), (None, {}))[0],
+                                                      planned_units=kept.get(s["label"].strip(), (None, {}))[1] or {})
                 if len(cats) > 1:
                     line.eligible_categories.set(cats)
                 if s["products"]:
@@ -549,22 +553,45 @@ def composition_slots(request, pk: int):
     return Response(_composition_payload(comp))
 
 
-@api_view(["GET", "PUT"])
+@api_view(["GET", "PUT", "POST"])
 def composition_stock(request, pk: int):
-    """Montar o box com o estoque: produtos de cada vaga com saldo, custo e quantos boxes dá para montar."""
+    """Montar o box com o estoque: produtos de cada vaga com saldo, custo e quantos boxes dá para montar, e o painel
+    financeiro da composição (orçamento, visões estimada e planejada, faixa de preço e matriz).
+
+    PUT grava a escolha de produtos, o orçamento por vaga e a distribuição planejada (cada um com o seu papel).
+    POST só recalcula com a edição em curso (nada é gravado)."""
     from apps.plans import box_stock
     from apps.plans.models import CompositionVersion
 
+    from .box_composition import composition_panel
+
     require_role(request.user, Roles.GESTOR, Roles.CURADOR, Roles.FINANCEIRO, Roles.OPERACAO)
     comp = get_object_or_404(CompositionVersion.objects.select_related("plan"), pk=pk)
+    body = request.data if request.method in ("PUT", "POST") else {}
+    for key in ("choices", "budgets", "planned"):
+        if body.get(key) is not None and not isinstance(body.get(key), dict):
+            raise DomainError("Envie os dados por vaga.")
     if request.method == "PUT":
-        require_role(request.user, Roles.GESTOR, Roles.CURADOR)
-        choices = request.data.get("choices")
-        if not isinstance(choices, dict):
-            raise DomainError("Envie a escolha de produtos por vaga.")
-        box_stock.set_chosen_products(comp, choices, request.user)
-    data = box_stock.composition_stock(comp)
-    data["can_edit"] = has_role(request.user, Roles.GESTOR, Roles.CURADOR) and comp.status != "archived"
+        if body.get("choices") is not None:
+            require_role(request.user, Roles.GESTOR, Roles.CURADOR)
+            box_stock.set_chosen_products(comp, body["choices"], request.user)
+        if body.get("budgets") is not None or body.get("planned") is not None:
+            box_stock.save_finance_inputs(comp, budgets=body.get("budgets"), planned=body.get("planned"),
+                                          actor=request.user)
+        if all(body.get(k) is None for k in ("choices", "budgets", "planned")):
+            raise DomainError("Nada para salvar.")
+        data = box_stock.composition_stock(comp)
+    elif request.method == "POST":
+        data = box_stock.composition_stock(comp, choices=body.get("choices"), planned=body.get("planned"),
+                                           budgets=body.get("budgets"))
+        data["preview"] = True
+    else:
+        data = box_stock.composition_stock(comp)
+    months = body.get("commitment_months") or request.query_params.get("commitment_months")
+    data["finance"] = composition_panel(comp.plan, data, commitment_months=int(months) if months else None)
+    not_archived = comp.status != "archived"
+    data["can_edit"] = has_role(request.user, Roles.GESTOR, Roles.CURADOR) and not_archived
+    data["can_edit_budget"] = has_role(request.user, Roles.GESTOR, Roles.FINANCEIRO) and not_archived
     return Response(data)
 
 
