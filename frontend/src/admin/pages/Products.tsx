@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type CategoryOption, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
 import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
@@ -74,8 +75,26 @@ function ExtraCategoriesField({ main, value, options, disabled, onChange }: {
   );
 }
 
+/** Ids que o filtro de categoria aceita: a própria categoria e, se for um departamento, as subcategorias dele. */
+function categoryScope(id: number, options: CategoryOption[]): Set<number> {
+  const ids = new Set([id]);
+  for (const c of options) if (c.parent === id) ids.add(c.id);
+  return ids;
+}
+
+/** O produto está na categoria pela principal ou por "Também aparece em". */
+const inCategories = (p: AdminProduct, ids: Set<number>) => ids.has(p.category) || (p.extra_categories || []).some((c) => ids.has(c));
+
 export default function Products() {
-  const { me } = useAdmin();
+  const { me, lookups } = useAdmin();
+  const categories = lookups?.categories ?? [];
+  const [params, setParams] = useSearchParams();
+  const catId = Number(params.get('categoria')) || null;
+  const setCat = (id: number | null) => setParams((cur) => {
+    const next = new URLSearchParams(cur);
+    if (id) next.set('categoria', String(id)); else next.delete('categoria');
+    return next;
+  }, { replace: true });
   const canStock = me.roles.includes('gestor') || me.roles.includes('operacao') || me.is_superuser;
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('active');
@@ -84,7 +103,8 @@ export default function Products() {
   const [purging, setPurging] = useState<number[] | null>(null);
   const archived = useMemo(() => (data || []).filter((p) => !p.is_active), [data]);
 
-  const rows = useMemo(() => {
+  // Busca + aba, sem a categoria: base das contagens que aparecem ao lado de cada categoria no filtro.
+  const matched = useMemo(() => {
     const term = q.trim().toLowerCase();
     return (data || []).filter((p) => {
       if (term && !p.name.toLowerCase().includes(term) && !p.skus.some((s) => s.code.toLowerCase().includes(term))) return false;
@@ -95,6 +115,16 @@ export default function Products() {
       return true;
     });
   }, [data, q, filter]);
+
+  const catScope = useMemo(() => (catId ? categoryScope(catId, categories) : null), [catId, categories]);
+  const rows = useMemo(() => (catScope ? matched.filter((p) => inCategories(p, catScope)) : matched), [matched, catScope]);
+
+  const catCounts = useMemo(() => {
+    const out = new Map<number, number>();
+    for (const c of categories) out.set(c.id, matched.filter((p) => inCategories(p, categoryScope(c.id, categories))).length);
+    return out;
+  }, [matched, categories]);
+  const catName = categories.find((c) => c.id === catId)?.name;
 
   const canEdit = !!me.can.catalog_edit;
   const sel = useSelection(canEdit ? rows.map((p) => p.id) : []);
@@ -135,6 +165,19 @@ export default function Products() {
 
       <div className="adm-row adm-section">
         <input className="adm-search" type="search" placeholder="Buscar por nome ou SKU" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className="adm-cat-filter" value={catId ?? ''} onChange={(e) => setCat(Number(e.target.value) || null)} aria-label="Filtrar por categoria">
+          <option value="">Todas as categorias</option>
+          {categories.filter((c) => c.parent === null).map((r) => {
+            const subs = categories.filter((c) => c.parent === r.id);
+            return subs.length
+              ? <optgroup key={r.id} label={r.name}>
+                  <option value={r.id}>{r.name} (todo) · {catCounts.get(r.id) ?? 0}</option>
+                  {subs.map((c) => <option key={c.id} value={c.id}>{c.name.split(' › ').pop()} · {catCounts.get(c.id) ?? 0}</option>)}
+                </optgroup>
+              : <option key={r.id} value={r.id}>{r.name} · {catCounts.get(r.id) ?? 0}</option>;
+          })}
+        </select>
+        {catId && <Btn size="sm" variant="ghost" onClick={() => setCat(null)}>Limpar categoria</Btn>}
         <Tabs value={filter} onChange={setFilter} items={[
           { value: 'active', label: 'Ativos' }, { value: 'low', label: 'Estoque baixo' }, { value: 'blocked', label: 'Bloqueados' },
           { value: 'inactive', label: 'Arquivados' }, { value: 'all', label: 'Todos' }]} />
@@ -150,7 +193,7 @@ export default function Products() {
       </BulkBar>
 
       <Card className="adm-section" flush>
-        {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : rows.length === 0 ? <EmptyState title="Nenhum produto neste filtro" /> : (
+        {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : rows.length === 0 ? <EmptyState title={catName ? `Nenhum produto em ${catName} neste filtro` : 'Nenhum produto neste filtro'} /> : (
           <div className="adm-table-wrap">
             <table className="adm-table">
               <thead><tr>{canEdit && <th className="adm-check"><SelectAllBox sel={sel} /></th>}<th /><th>Produto</th><th>SKU</th><th className="r">Preço</th><th className="r">Membro</th><th className="r">Custo</th><th>Margem</th><th className="r">Disponível</th><th>Venda</th></tr></thead>
@@ -159,7 +202,7 @@ export default function Products() {
                   <tr key={`${p.id}-${s?.id ?? 'x'}`} className="is-click" onClick={() => setEditing(p)}>
                     {canEdit && <td className="adm-check">{i === 0 && <SelectBox sel={sel} id={p.id} label={p.name} />}</td>}
                     <td>{i === 0 && (p.picture ? <img src={p.picture} alt="" className="adm-thumb" /> : <span className="adm-thumb" style={{ display: 'block' }} />)}</td>
-                    <td>{i === 0 && <><div className="adm-cell-title">{p.name}</div><div className="adm-cell-sub">{p.category_name}{!p.is_active && ' · arquivado'}</div></>}</td>
+                    <td>{i === 0 && <><div className="adm-cell-title">{p.name}</div><div className="adm-cell-sub">{p.category_name}{catScope && !catScope.has(p.category) && ' · também aparece aqui'}{!p.is_active && ' · arquivado'}</div></>}</td>
                     {s ? <>
                       <td><div>{s.code}</div><div className="adm-cell-sub">{s.variant_name}</div></td>
                       <td className="r">{fmt.money(s.price_cents)}</td><td className="r">{fmt.money(s.member_price_cents)}</td>
