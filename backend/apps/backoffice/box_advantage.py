@@ -71,6 +71,16 @@ def bands_for(plan) -> dict:
     return {**(own or cfg["default"]), "source": "plan" if own else "default"}
 
 
+def modality_bands(plan, months: int | None) -> dict:
+    """Meta de economia da modalidade (Felipe, 21/12/2026): o desconto dela na Regra de preço (Mensal 0%: pode
+    empatar com o site). Excelente = meta + a faixa extra da regra."""
+    from . import box_price_rule
+
+    rule = box_price_rule.config()
+    target = box_price_rule.discount_for(months or 1, rule)
+    return {"adequate_bp": target, "excellent_bp": target + rule["excellent_extra_bp"], "source": "rule"}
+
+
 def save_bands(data: dict, user) -> dict:
     """Faixas globais e por box (gestor e financeiro). Fica na auditoria."""
     from apps.core.models import OperationalSetting
@@ -318,7 +328,8 @@ def analyze(plan, *, price_cents: int | None = None, commitment_months: int | No
         bases["avulso"] = {**economy((pub["avg"] + ship["cents"]) if pub else None, price),
                            "shipping_cents": ship["cents"], "shipping_source": ship["source"],
                            "partial": bases["public"]["partial"]}
-        level = classify(bases["public"]["pct"], bands)
+        mb = modality_bands(plan, m["commitment_months"])
+        level = classify(bases["public"]["pct"], mb)
         alerts = []
         if bases["public"]["partial"]:
             alerts.append({"level": "info", "text": "Comparação parcial: há produto exclusivo ou sem preço na loja "
@@ -329,7 +340,7 @@ def analyze(plan, *, price_cents: int | None = None, commitment_months: int | No
         kit_pcts = [economy(k["public"], price)["pct"] for k in kits if k["public"]]
         if any(p is not None and p < 0 for p in kit_pcts):
             alerts.append({"level": "danger", "text": "Algum kit já montado saiu mais caro que os produtos na loja."})
-        required = fincalc.round_cents(price * 10000 / (10000 - bands["adequate_bp"])) if bands["adequate_bp"] < 10000 else None
+        required = fincalc.round_cents(price * 10000 / (10000 - mb["adequate_bp"])) if mb["adequate_bp"] < 10000 else None
         financial = None
         if cost_avg is not None:
             b = plan_breakdown(plan, price_cents=price, product_cost_cents=cost_avg, **(breakdown_kw or {}))
@@ -341,7 +352,7 @@ def analyze(plan, *, price_cents: int | None = None, commitment_months: int | No
                          "after_allocation_margin": b["after_allocation_margin"],
                          "operating_cost_cents": cost_avg + sum(b["variable_costs"].values()) + b["allocated_fixed_cents"]}
         out_mods.append({
-            **m, "bases": bases, "level": level, "alerts": alerts,
+            **m, "bases": bases, "level": level, "alerts": alerts, "bands": mb,
             "required_store_value_cents": required,
             "gap_to_target_cents": (required - pub["avg"]) if (required and pub) else None,
             "kits": {"count": len(kit_pcts), "pct": _range([round(p * 10000) for p in kit_pcts if p is not None])},

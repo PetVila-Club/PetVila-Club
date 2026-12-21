@@ -175,15 +175,19 @@ produto marcado, meta ou unidade digitada (prévia, sem gravar). Código: `apps/
 
 ### Regra de preço dos boxes (Felipe, 21/12/2026)
 
-Preço do box = soma dos preços públicos dos itens do box × (1 − desconto do box). Os preços de plano cadastrados
+Preço do box = soma dos preços públicos dos itens do box × (1 − desconto da modalidade), sem acumular descontos.
+Mensal 0% (sem fidelidade, pode empatar com o site), Trimestral 5%, Semestral 10%, Anual 15%. Os preços de plano cadastrados
 antes não são âncora. Código: `apps/backoffice/box_price_rule.py` (setting `box_price_rule`).
 
-- Editável em **Financeiro › Preço dos boxes › Regra de preço** (gestor e financeiro, auditado): desconto do box
-  sobre a loja (10%), desconto extra de 3/6/12 meses sobre o Mensal (4/7/10%), trava por caixa (R$ 10 após custos
+- Editável em **Financeiro › Preço dos boxes › Regra de preço** (gestor e financeiro, auditado): desconto de cada
+  modalidade sobre a loja (0/5/10/15%, não pode cair com o prazo), faixa Excelente (+5 pontos), trava por caixa (R$ 10 após custos
   variáveis, na modalidade com mais desconto) e teto de compra (custo ≤ 50% do preço público).
 - Card "Preço pela regra" de cada box: soma dos itens na loja, custo, preço sugerido por modalidade (maior valor
   terminado em ,90 que não passa da conta), quanto fica abaixo da loja, sobra por caixa e o publicado hoje. Se a
   trava não fecha, diz quanto o box precisa valer na loja pelo mesmo custo, ou custar a menos. "Criar oferta com
   estes preços" abre a oferta em rascunho já preenchida; nada muda até o gestor publicar.
 - Montar com o estoque mostra o preço pela regra ao vivo e alerta produto acima do teto de compra; o preço mínimo
-  da faixa considera a trava por caixa.
+  da faixa considera a trava por caixa. A conta do painel usa a modalidade de maior desconto (Anual), a pior para a
+  sobra.
+- A meta de economia do assinante de cada modalidade é o próprio desconto dela (o Mensal empatado não gera alerta);
+  substitui as faixas únicas de vantagem (15/20%).

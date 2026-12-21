@@ -56,9 +56,12 @@ def test_analyze_per_enabled_modality_and_ranges(seeded):
     # frete separado: avulso = público + frete, e não é a base da classificação
     av = m["bases"]["avulso"]
     assert av["value_cents"] == pub["value_cents"] + av["shipping_cents"]
-    assert m["level"] == box_advantage.classify(pub["pct"], a["bands"])
-    # meta: valor mínimo na loja para chegar ao Adequado
-    assert m["required_store_value_cents"] == round(m["price_cents"] * 10000 / (10000 - a["bands"]["adequate_bp"]))
+    # Meta de economia da modalidade = desconto dela na Regra de preço (Mensal 0%: pode empatar com o site).
+    assert m["bands"]["adequate_bp"] == 0 and m["bands"]["source"] == "rule"
+    assert m["level"] == box_advantage.classify(pub["pct"], m["bands"])
+    assert m["required_store_value_cents"] == m["price_cents"]
+    for x in a["modalities"]:
+        assert x["bands"]["adequate_bp"] == {1: 0, 3: 500, 6: 1000, 12: 1500}[x["commitment_months"]]
     assert m["financial"]["gross_margin_cents"] == m["price_cents"] - v["cost"]["avg"]
 
 

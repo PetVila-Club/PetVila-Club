@@ -18,14 +18,14 @@ def test_rule_is_editable_by_finance_and_audited(auth, staff):
 
     data = auth(staff["financeiro"]).get(URL).json()
     assert data["price_rule"] == box_price_rule.DEFAULT
-    new = {"box_discount_bp": 1200, "ladder_bp": {"3": 500, "6": 800, "12": 1200}, "min_contribution_cents": 1500,
-           "max_purchase_bp": 4500}
+    new = {"discount_bp": {"1": 0, "3": 400, "6": 900, "12": 1400}, "excellent_extra_bp": 500,
+           "min_contribution_cents": 1500, "max_purchase_bp": 4500}
     res = auth(staff["financeiro"]).post(URL, {"price_rule": new, "reason": "teste"}, format="json")
     assert res.status_code == 200, res.content
     assert res.json()["price_rule"] == new
     assert AuditLog.objects.filter(action="box_price_rule_changed").exists()
     # Escada não pode encolher com o prazo; curadoria não edita.
-    bad = auth(staff["financeiro"]).post(URL, {"price_rule": {"ladder_bp": {"3": 900, "6": 700}}}, format="json")
+    bad = auth(staff["financeiro"]).post(URL, {"price_rule": {"discount_bp": {"3": 900, "6": 700}}}, format="json")
     assert bad.status_code == 400
     assert auth(staff["curador"]).post(URL, {"price_rule": {"min_contribution_cents": 0}}, format="json").status_code == 403
 
@@ -36,11 +36,11 @@ def test_box_price_comes_from_items_in_the_store_minus_discount(auth, staff):
     before = {m: offer.price_for(m) for m in (1, 3, 6, 12)}
     rule = auth(staff["financeiro"]).post(f"{URL}{care.pk}/", {}, format="json").json()["price_rule"]
     store = rule["store_value_cents"]
-    mensal = box_price_rule.price_90(store * 0.9)
-    assert rule["mensal_cents"] == mensal and mensal <= store * 0.9
+    # Desconto direto sobre a soma dos itens, sem acumular: Mensal 0% (empata), 5%, 10% e 15%.
     assert [m["suggested_cents"] for m in rule["modalities"]] == [
-        mensal, *(box_price_rule.price_90(mensal * (10000 - d) / 10000) for d in (400, 700, 1000))]
-    assert all(m["store_discount"] >= 0.1 for m in rule["modalities"])
+        box_price_rule.price_90(store * (10000 - d) / 10000) for d in (0, 500, 1000, 1500)]
+    assert rule["mensal_cents"] == rule["modalities"][0]["suggested_cents"] <= store
+    assert [round(m["store_discount"] * 100) >= d for m, d in zip(rule["modalities"], (0, 5, 10, 15))] == [True] * 4
     assert rule["closes"] == all(not m["below_floor"] for m in rule["modalities"])
     # Nada muda sozinho: a oferta publicada segue igual.
     assert {m: care.current_offer().price_for(m) for m in (1, 3, 6, 12)} == before

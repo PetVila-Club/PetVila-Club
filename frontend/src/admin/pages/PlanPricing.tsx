@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  adminApi, type AdvantageBands, type BoxAdvantage, type PlanMonth, type PlanPricingDetail, type PlanPricingOverview,
+  adminApi, type BoxAdvantage, type PlanMonth, type PlanPricingDetail, type PlanPricingOverview,
   type PlanPricingRow, type PlanPriceRule, type PriceRule, useAdminApi,
 } from '../api';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, useAction, useAdmin } from '../ui';
@@ -31,7 +31,6 @@ export default function PlanPricing() {
   const { data, error, reload } = useAdminApi<PlanPricingOverview>('/admin/pricing/plans/');
   const [planId, setPlanId] = useState<number | null>(null);
   const [targetOpen, setTargetOpen] = useState(false);
-  const [bandsOpen, setBandsOpen] = useState(false);
   const [ruleOpen, setRuleOpen] = useState(false);
   const selected = planId ?? data?.plans[0]?.id ?? null;
 
@@ -41,7 +40,6 @@ export default function PlanPricing() {
         subtitle="Quanto cada box custa, quanto sobra em cada modalidade e qual preço entrega a meta. Nada aqui muda o preço publicado: para usar um preço, crie uma oferta em rascunho, que o gestor aprova e publica."
         actions={data && <span className="adm-row" style={{ gap: '0.4rem' }}>
           <Btn variant="primary" onClick={() => setRuleOpen(true)}>Regra de preço</Btn>
-          <Btn onClick={() => setBandsOpen(true)}>Metas de vantagem</Btn>
           <Btn onClick={() => setTargetOpen(true)}>Meta de margem: {fmt.pct(data.target_margin_bp / 10000, 0)}</Btn></span>} />
       {error && <ErrorBox error={error} retry={reload} />}
       {!data ? <Loading /> : (
@@ -56,7 +54,6 @@ export default function PlanPricing() {
       <TargetDrawer open={targetOpen} current={data?.target_margin_bp ?? 3000} onClose={() => setTargetOpen(false)}
         onSaved={() => { setTargetOpen(false); reload(); }} />
       {data?.price_rule && <RuleDrawer open={ruleOpen} current={data.price_rule} onClose={() => setRuleOpen(false)} onSaved={() => { setRuleOpen(false); reload(); }} />}
-      {data && <BandsDrawer open={bandsOpen} data={data} onClose={() => setBandsOpen(false)} onSaved={() => { setBandsOpen(false); reload(); }} />}
     </div>
   );
 }
@@ -437,8 +434,9 @@ function AdvantageCard({ a, selected }: { a: BoxAdvantage; selected: number }) {
   const m = a.modalities.find((x) => x.commitment_months === months) ?? a.modalities[0];
   if (!m) return null;
   const pub = m.bases.public;
-  const target = a.bands.adequate_bp / 10000;
-  const width = pub.pct === null ? 0 : Math.max(0, Math.min(1, pub.pct / Math.max(a.bands.excellent_bp / 10000, 0.01)));
+  const bands = m.bands ?? a.bands;
+  const target = bands.adequate_bp / 10000;
+  const width = pub.pct === null ? 0 : Math.max(0, Math.min(1, pub.pct / Math.max(bands.excellent_bp / 10000, 0.01)));
   const v = a.values;
   return (
     <Card className="adm-section" title={`Vantagem comercial · ${a.plan.name}`}
@@ -463,7 +461,7 @@ function AdvantageCard({ a, selected }: { a: BoxAdvantage; selected: number }) {
             background: m.level.tone === 'danger' ? 'var(--a-danger, #b42318)' : m.level.tone === 'warn' ? 'var(--a-warn, #b54708)' : '#3B674B' }} />
         </div>
         <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-          <span className="adm-cell-sub">Meta mínima: {fmt.pct(target, 0)} · Excelente a partir de {fmt.pct(a.bands.excellent_bp / 10000, 0)}{a.bands.source === 'plan' ? ' (deste box)' : ''}</span>
+          <span className="adm-cell-sub">Meta do {m.label}: {fmt.pct(target, 0)} (desconto da Regra de preço) · Excelente a partir de {fmt.pct(bands.excellent_bp / 10000, 0)}</span>
           <Badge tone={pub.pct !== null && pub.pct >= target ? 'ok' : 'warn'}>{pub.pct !== null && pub.pct >= target ? 'Meta atingida' : 'Abaixo da meta'}</Badge>
         </div>
       </div>
@@ -542,53 +540,6 @@ function AdvantageCard({ a, selected }: { a: BoxAdvantage; selected: number }) {
   );
 }
 
-function BandsDrawer({ open, data, onClose, onSaved }: { open: boolean; data: PlanPricingOverview; onClose: () => void; onSaved: () => void }) {
-  const { busy, run } = useAction();
-  const cfg = data.advantage_bands ?? { default: { adequate_bp: 1500, excellent_bp: 2000 }, plans: {} };
-  const toPct = (b?: AdvantageBands) => (b ? { a: String(b.adequate_bp / 100), e: String(b.excellent_bp / 100) } : { a: '', e: '' });
-  const [def, setDef] = useState(toPct(cfg.default));
-  const [plans, setPlans] = useState<Record<string, { a: string; e: string }>>({});
-  const [reason, setReason] = useState('');
-  const [wasOpen, setWasOpen] = useState(false);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) {
-      setDef(toPct(cfg.default)); setReason('');
-      setPlans(Object.fromEntries(data.plans.map((p) => [String(p.id), toPct(cfg.plans[String(p.id)])])));
-    }
-  }
-  const bp = (v: string) => Math.round(Number(v) * 100);
-  const save = () => run(async () => {
-    await adminApi.post('/pricing/plans/', {
-      reason, advantage_default: { adequate_bp: bp(def.a), excellent_bp: bp(def.e) },
-      advantage_plans: Object.fromEntries(Object.entries(plans).map(([id, v]) => [id, v.a === '' && v.e === '' ? null : { adequate_bp: bp(v.a), excellent_bp: bp(v.e) }])),
-    });
-    onSaved();
-  }, 'Metas de vantagem salvas');
-  return (
-    <Drawer open={open} title="Metas de vantagem comercial" onClose={onClose}
-      footer={<><Btn onClick={onClose}>Cancelar</Btn><Btn variant="primary" busy={busy} onClick={save}>Salvar</Btn></>}>
-      <p className="adm-note">Economia sobre o valor na loja (preço público). Abaixo de 0% é Crítico; de 0% até a meta, Atenção; da meta até Excelente, Adequado. Box em branco usa o padrão. Só classifica: nenhum preço muda.</p>
-      <div className="adm-form">
-        <Field label="Meta (Adequado a partir de)"><span className="adm-input-affix adm-input-affix--end"><input type="number" step="0.5" value={def.a} onChange={(e) => setDef({ ...def, a: e.target.value })} /><span>%</span></span></Field>
-        <Field label="Excelente a partir de"><span className="adm-input-affix adm-input-affix--end"><input type="number" step="0.5" value={def.e} onChange={(e) => setDef({ ...def, e: e.target.value })} /><span>%</span></span></Field>
-      </div>
-      <table className="adm-table" style={{ marginTop: '1rem' }}>
-        <thead><tr><th>Box</th><th className="r">Meta (%)</th><th className="r">Excelente (%)</th></tr></thead>
-        <tbody>{data.plans.map((p) => (
-          <tr key={p.id}><td>{p.name}</td>
-            <td className="r"><input type="number" step="0.5" style={{ width: 90 }} placeholder={def.a} value={plans[String(p.id)]?.a ?? ''} onChange={(e) => setPlans((x) => ({ ...x, [String(p.id)]: { ...x[String(p.id)], a: e.target.value } }))} /></td>
-            <td className="r"><input type="number" step="0.5" style={{ width: 90 }} placeholder={def.e} value={plans[String(p.id)]?.e ?? ''} onChange={(e) => setPlans((x) => ({ ...x, [String(p.id)]: { ...x[String(p.id)], e: e.target.value } }))} /></td></tr>
-        ))}</tbody>
-      </table>
-      <div className="adm-form" style={{ marginTop: '1rem' }}>
-        <Field label="Justificativa" hint="Fica na auditoria." wide><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-      </div>
-    </Drawer>
-  );
-}
-
-/** Rentabilidade consolidada do box no mês: kits fechados (valores do fechamento) somados em reais, ou simulação. */
 function MonthCard({ planId }: { planId: number }) {
   const today = new Date();
   const [month, setMonth] = useState(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`);
@@ -610,7 +561,7 @@ function MonthCard({ planId }: { planId: number }) {
           <div className="adm-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: '0.6rem' }}>
             <span className="adm-cell-sub">
               {data.kind === 'realized' ? `${fmt.num(t.boxes)} box${t.boxes === 1 ? '' : 'es'} montado${t.boxes === 1 ? '' : 's'} em ${fmt.month(data.month, true)}`
-                : `Simulação: nenhum box fechado em ${fmt.month(data.month, true)}. ${fmt.num(data.boxes)} boxes da composição atual (${data.method}), preço do ${data.modality?.label ?? 'Mensal'}.`}
+                : `Simulação: nenhum box fechado em ${fmt.month(data.month, true)}. ${fmt.num(data.boxes)} boxes da composição atual (${data.method}), preço do ${data.modality?.label ?? 'Anual'} pela regra.`}
             </span>
             <Badge tone={t.status.tone}>{t.status.label}</Badge>
           </div>
@@ -619,11 +570,11 @@ function MonthCard({ planId }: { planId: number }) {
             <Kpi label="Custo dos produtos" value={fmt.money(t.product_cost_cents)} hint={`média ${fmt.money(t.avg_cost_cents)} · de ${fmt.money(t.min_cost_cents)} a ${fmt.money(t.max_cost_cents)}`} />
             <Kpi label="Margem bruta" value={fmt.money(t.gross_margin_cents)} hint={fmt.pct(t.gross_margin)} />
             <Kpi label="Custos operacionais" value={fmt.money(t.variable_costs_cents)} hint="Embalagem, frete do box, taxas e imposto" />
-            <Kpi label="Margem após custos variáveis" value={fmt.money(t.after_variable_cents)} hint={`${fmt.pct(t.after_variable_margin)} · meta ${fmt.pct(data.target_margin_bp / 10000, 0)}`}
+            <Kpi label="Margem após custos variáveis" value={fmt.money(t.after_variable_cents)} hint={`${fmt.pct(t.after_variable_margin)} · trava ${fmt.money(data.min_contribution_cents)} por caixa`}
               tone={t.status.profitability_ok === false ? 'warn' : undefined} />
             <Kpi label="Resultado" value={t.net_cents === null ? 'Incompleto' : fmt.money(t.net_cents)}
               hint={t.net_cents === null ? `Falta lançar: ${t.missing_costs.join(', ')}` : `${fmt.pct(t.net_margin)} · após rateio das despesas fixas`} />
-            <Kpi label="Economia média do assinante" value={fmt.pct(t.avg_economy)} hint={`${fmt.money(t.saving_cents)} no total · meta ${fmt.pct(data.bands.adequate_bp / 10000, 0)}`}
+            <Kpi label="Economia média do assinante" value={fmt.pct(t.avg_economy)} hint={`${fmt.money(t.saving_cents)} no total · meta ${t.economy_target_bp === null ? '—' : fmt.pct(t.economy_target_bp / 10000, 0)}`}
               tone={t.status.advantage_ok === false ? 'warn' : undefined} />
             <Kpi label="Fora das metas" value={`${fmt.num(t.over_budget)} · ${fmt.num(t.below_commercial_target)}`} hint="acima do orçamento · abaixo da meta de economia" />
           </div>
@@ -661,12 +612,12 @@ function RuleCard({ r, onOffer }: { r: PlanPriceRule; onOffer: (prices: Record<n
   const rule = r.rule;
   return (
     <Card className="adm-section" title="Preço pela regra"
-      subtitle={`Preço do box = soma dos itens na loja − ${fmt.pct(rule.box_discount_bp / 10000, 0)}. Quem montar o mesmo kit na loja paga mais. Nada muda até você publicar uma oferta.`}
+      subtitle={`Preço do box = soma dos itens na loja − desconto da modalidade (Mensal ${fmt.pct(rule.discount_bp['1'] / 10000, 0)}, Trimestral ${fmt.pct(rule.discount_bp['3'] / 10000, 0)}, Semestral ${fmt.pct(rule.discount_bp['6'] / 10000, 0)}, Anual ${fmt.pct(rule.discount_bp['12'] / 10000, 0)}). Nada muda até você publicar uma oferta.`}
       actions={r.modalities.length > 0 && <Btn variant="primary" onClick={() => onOffer(Object.fromEntries(r.modalities.map((m) => [m.commitment_months, m.suggested_cents])))}>Criar oferta com estes preços</Btn>}>
       <div className="adm-grid adm-grid--kpi">
         <Kpi label="Itens do box na loja" value={fmt.money(r.store_value_cents)} hint={r.store_value_range ? `de ${fmt.money(r.store_value_range.min)} a ${fmt.money(r.store_value_range.max)}` : 'média da composição'} />
         <Kpi label="Custo dos itens" value={fmt.money(r.product_cost_cents)} hint={r.budget_cents ? `orçamento ${fmt.money(r.budget_cents)}` : undefined} />
-        <Kpi label="Mensal pela regra" value={fmt.money(r.mensal_cents)} hint={`${fmt.pct(rule.box_discount_bp / 10000, 0)} abaixo da loja`} />
+        <Kpi label="Mensal pela regra" value={fmt.money(r.mensal_cents)} hint={rule.discount_bp['1'] ? `${fmt.pct(rule.discount_bp['1'] / 10000, 0)} abaixo da loja` : 'igual à loja (sem fidelidade)'} />
         <Kpi label="Trava por caixa" value={r.closes === null ? '—' : r.closes ? 'Fecha' : 'Não fecha'}
           hint={`mínimo ${fmt.money(rule.min_contribution_cents)} após custos variáveis`} tone={r.closes === false ? 'danger' : r.closes ? 'ok' : undefined} />
       </div>
@@ -678,7 +629,7 @@ function RuleCard({ r, onOffer }: { r: PlanPriceRule; onOffer: (prices: Record<n
       {r.modalities.length > 0 && (
         <div className="adm-table-wrap" style={{ marginTop: '0.8rem' }}>
           <table className="adm-table">
-            <thead><tr><th>Modalidade</th><th className="r">Desconto extra</th><th className="r">Preço sugerido</th><th className="r">Abaixo da loja</th>
+            <thead><tr><th>Modalidade</th><th className="r">Desconto sobre a loja</th><th className="r">Preço sugerido</th><th className="r">Abaixo da loja</th>
               <th className="r">Sobra por caixa</th><th className="r">Publicado hoje</th></tr></thead>
             <tbody>
               {r.modalities.map((m) => (
@@ -717,16 +668,17 @@ function RuleDrawer({ open, current, onClose, onSaved }: { open: boolean; curren
   return (
     <Drawer open={open} title="Regra de preço dos boxes" onClose={onClose}
       footer={<><Btn onClick={onClose}>Cancelar</Btn><Btn variant="primary" busy={busy} onClick={save}>Salvar regra</Btn></>}>
-      <p className="adm-note">O preço do box sai dos itens: soma dos preços dos itens no site menos o desconto do box. A regra só sugere: preço novo vira oferta em rascunho, que o gestor publica.</p>
+      <p className="adm-note">O preço do box sai dos itens: soma dos preços dos itens no site menos o desconto da modalidade, sem acumular. A regra só sugere: preço novo vira oferta em rascunho, que o gestor publica.</p>
       <div className="adm-form">
-        <Field label="Desconto do box sobre a loja (%)" hint="Quem montar o mesmo kit na loja paga este tanto a mais.">
-          <input type="number" step="0.5" min={0} value={pct(v.box_discount_bp)} onChange={(e) => setV({ ...v, box_discount_bp: bp(e.target.value) })} />
-        </Field>
-        {(['3', '6', '12'] as const).map((m) => (
-          <Field key={m} label={`Desconto extra de ${m} meses (%)`} hint="Sobre o preço Mensal do box.">
-            <input type="number" step="0.5" min={0} value={pct(v.ladder_bp[m])} onChange={(e) => setV({ ...v, ladder_bp: { ...v.ladder_bp, [m]: bp(e.target.value) } })} />
+        {(['1', '3', '6', '12'] as const).map((m) => (
+          <Field key={m} label={`Desconto ${m === '1' ? 'do Mensal' : `de ${m} meses`} (%)`}
+            hint={m === '1' ? 'Sem fidelidade: pode ficar em 0% (empata com o site).' : 'Direto sobre a soma dos itens na loja. É também a meta de economia.'}>
+            <input type="number" step="0.5" min={0} value={pct(v.discount_bp[m])} onChange={(e) => setV({ ...v, discount_bp: { ...v.discount_bp, [m]: bp(e.target.value) } })} />
           </Field>
         ))}
+        <Field label="Faixa Excelente (pontos acima da meta)" hint="Economia acima da meta + isto aparece como Excelente.">
+          <input type="number" step="0.5" min={0} value={pct(v.excellent_extra_bp)} onChange={(e) => setV({ ...v, excellent_extra_bp: bp(e.target.value) })} />
+        </Field>
         <Field label="Trava por caixa" hint="Mínimo que sobra por box após custos variáveis, na modalidade com mais desconto.">
           <MoneyInput value={v.min_contribution_cents} onChange={(c) => setV({ ...v, min_contribution_cents: c ?? 0 })} />
         </Field>

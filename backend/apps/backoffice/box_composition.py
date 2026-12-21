@@ -8,11 +8,12 @@ então a conta olha a composição inteira, nunca a margem de cada item:
 - **Visões**: *estimada* (produtos elegíveis da vaga, média simples, com menor e maior possível) e *planejada*
   (média ponderada pela distribuição de unidades informada; vaga sem distribuição usa a média simples e diz isso).
   A *realizada* (kits fechados) fica no módulo de kits.
-- **Faixa de preço viável**: piso = custo completo com a meta de margem (o preço sugerido do Financeiro); teto =
-  valor na loja (preço público) menos a meta de economia Adequada. Piso acima do teto = alerta para rever a
-  composição, os custos ou o preço.
-- **Matriz**: rentabilidade (margem após custos variáveis ≥ meta) × vantagem (economia na base pública ≥ faixa
-  Adequada) = Ideal, Rever valor entregue, Rever custos ou Crítico. Estar dentro do orçamento nunca basta.
+- **Preço**: o da Regra de preço (soma dos itens na loja − desconto da modalidade), não o publicado. A conta é
+  feita na modalidade escolhida (padrão: Anual, a de maior desconto) e a tabela mostra todas.
+- **Faixa de preço viável**: piso = custo completo + trava por caixa; teto = valor na loja menos a meta de
+  economia da modalidade (o desconto dela). Piso acima do teto = rever composição, custos ou desconto.
+- **Matriz**: rentabilidade (sobra por caixa ≥ trava) × vantagem (economia ≥ meta da modalidade) = Ideal, Rever
+  valor entregue, Rever custos ou Crítico. Estar dentro do orçamento nunca basta.
 
 Só calcula: nenhum preço, estoque, curadoria ou contrato muda.
 """
@@ -35,34 +36,40 @@ UNKNOWN = {"key": "unknown", "label": "Sem dados", "tone": "", "text": "Falta cu
 METHOD_LABEL = {"weighted": "Média ponderada (distribuição planejada)", "simple": "Média simples (estimativa)"}
 
 
-def matrix(margin: float | None, economy_pct: float | None, *, target_bp: int, adequate_bp: int) -> dict:
-    if margin is None or economy_pct is None:
+def matrix(after_variable_cents: int | None, economy_pct: float | None, *, floor_cents: int, adequate_bp: int) -> dict:
+    """Rentabilidade = sobra por caixa (após custos variáveis) ≥ trava; vantagem = economia ≥ meta da modalidade."""
+    if after_variable_cents is None or economy_pct is None:
         return {**UNKNOWN, "profitability_ok": None, "advantage_ok": None}
-    prof, adv = margin * 10000 >= target_bp, economy_pct * 10000 >= adequate_bp
+    prof, adv = after_variable_cents >= floor_cents, round(economy_pct * 10000) >= adequate_bp
     return {**MATRIX[(prof, adv)], "profitability_ok": prof, "advantage_ok": adv}
 
 
-def reference_modality(plan, commitment_months: int | None = None) -> dict | None:
-    """Modalidade de referência: a escolhida ou a de menor compromisso à venda (Mensal, quando à venda)."""
-    mods = box_advantage.modality_prices(plan)
-    if commitment_months:
-        hit = next((m for m in mods if m["commitment_months"] == int(commitment_months)), None)
-        if hit:
-            return hit
-    visible = [m for m in mods if not m.get("hidden")]
-    return visible[0] if visible else (mods[0] if mods else None)
+def rule_modality(plan, store_value_cents: int | None, commitment_months: int | None = None) -> dict:
+    """Modalidade da conta (padrão Anual, a de maior desconto) com o preço pela regra e o publicado hoje."""
+    from . import box_price_rule
+
+    rule = box_price_rule.config()
+    months = int(commitment_months or 12)
+    key = str(months) if str(months) in box_price_rule.MODALITIES else "12"
+    disc = rule["discount_bp"][key]
+    offer = plan.current_offer()
+    return {"commitment_months": int(key), "label": box_price_rule.LABELS[key], "discount_bp": disc,
+            "price_cents": box_price_rule.price_90(store_value_cents * (10000 - disc) / 10000) if store_value_cents else None,
+            "published_cents": offer.price_for(int(key)) if offer else None}
 
 
 def evaluate(plan, *, price_cents: int | None, cost_cents: int | None, store_value_cents: int | None,
-             bands: dict | None = None, target_bp: int | None = None, breakdown_kw: dict | None = None) -> dict:
-    """Uma composição (custo e valor na loja) a um preço: margens, economia e a matriz."""
-    from .plan_pricing import plan_breakdown, target_margin_bp
+             months: int | None = None, breakdown_kw: dict | None = None) -> dict:
+    """Uma composição (custo e valor na loja) a um preço: margens, economia e a matriz da modalidade."""
+    from . import box_price_rule
+    from .plan_pricing import plan_breakdown
 
-    bands = bands or box_advantage.bands_for(plan)
-    target = target_bp if target_bp is not None else target_margin_bp()
+    bands = box_advantage.modality_bands(plan, months or 12)
+    floor = box_price_rule.config()["min_contribution_cents"]
     eco = box_advantage.economy(store_value_cents, price_cents)
     out = {"price_cents": price_cents, "product_cost_cents": cost_cents, "store_value_cents": store_value_cents,
-           "saving_cents": eco["saving_cents"], "economy": eco["pct"], "gross_margin_cents": None,
+           "saving_cents": eco["saving_cents"], "economy": eco["pct"], "economy_target_bp": bands["adequate_bp"],
+           "floor_cents": floor, "gross_margin_cents": None,
            "gross_margin": None, "variable_costs_cents": None, "after_variable_cents": None,
            "after_variable_margin": None, "operating_cost_cents": None, "allocated_fixed_cents": None,
            "after_allocation_cents": None, "missing_costs": []}
@@ -76,37 +83,29 @@ def evaluate(plan, *, price_cents: int | None, cost_cents: int | None, store_val
                     "operating_cost_cents": cost_cents + variable,
                     "allocated_fixed_cents": b["allocated_fixed_cents"],
                     "after_allocation_cents": b["after_allocation_cents"], "missing_costs": b["missing"]})
-    out["status"] = matrix(out["after_variable_margin"], out["economy"], target_bp=target,
+    out["status"] = matrix(out["after_variable_cents"], out["economy"], floor_cents=floor,
                            adequate_bp=bands["adequate_bp"])
     return out
 
 
-def price_range(plan, *, cost_cents: int | None, store_value_cents: int | None, bands: dict | None = None,
-                target_bp: int | None = None, breakdown_kw: dict | None = None) -> dict:
-    """Piso (custo completo + meta de margem) e teto comercial (valor na loja − meta de economia Adequada)."""
-    from .plan_pricing import plan_breakdown, suggested_price, target_margin_bp
+def price_range(plan, *, cost_cents: int | None, store_value_cents: int | None, months: int | None = None,
+                breakdown_kw: dict | None = None) -> dict:
+    """Piso (custo completo + trava por caixa) e teto comercial (valor na loja − meta de economia da modalidade)."""
+    from . import box_price_rule
+    from .plan_pricing import plan_breakdown
 
-    bands = bands or box_advantage.bands_for(plan)
-    target = target_bp if target_bp is not None else target_margin_bp()
+    bands = box_advantage.modality_bands(plan, months or 12)
+    min_contribution = box_price_rule.config()["min_contribution_cents"]
     floor = None
     if cost_cents is not None:
         probe = plan_breakdown(plan, price_cents=10000, product_cost_cents=cost_cents, **(breakdown_kw or {}))
-        floor = suggested_price(probe, target, "contribution")
-    contribution_floor = None
-    if cost_cents is not None:
-        from . import box_price_rule
-
-        min_contribution = box_price_rule.config()["min_contribution_cents"]
-        rate = probe["rate_bp"]
-        if rate < 10000:
-            contribution_floor = fincalc.round_cents((probe["fixed_unit_cents"] + min_contribution) * 10000 / (10000 - rate))
-            floor = max(floor or 0, contribution_floor) or None
+        if probe["rate_bp"] < 10000:
+            floor = fincalc.round_cents((probe["fixed_unit_cents"] + min_contribution) * 10000 / (10000 - probe["rate_bp"]))
     ceiling = (fincalc.round_cents(store_value_cents * (10000 - bands["adequate_bp"]) / 10000)
                if store_value_cents else None)
     compatible = None if floor is None or ceiling is None else floor <= ceiling
-    return {"floor_cents": floor, "contribution_floor_cents": contribution_floor,
-            "ceiling_cents": ceiling, "compatible": compatible,
-            "target_margin_bp": target, "adequate_bp": bands["adequate_bp"]}
+    return {"floor_cents": floor, "contribution_floor_cents": floor, "ceiling_cents": ceiling, "compatible": compatible,
+            "min_contribution_cents": min_contribution, "adequate_bp": bands["adequate_bp"]}
 
 
 def suggest_budgets(stock: dict, total_cents: int | None) -> dict[str, int]:
@@ -153,12 +152,8 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
     matriz e alertas. `stock` é o retrato de box_stock.composition_stock (gravado ou simulado)."""
     from apps.core.services import get_setting
 
-    from .plan_pricing import target_margin_bp
-
-    bands = box_advantage.bands_for(plan)
-    target = target_margin_bp()
-    ref = reference_modality(plan, commitment_months)
-    price = ref["price_cents"] if ref else None
+    months = int(commitment_months or 12)
+    bands = box_advantage.modality_bands(plan, months)
     values = box_advantage.composition_values(plan, stock=stock)
     ids = [int(k) for ls in stock.get("lines", []) for k in (ls.get("planned") or {})]
     live = box_advantage._sku_rows(ids)
@@ -201,12 +196,13 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
         })
 
     def view(cost, public, member, promo, method_note):
+        mod = rule_modality(plan, public, months)
         return {"cost_cents": cost, "store_value_cents": public, "member_value_cents": member,
-                "promo_value_cents": promo, "method": method_note,
-                "evaluation": evaluate(plan, price_cents=price, cost_cents=cost, store_value_cents=public,
-                                       bands=bands, target_bp=target, breakdown_kw=breakdown_kw),
-                "price_range": price_range(plan, cost_cents=cost, store_value_cents=public, bands=bands,
-                                           target_bp=target, breakdown_kw=breakdown_kw)}
+                "promo_value_cents": promo, "method": method_note, "modality": mod,
+                "evaluation": evaluate(plan, price_cents=mod["price_cents"], cost_cents=cost, store_value_cents=public,
+                                       months=months, breakdown_kw=breakdown_kw),
+                "price_range": price_range(plan, cost_cents=cost, store_value_cents=public, months=months,
+                                           breakdown_kw=breakdown_kw)}
 
     def rng(b):
         return values.get(b) or {}
@@ -214,9 +210,9 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
     estimated = view(rng("cost").get("avg"), rng("public").get("avg"), rng("member").get("avg"),
                      rng("promo").get("avg"), METHOD_LABEL["simple"])
     estimated["ranges"] = {b: values.get(b) for b in ("cost", "public", "member", "promo")}
-    estimated["worst"] = evaluate(plan, price_cents=price, cost_cents=rng("cost").get("max"),
-                                  store_value_cents=rng("public").get("min"), bands=bands, target_bp=target,
-                                  breakdown_kw=breakdown_kw)
+    # Pior caso: o preço foi fixado pela composição média, e a caixa sai com os itens mais caros e de menor valor.
+    estimated["worst"] = evaluate(plan, price_cents=estimated["modality"]["price_cents"], cost_cents=rng("cost").get("max"),
+                                  store_value_cents=rng("public").get("min"), months=months, breakdown_kw=breakdown_kw)
     planned = None
     if any_planned:
         planned = view(*(planned_total[k] if not planned_missing[k] else None
@@ -250,9 +246,9 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
         alerts.append({"level": "warn", "text": "A soma das metas das vagas passa do orçamento do box."})
     pr = current["price_range"]
     if pr["compatible"] is False:
-        alerts.append({"level": "danger", "text": "O preço mínimo para a meta de margem passa do preço máximo que "
-                                                  "entrega a economia desejada. Reveja a composição, os custos ou o "
-                                                  "preço do plano."})
+        alerts.append({"level": "danger", "text": "O preço mínimo para a trava por caixa passa do preço máximo que "
+                                                  "entrega o desconto da modalidade. Reveja a composição, os custos ou "
+                                                  "o desconto."})
     status = current["evaluation"]["status"]
     if budget["within"] and status["key"] != "ideal":
         alerts.append({"level": "info", "text": "Dentro do orçamento não basta: a composição ainda está em “"
@@ -263,10 +259,6 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
     from . import box_price_rule
 
     rule = box_price_rule.config()
-    av = current["evaluation"]["after_variable_cents"]
-    if av is not None and av < rule["min_contribution_cents"]:
-        alerts.append({"level": "warn", "text": "Margem após custos variáveis abaixo da trava de "
-                                                + box_price_rule._brl(rule["min_contribution_cents"]) + " por caixa."})
     expensive = box_price_rule.expensive_products(stock, rule)
     if expensive:
         alerts.append({"level": "info", "text": f"Custo acima de {rule['max_purchase_bp'] / 100:.0f}% do preço público "
@@ -283,7 +275,7 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
     return {
         "plan": {"id": plan.pk, "name": plan.name},
         "rule_price": rule_view,
-        "modality": ref, "bands": bands, "target_margin_bp": target,
+        "modality": current["modality"], "bands": bands, "min_contribution_cents": rule["min_contribution_cents"],
         "budget": budget, "lines": lines, "estimated": estimated, "planned": planned,
         "current_view": "planned" if planned else "estimated", "status": status, "alerts": alerts,
         "exclusive_box_products": values["exclusive_box_products"],
@@ -311,7 +303,7 @@ def realized_kits(plan, month, *, items=None, boxes_in_month: int | None = None)
 
     first, last = _month_bounds(month)
     kits = list(CycleKit.objects.filter(status="closed", closed_at__date__gte=first, closed_at__date__lte=last)
-                .filter(models_q_plan(plan)).select_related("cycle", "dog").order_by("closed_at"))
+                .filter(models_q_plan(plan)).select_related("cycle", "cycle__subscription", "dog").order_by("closed_at"))
     if not kits:
         return []
     items = items if items is not None else _items()
@@ -343,23 +335,21 @@ def realized_kits(plan, month, *, items=None, boxes_in_month: int | None = None)
                 k["partial"] = True
             if mem:
                 k["member"] += mem * r["quantity"]
-    bands = box_advantage.bands_for(plan)
-    from .plan_pricing import target_margin_bp
-
-    target = target_margin_bp()
     kw = {"items": items, "include_allocation": True, "boxes_per_month": boxes_in_month or len(kits)}
     out = []
     for kit in kits:
         k = per.get(kit.pk, {"cost": 0, "public": 0, "member": 0, "partial": True, "current_prices": False})
         price = kit.cycle.price_cents
+        months = getattr(kit.cycle.subscription, "commitment_months", None) or 1
         ev = evaluate(plan, price_cents=price, cost_cents=k["cost"], store_value_cents=k["public"] or None,
-                      bands=bands, target_bp=target, breakdown_kw=kw)
+                      months=months, breakdown_kw=kw)
         out.append({
             "kit_id": kit.pk, "cycle": kit.cycle.code, "dog": kit.dog.name, "closed_at": kit.closed_at.isoformat(),
+            "commitment_months": months,
             "price_cents": price, "product_cost_cents": k["cost"], "store_value_cents": k["public"] or None,
             "member_value_cents": k["member"] or None, "partial": k["partial"], "current_prices": k["current_prices"],
             "over_budget": bool(plan.max_cost_cents and k["cost"] > plan.max_cost_cents),
-            "below_commercial_target": ev["economy"] is not None and ev["economy"] * 10000 < bands["adequate_bp"],
+            "below_commercial_target": ev["status"]["advantage_ok"] is False,
             "evaluation": ev,
         })
     return out
@@ -378,16 +368,16 @@ def plan_month(plan, month, *, simulate_boxes: int | None = None) -> dict:
     Sem kits fechados no mês, mostra a simulação com N boxes da composição atual (planejada ou estimada)."""
     from apps.curation.models import CycleKit
 
-    from .plan_pricing import _items, target_margin_bp
+    from . import box_price_rule
+    from .plan_pricing import _items
 
     first, last = _month_bounds(month)
     items = _items()
     total_month = CycleKit.objects.filter(status="closed", closed_at__date__gte=first, closed_at__date__lte=last).count()
     kits = realized_kits(plan, first, items=items, boxes_in_month=total_month or None)
-    bands = box_advantage.bands_for(plan)
-    target = target_margin_bp()
-    base = {"plan": {"id": plan.pk, "name": plan.name}, "month": first.isoformat()[:7], "bands": bands,
-            "target_margin_bp": target, "budget_cents": plan.max_cost_cents}
+    floor = box_price_rule.config()["min_contribution_cents"]
+    base = {"plan": {"id": plan.pk, "name": plan.name}, "month": first.isoformat()[:7],
+            "min_contribution_cents": floor, "budget_cents": plan.max_cost_cents}
     if not kits:
         comp = plan.current_composition()
         if comp is None:
@@ -401,16 +391,14 @@ def plan_month(plan, month, *, simulate_boxes: int | None = None) -> dict:
         totals = _totals([{"price_cents": ev["price_cents"] or 0, "product_cost_cents": view["cost_cents"] or 0,
                            "store_value_cents": view["store_value_cents"], "evaluation": ev,
                            "over_budget": bool(panel["budget"]["within"] is False),
-                           "below_commercial_target": bool(ev["economy"] is not None
-                                                           and ev["economy"] * 10000 < bands["adequate_bp"])}] * n,
-                         bands, target)
+                           "below_commercial_target": ev["status"]["advantage_ok"] is False}] * n, floor)
         return {**base, "kind": "simulation", "boxes": n, "view": panel["current_view"], "method": view["method"],
                 "modality": panel["modality"], "kits": [], "totals": totals}
-    return {**base, "kind": "realized", "kits": kits, "totals": _totals(kits, bands, target),
+    return {**base, "kind": "realized", "kits": kits, "totals": _totals(kits, floor),
             "current_prices": sum(1 for k in kits if k["current_prices"])}
 
 
-def _totals(rows: list[dict], bands: dict, target: int) -> dict:
+def _totals(rows: list[dict], floor_cents: int) -> dict:
     n = len(rows)
     revenue = sum(r["price_cents"] for r in rows)
     cost = sum(r["product_cost_cents"] for r in rows)
@@ -425,6 +413,8 @@ def _totals(rows: list[dict], bands: dict, target: int) -> dict:
     after_variable = gross - variable
     economy = round((value - value_price) / value, 4) if value else None
     margin = round(after_variable / revenue, 4) if revenue else None
+    target_bp = (round(sum(r["evaluation"].get("economy_target_bp", 0) * r["store_value_cents"] for r in valued) / value)
+                 if value else None)
     return {
         "boxes": n, "revenue_cents": revenue, "product_cost_cents": cost,
         "avg_cost_cents": fincalc.round_cents(cost / n) if n else None,
@@ -441,5 +431,8 @@ def _totals(rows: list[dict], bands: dict, target: int) -> dict:
         "avg_economy": economy,
         "over_budget": sum(1 for r in rows if r["over_budget"]),
         "below_commercial_target": sum(1 for r in rows if r["below_commercial_target"]),
-        "status": matrix(margin, economy, target_bp=target, adequate_bp=bands["adequate_bp"]),
+        # Meta de economia do conjunto: a de cada box (modalidade), ponderada pelo valor na loja.
+        "economy_target_bp": target_bp,
+        "status": matrix(fincalc.round_cents(after_variable / n) if n else None, economy, floor_cents=floor_cents,
+                         adequate_bp=target_bp if target_bp is not None else 0),
     }

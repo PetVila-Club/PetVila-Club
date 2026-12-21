@@ -368,10 +368,10 @@ export interface CompositionEvaluation {
   price_cents: number | null; product_cost_cents: number | null; store_value_cents: number | null;
   saving_cents: number | null; economy: number | null; gross_margin_cents: number | null; gross_margin: number | null;
   variable_costs_cents: number | null; after_variable_cents: number | null; after_variable_margin: number | null;
-  operating_cost_cents: number | null; status: CompositionStatus;
+  operating_cost_cents: number | null; status: CompositionStatus; economy_target_bp: number; floor_cents: number;
 }
 export interface CompositionPriceRange {
-  floor_cents: number | null; ceiling_cents: number | null; compatible: boolean | null; target_margin_bp: number; adequate_bp: number;
+  floor_cents: number | null; contribution_floor_cents: number | null; ceiling_cents: number | null; compatible: boolean | null; min_contribution_cents: number; adequate_bp: number;
 }
 export interface CompositionView {
   cost_cents: number | null; store_value_cents: number | null; member_value_cents: number | null; promo_value_cents: number | null;
@@ -384,8 +384,9 @@ export interface CompositionPanelLine {
   cost_range: AdvantageRange | null; public_cents: number | null; diff_cents: number | null; over_budget: boolean; planned_units: number;
 }
 export interface CompositionPanel {
-  plan: { id: number; name: string }; modality: { commitment_months: number; label: string; price_cents: number } | null;
-  bands: AdvantageBands & { source?: string }; target_margin_bp: number;
+  plan: { id: number; name: string };
+  modality: { commitment_months: number; label: string; discount_bp: number; price_cents: number | null; published_cents: number | null } | null;
+  bands: AdvantageBands & { source?: string }; min_contribution_cents: number;
   budget: {
     total_cents: number | null; lines_total_cents: number | null; used_cents: number | null; used_pct: number | null;
     available_cents: number | null; within: boolean | null; lines_over: string[]; lines_without_budget: string[];
@@ -660,7 +661,7 @@ export type BoxAdvantageModality = {
     promo: AdvantageEconomy & { worst: AdvantageEconomy; best: AdvantageEconomy; partial: boolean };
     avulso: AdvantageEconomy & { shipping_cents: number; shipping_source: string; partial: boolean };
   };
-  level: AdvantageLevel; alerts: { level: 'danger' | 'warn' | 'info'; text: string }[];
+  level: AdvantageLevel; alerts: { level: 'danger' | 'warn' | 'info'; text: string }[]; bands?: AdvantageBands & { source?: string };
   required_store_value_cents: number | null; gap_to_target_cents: number | null;
   kits: { count: number; pct: AdvantageRange };
   financial: { product_cost_cents: number; gross_margin_cents: number; gross_margin: number | null; variable_costs_cents: number;
@@ -846,18 +847,18 @@ export interface PlanMonthTotals {
   gross_margin_cents: number; gross_margin: number | null; after_variable_cents: number; after_variable_margin: number | null;
   allocated_fixed_cents: number | null; net_cents: number | null; net_margin: number | null; missing_costs: string[];
   store_value_cents: number | null; saving_cents: number | null; avg_economy: number | null;
-  over_budget: number; below_commercial_target: number; status: CompositionStatus;
+  over_budget: number; below_commercial_target: number; status: CompositionStatus; economy_target_bp: number | null;
 }
 export interface PlanMonth {
   plan: { id: number; name: string }; month: string; kind: 'realized' | 'simulation' | 'empty';
-  bands: AdvantageBands; target_margin_bp: number; budget_cents: number | null;
+  min_contribution_cents: number; budget_cents: number | null;
   kits: PlanMonthKit[]; totals: PlanMonthTotals | null; boxes?: number; method?: string; current_prices?: number;
-  modality?: { label: string; price_cents: number } | null;
+  modality?: { label: string; price_cents: number | null } | null;
 }
 
 /** Regra de preço dos boxes: preço = soma dos itens na loja − desconto do box (21/12/2026). */
 export interface PriceRule {
-  box_discount_bp: number; ladder_bp: Record<'3' | '6' | '12', number>; min_contribution_cents: number; max_purchase_bp: number;
+  discount_bp: Record<'1' | '3' | '6' | '12', number>; excellent_extra_bp: number; min_contribution_cents: number; max_purchase_bp: number;
 }
 export interface PlanPriceRuleModality {
   commitment_months: number; label: string; discount_bp: number; suggested_cents: number; current_cents: number | null;
