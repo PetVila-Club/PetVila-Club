@@ -92,10 +92,20 @@ def price_range(plan, *, cost_cents: int | None, store_value_cents: int | None, 
     if cost_cents is not None:
         probe = plan_breakdown(plan, price_cents=10000, product_cost_cents=cost_cents, **(breakdown_kw or {}))
         floor = suggested_price(probe, target, "contribution")
+    contribution_floor = None
+    if cost_cents is not None:
+        from . import box_price_rule
+
+        min_contribution = box_price_rule.config()["min_contribution_cents"]
+        rate = probe["rate_bp"]
+        if rate < 10000:
+            contribution_floor = fincalc.round_cents((probe["fixed_unit_cents"] + min_contribution) * 10000 / (10000 - rate))
+            floor = max(floor or 0, contribution_floor) or None
     ceiling = (fincalc.round_cents(store_value_cents * (10000 - bands["adequate_bp"]) / 10000)
                if store_value_cents else None)
     compatible = None if floor is None or ceiling is None else floor <= ceiling
-    return {"floor_cents": floor, "ceiling_cents": ceiling, "compatible": compatible,
+    return {"floor_cents": floor, "contribution_floor_cents": contribution_floor,
+            "ceiling_cents": ceiling, "compatible": compatible,
             "target_margin_bp": target, "adequate_bp": bands["adequate_bp"]}
 
 
@@ -250,15 +260,34 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
     if values["partial"].get("public"):
         alerts.append({"level": "info", "text": "Valor na loja parcial: há produto exclusivo ou sem preço na loja em "
                                                 + ", ".join(values["partial"]["public"]) + "."})
+    from . import box_price_rule
+
+    rule = box_price_rule.config()
+    av = current["evaluation"]["after_variable_cents"]
+    if av is not None and av < rule["min_contribution_cents"]:
+        alerts.append({"level": "warn", "text": "Margem após custos variáveis abaixo da trava de "
+                                                + box_price_rule._brl(rule["min_contribution_cents"]) + " por caixa."})
+    expensive = box_price_rule.expensive_products(stock, rule)
+    if expensive:
+        alerts.append({"level": "info", "text": f"Custo acima de {rule['max_purchase_bp'] / 100:.0f}% do preço público "
+                                                "(teto de compra da regra): " + ", ".join(e["name"] for e in expensive[:6])
+                                                + (f" e mais {len(expensive) - 6}" if len(expensive) > 6 else "") + "."})
     if not any_planned:
         alerts.append({"level": "info", "text": "Sem distribuição planejada: custo e valor pela média simples dos "
                                                 "produtos da vaga (estimativa)."})
+    rule_view = box_price_rule.plan_rule(plan, rule=rule, values={
+        "cost": {"avg": current["cost_cents"]} if current["cost_cents"] is not None else None,
+        "public": {"avg": current["store_value_cents"]} if current["store_value_cents"] is not None else None,
+        "partial": values["partial"], "lines": [], "exclusive_box_products": values["exclusive_box_products"]})
+    rule_view.pop("lines", None)
     return {
         "plan": {"id": plan.pk, "name": plan.name},
+        "rule_price": rule_view,
         "modality": ref, "bands": bands, "target_margin_bp": target,
         "budget": budget, "lines": lines, "estimated": estimated, "planned": planned,
         "current_view": "planned" if planned else "estimated", "status": status, "alerts": alerts,
         "exclusive_box_products": values["exclusive_box_products"],
+        "price_rule": rule, "expensive_products": expensive,
     }
 
 

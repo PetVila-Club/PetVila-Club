@@ -249,6 +249,14 @@ function FinancePanel({ fin, live, canBudget, budgets, setBudget, onSuggest }: {
         <Kpi label="Faixa de preço" value={pr.compatible === null ? '—' : pr.compatible ? 'Viável' : 'Sem faixa'}
           hint={pr.compatible === false ? 'O mínimo passa do máximo' : undefined} tone={pr.compatible === false ? 'danger' : undefined} />
       </div>
+      {fin.rule_price?.mensal_cents != null && (
+        <div className={`adm-callout${fin.rule_price.closes === false ? ' adm-callout--warn' : ''}`} style={{ marginTop: '0.6rem' }}>
+          Pela regra de preço: Mensal {fmt.money(fin.rule_price.mensal_cents)} (itens na loja {fmt.money(fin.rule_price.store_value_cents)} − {fmt.pct(fin.rule_price.rule.box_discount_bp / 10000, 0)}).
+          {' '}{fin.rule_price.closes
+            ? `A trava de ${fmt.money(fin.rule_price.rule.min_contribution_cents)} por caixa fecha em todas as modalidades.`
+            : `Não fecha a trava de ${fmt.money(fin.rule_price.rule.min_contribution_cents)}: precisa valer ${fmt.money(fin.rule_price.store_value_needed_cents)} na loja pelo mesmo custo, ou custar ${fmt.money(fin.rule_price.cost_reduction_needed_cents)} a menos.`}
+        </div>
+      )}
       {fin.planned && fin.current_view === 'planned' && (
         <p className="adm-cell-sub" style={{ margin: '0.5rem 0 0' }}>
           Estimada (média simples): custo {fmt.money(fin.estimated.cost_cents)}, valor na loja {fmt.money(fin.estimated.store_value_cents)},

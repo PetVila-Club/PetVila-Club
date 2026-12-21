@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   adminApi, type AdvantageBands, type BoxAdvantage, type PlanMonth, type PlanPricingDetail, type PlanPricingOverview,
-  type PlanPricingRow, useAdminApi,
+  type PlanPricingRow, type PlanPriceRule, type PriceRule, useAdminApi,
 } from '../api';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, useAction, useAdmin } from '../ui';
 
@@ -32,6 +32,7 @@ export default function PlanPricing() {
   const [planId, setPlanId] = useState<number | null>(null);
   const [targetOpen, setTargetOpen] = useState(false);
   const [bandsOpen, setBandsOpen] = useState(false);
+  const [ruleOpen, setRuleOpen] = useState(false);
   const selected = planId ?? data?.plans[0]?.id ?? null;
 
   return (
@@ -39,6 +40,7 @@ export default function PlanPricing() {
       <PageHeader title="Precificação de assinaturas"
         subtitle="Quanto cada box custa, quanto sobra em cada modalidade e qual preço entrega a meta. Nada aqui muda o preço publicado: para usar um preço, crie uma oferta em rascunho, que o gestor aprova e publica."
         actions={data && <span className="adm-row" style={{ gap: '0.4rem' }}>
+          <Btn variant="primary" onClick={() => setRuleOpen(true)}>Regra de preço</Btn>
           <Btn onClick={() => setBandsOpen(true)}>Metas de vantagem</Btn>
           <Btn onClick={() => setTargetOpen(true)}>Meta de margem: {fmt.pct(data.target_margin_bp / 10000, 0)}</Btn></span>} />
       {error && <ErrorBox error={error} retry={reload} />}
@@ -53,6 +55,7 @@ export default function PlanPricing() {
       )}
       <TargetDrawer open={targetOpen} current={data?.target_margin_bp ?? 3000} onClose={() => setTargetOpen(false)}
         onSaved={() => { setTargetOpen(false); reload(); }} />
+      {data?.price_rule && <RuleDrawer open={ruleOpen} current={data.price_rule} onClose={() => setRuleOpen(false)} onSaved={() => { setRuleOpen(false); reload(); }} />}
       {data && <BandsDrawer open={bandsOpen} data={data} onClose={() => setBandsOpen(false)} onSaved={() => { setBandsOpen(false); reload(); }} />}
     </div>
   );
@@ -91,6 +94,7 @@ function PlanDetail({ planId, target, onChanged }: { planId: number; target: num
   useEffect(() => { setWantedMargin(target / 100); }, [target]);
   const [simOpen, setSimOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
+  const [offerPreset, setOfferPreset] = useState<Record<number, number> | null>(null);
 
   const body = useMemo(() => ({
     ...params, target_margin_bp: mode === 'margin' ? Math.round(wantedMargin * 100) : target,
@@ -232,6 +236,8 @@ function PlanDetail({ planId, target, onChanged }: { planId: number; target: num
         </>
       )}
 
+      {data.price_rule && <RuleCard r={data.price_rule} onOffer={(prices) => { setOfferPreset(prices); setOfferOpen(true); }} />}
+
       {data.advantage && <AdvantageCard a={data.advantage} selected={params.commitment_months} />}
 
       <MonthCard planId={planId} />
@@ -269,7 +275,8 @@ function PlanDetail({ planId, target, onChanged }: { planId: number; target: num
 
       <SimulateDrawer open={simOpen} data={data} onClose={() => setSimOpen(false)}
         onApply={(items) => { setParams((p) => ({ ...p, simulated_items: items })); setSimOpen(false); }} />
-      <OfferDrawer open={offerOpen} data={data} onClose={() => setOfferOpen(false)} onSaved={() => { setOfferOpen(false); onChanged(); }} />
+      <OfferDrawer open={offerOpen} data={data} preset={offerPreset} onClose={() => { setOfferOpen(false); setOfferPreset(null); }}
+        onSaved={() => { setOfferOpen(false); setOfferPreset(null); onChanged(); }} />
     </div>
   );
 }
@@ -343,15 +350,21 @@ function SimulateDrawer({ open, data, onClose, onApply }: {
 
 const MODS: [number, string][] = [[1, 'Mensal'], [3, 'Trimestral'], [6, 'Semestral'], [12, 'Anual']];
 
-function OfferDrawer({ open, data, onClose, onSaved }: { open: boolean; data: PlanPricingDetail; onClose: () => void; onSaved: () => void }) {
+function OfferDrawer({ open, data, preset, onClose, onSaved }: {
+  open: boolean; data: PlanPricingDetail; preset?: Record<number, number> | null; onClose: () => void; onSaved: () => void;
+}) {
   const { busy, run } = useAction();
   const { me } = useAdmin();
   const [prices, setPrices] = useState<Record<number, number | null>>({});
   const [notes, setNotes] = useState('');
   const [review, setReview] = useState(true);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
-  const key = open ? `${data.plan.id}-${data.params.commitment_months}-${data.params.price_cents}` : null;
-  if (open && key !== loadedFor) {
+  const key = open ? `${data.plan.id}-${data.params.commitment_months}-${data.params.price_cents}-${preset ? JSON.stringify(preset) : ''}` : null;
+  if (open && key !== loadedFor && preset) {
+    setLoadedFor(key);
+    setPrices({ ...preset });
+    setNotes('Preços pela regra: soma dos itens na loja − desconto do box, com a escada das modalidades.');
+  } else if (open && key !== loadedFor) {
     setLoadedFor(key);
     const base: Record<number, number | null> = {};
     MODS.forEach(([m]) => { base[m] = data.offer?.prices[String(m)] ?? null; });
@@ -640,5 +653,88 @@ function MonthCard({ planId }: { planId: number }) {
         </>
       )}
     </Card>
+  );
+}
+
+/** A regra aplicada ao box: soma dos itens na loja, preço sugerido por modalidade e o que sobra por caixa. */
+function RuleCard({ r, onOffer }: { r: PlanPriceRule; onOffer: (prices: Record<number, number>) => void }) {
+  const rule = r.rule;
+  return (
+    <Card className="adm-section" title="Preço pela regra"
+      subtitle={`Preço do box = soma dos itens na loja − ${fmt.pct(rule.box_discount_bp / 10000, 0)}. Quem montar o mesmo kit na loja paga mais. Nada muda até você publicar uma oferta.`}
+      actions={r.modalities.length > 0 && <Btn variant="primary" onClick={() => onOffer(Object.fromEntries(r.modalities.map((m) => [m.commitment_months, m.suggested_cents])))}>Criar oferta com estes preços</Btn>}>
+      <div className="adm-grid adm-grid--kpi">
+        <Kpi label="Itens do box na loja" value={fmt.money(r.store_value_cents)} hint={r.store_value_range ? `de ${fmt.money(r.store_value_range.min)} a ${fmt.money(r.store_value_range.max)}` : 'média da composição'} />
+        <Kpi label="Custo dos itens" value={fmt.money(r.product_cost_cents)} hint={r.budget_cents ? `orçamento ${fmt.money(r.budget_cents)}` : undefined} />
+        <Kpi label="Mensal pela regra" value={fmt.money(r.mensal_cents)} hint={`${fmt.pct(rule.box_discount_bp / 10000, 0)} abaixo da loja`} />
+        <Kpi label="Trava por caixa" value={r.closes === null ? '—' : r.closes ? 'Fecha' : 'Não fecha'}
+          hint={`mínimo ${fmt.money(rule.min_contribution_cents)} após custos variáveis`} tone={r.closes === false ? 'danger' : r.closes ? 'ok' : undefined} />
+      </div>
+      {r.closes === false && (
+        <div className="adm-callout adm-callout--warn" style={{ marginTop: '0.6rem' }}>
+          Para fechar a conta, o box precisa valer {fmt.money(r.store_value_needed_cents)} na loja pelo mesmo custo, ou custar {fmt.money(r.cost_reduction_needed_cents)} a menos.
+        </div>
+      )}
+      {r.modalities.length > 0 && (
+        <div className="adm-table-wrap" style={{ marginTop: '0.8rem' }}>
+          <table className="adm-table">
+            <thead><tr><th>Modalidade</th><th className="r">Desconto extra</th><th className="r">Preço sugerido</th><th className="r">Abaixo da loja</th>
+              <th className="r">Sobra por caixa</th><th className="r">Publicado hoje</th></tr></thead>
+            <tbody>
+              {r.modalities.map((m) => (
+                <tr key={m.commitment_months}>
+                  <td>{m.label}</td>
+                  <td className="r adm-cell-sub">{m.discount_bp ? fmt.pct(m.discount_bp / 10000, 0) : '—'}</td>
+                  <td className="r"><strong>{fmt.money(m.suggested_cents)}</strong></td>
+                  <td className="r">{fmt.pct(m.store_discount)}</td>
+                  <td className="r">{fmt.money(m.after_variable_cents)} {m.below_floor && <Badge tone="danger">abaixo da trava</Badge>}</td>
+                  <td className="r adm-cell-sub">{fmt.money(m.current_cents)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {r.alerts.filter((a) => a.level !== 'warn' || r.closes !== false).map((a) => (
+        <div key={a.text} className={`adm-callout${a.level === 'warn' ? ' adm-callout--warn' : ''}`} style={{ marginTop: '0.4rem' }}>{a.text}</div>
+      ))}
+      <p className="adm-cell-sub" style={{ margin: '0.6rem 0 0' }}>Os itens saem de Boxes e preços › Montar com o estoque: troque os produtos lá e o preço sugerido acompanha.</p>
+    </Card>
+  );
+}
+
+function RuleDrawer({ open, current, onClose, onSaved }: { open: boolean; current: PriceRule; onClose: () => void; onSaved: () => void }) {
+  const { busy, run } = useAction();
+  const [v, setV] = useState<PriceRule>(current);
+  const [reason, setReason] = useState('');
+  useEffect(() => { if (open) setV(current); }, [open, current]);
+  const pct = (bp: number) => Number((bp / 100).toFixed(2));
+  const bp = (x: string) => Math.round((Number(x.replace(',', '.')) || 0) * 100);
+  const save = () => run(async () => {
+    await adminApi.post('/pricing/plans/', { price_rule: v, reason });
+    onSaved();
+  }, 'Regra de preço salva');
+  return (
+    <Drawer open={open} title="Regra de preço dos boxes" onClose={onClose}
+      footer={<><Btn onClick={onClose}>Cancelar</Btn><Btn variant="primary" busy={busy} onClick={save}>Salvar regra</Btn></>}>
+      <p className="adm-note">O preço do box sai dos itens: soma dos preços dos itens no site menos o desconto do box. A regra só sugere: preço novo vira oferta em rascunho, que o gestor publica.</p>
+      <div className="adm-form">
+        <Field label="Desconto do box sobre a loja (%)" hint="Quem montar o mesmo kit na loja paga este tanto a mais.">
+          <input type="number" step="0.5" min={0} value={pct(v.box_discount_bp)} onChange={(e) => setV({ ...v, box_discount_bp: bp(e.target.value) })} />
+        </Field>
+        {(['3', '6', '12'] as const).map((m) => (
+          <Field key={m} label={`Desconto extra de ${m} meses (%)`} hint="Sobre o preço Mensal do box.">
+            <input type="number" step="0.5" min={0} value={pct(v.ladder_bp[m])} onChange={(e) => setV({ ...v, ladder_bp: { ...v.ladder_bp, [m]: bp(e.target.value) } })} />
+          </Field>
+        ))}
+        <Field label="Trava por caixa" hint="Mínimo que sobra por box após custos variáveis, na modalidade com mais desconto.">
+          <MoneyInput value={v.min_contribution_cents} onChange={(c) => setV({ ...v, min_contribution_cents: c ?? 0 })} />
+        </Field>
+        <Field label="Teto de compra (% do preço público)" hint="Produto do box com custo acima disto aparece em alerta na montagem.">
+          <input type="number" step="1" min={1} max={100} value={pct(v.max_purchase_bp)} onChange={(e) => setV({ ...v, max_purchase_bp: bp(e.target.value) })} />
+        </Field>
+        <Field label="Motivo (fica na auditoria)" wide><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      </div>
+    </Drawer>
   );
 }

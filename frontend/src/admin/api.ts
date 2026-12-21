@@ -393,7 +393,8 @@ export interface CompositionPanel {
   };
   lines: CompositionPanelLine[]; estimated: CompositionView; planned: CompositionView | null;
   current_view: 'planned' | 'estimated'; status: CompositionStatus; alerts: { level: string; text: string }[];
-  exclusive_box_products: string[];
+  exclusive_box_products: string[]; rule_price?: PlanPriceRule;
+  expensive_products?: { sku_id: number; name: string; line: string; cost_cents: number; price_cents: number; ratio: number }[];
 }
 export interface BoxStock {
   composition_id: number; version: number; status: string; plan_id: number; plan: string; max_cost_cents: number | null;
@@ -647,7 +648,7 @@ export type PlanPricingRow = {
 };
 export type AdvantageBands = { adequate_bp: number; excellent_bp: number };
 export type PlanPricingOverview = { target_margin_bp: number; plans: PlanPricingRow[];
-  advantage_bands?: { default: AdvantageBands; plans: Record<string, AdvantageBands> } };
+  advantage_bands?: { default: AdvantageBands; plans: Record<string, AdvantageBands> }; price_rule?: PriceRule };
 export type AdvantageLevel = { key: 'critical' | 'attention' | 'adequate' | 'excellent' | 'unknown'; label: string; tone: '' | 'ok' | 'warn' | 'danger'; text: string };
 export type AdvantageRange = { min: number; avg: number; max: number } | null;
 export type AdvantageEconomy = { value_cents: number | null; saving_cents: number | null; pct: number | null };
@@ -719,6 +720,7 @@ export type PlanPricingDetail = {
   modalities: PlanModality[]; alerts: { level: 'danger' | 'warn' | 'info'; text: string }[];
   store_value: BoxStoreValue;
   advantage?: BoxAdvantage;
+  price_rule?: PlanPriceRule;
 };
 
 // Precificação de produtos (Financeiro, etapa 4)
@@ -851,4 +853,21 @@ export interface PlanMonth {
   bands: AdvantageBands; target_margin_bp: number; budget_cents: number | null;
   kits: PlanMonthKit[]; totals: PlanMonthTotals | null; boxes?: number; method?: string; current_prices?: number;
   modality?: { label: string; price_cents: number } | null;
+}
+
+/** Regra de preço dos boxes: preço = soma dos itens na loja − desconto do box (21/12/2026). */
+export interface PriceRule {
+  box_discount_bp: number; ladder_bp: Record<'3' | '6' | '12', number>; min_contribution_cents: number; max_purchase_bp: number;
+}
+export interface PlanPriceRuleModality {
+  commitment_months: number; label: string; discount_bp: number; suggested_cents: number; current_cents: number | null;
+  store_discount: number; after_variable_cents: number; after_variable_margin: number | null; below_floor: boolean;
+}
+export interface PlanPriceRule {
+  rule: PriceRule; store_value_cents: number | null; product_cost_cents: number | null;
+  store_value_range: AdvantageRange; cost_range: AdvantageRange; partial: boolean;
+  lines?: { label: string; quantity: number; products: number; cost: AdvantageRange; public: AdvantageRange }[];
+  exclusive_box_products: string[]; modalities: PlanPriceRuleModality[]; mensal_cents: number | null;
+  budget_cents: number | null; store_value_needed_cents: number | null; cost_reduction_needed_cents: number | null;
+  closes: boolean | null; alerts: { level: string; text: string }[];
 }

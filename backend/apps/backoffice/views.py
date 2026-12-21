@@ -151,10 +151,15 @@ def pricing_plans(request):
         if "advantage_plans" in request.data:
             payload["plans"] = request.data["advantage_plans"]
         box_advantage.save_bands(payload, request.user)
-    from . import box_advantage
+    from . import box_advantage, box_price_rule
 
+    if request.method == "POST" and "price_rule" in (request.data or {}):
+        rule = request.data.get("price_rule")
+        if not isinstance(rule, dict):
+            raise DomainError("Envie a regra de preço.")
+        box_price_rule.save({**rule, "reason": request.data.get("reason", "")}, request.user)
     return Response({"target_margin_bp": plan_pricing.target_margin_bp(), "plans": plan_pricing.overview(),
-                     "advantage_bands": box_advantage.bands_config()})
+                     "advantage_bands": box_advantage.bands_config(), "price_rule": box_price_rule.config()})
 
 
 @api_view(["POST"])
