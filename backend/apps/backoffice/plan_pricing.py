@@ -307,6 +307,9 @@ def plan_pricing(plan, params: dict) -> dict:
                                       commitment_months=commitment, simulated_items=simulated or None,
                                       breakdown_kw=kw)
     advantage["history"] = box_advantage.history(plan)
+    from . import box_price_rule
+
+    price_rule = box_price_rule.plan_rule(plan, breakdown_kw=kw)
     for m in probe["missing"]:
         alerts.append({"level": "info", "text": f"Custo relevante não cadastrado: {m}."})
     if basis in ("composition", "budget", "min", "max"):
@@ -323,6 +326,7 @@ def plan_pricing(plan, params: dict) -> dict:
         "breakdown": breakdown, "suggested_price_cents": suggestion, "modalities": mods, "alerts": alerts,
         "store_value": store_value,
         "advantage": advantage,
+        "price_rule": price_rule,
     }
 
 

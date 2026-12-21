@@ -160,3 +160,34 @@ produto marcado, meta ou unidade digitada (prévia, sem gravar). Código: `apps/
   entregue, Rever custos ou Crítico. Dentro do orçamento não basta para Ideal.
 - Orçamento e distribuição nunca entram na curadoria do cão (quantidades, restrições e perfil seguem iguais) e nada
   muda preço, estoque ou assinatura.
+
+### Composição realizada e rentabilidade no mês (PR B)
+
+- No fechamento do kit, cada linha guarda o preço público e o de membro do dia (`KitLine.unit_public_cents`,
+  `unit_member_cents`, `prices_frozen_at`), como já acontecia com o custo. A análise do box montado não muda se o
+  preço do produto mudar depois. Kits fechados antes de 21/12/2026 usam o preço de hoje e aparecem marcados.
+- **Financeiro › Preço dos boxes › Rentabilidade no mês** (`GET /admin/pricing/plans/<id>/month/?month=AAAA-MM`):
+  boxes do plano fechados no mês (decisão E4), um a um (preço contratado, custo, valor na loja, economia, margens,
+  situação na matriz) e somados em reais: receita, custo médio ponderado, menor e maior, custos operacionais, margem
+  bruta, margem após custos variáveis, resultado após rateio (só com todos os custos lançados), economia média,
+  boxes acima do orçamento e abaixo da meta de economia. Margens sempre sobre os totais, nunca média de percentuais.
+- Mês sem boxes fechados: simulação com N boxes (padrão 30) da composição atual (planejada ou estimada).
+
+### Regra de preço dos boxes (Felipe, 21/12/2026)
+
+Preço do box = soma dos preços públicos dos itens do box × (1 − desconto da modalidade), sem acumular descontos.
+Mensal 0% (sem fidelidade, pode empatar com o site), Trimestral 5%, Semestral 10%, Anual 15%. Os preços de plano cadastrados
+antes não são âncora. Código: `apps/backoffice/box_price_rule.py` (setting `box_price_rule`).
+
+- Editável em **Financeiro › Preço dos boxes › Regra de preço** (gestor e financeiro, auditado): desconto de cada
+  modalidade sobre a loja (0/5/10/15%, não pode cair com o prazo), faixa Excelente (+5 pontos), trava por caixa (R$ 10 após custos
+  variáveis, na modalidade com mais desconto) e teto de compra (custo ≤ 50% do preço público).
+- Card "Preço pela regra" de cada box: soma dos itens na loja, custo, preço sugerido por modalidade (maior valor
+  terminado em ,90 que não passa da conta), quanto fica abaixo da loja, sobra por caixa e o publicado hoje. Se a
+  trava não fecha, diz quanto o box precisa valer na loja pelo mesmo custo, ou custar a menos. "Criar oferta com
+  estes preços" abre a oferta em rascunho já preenchida; nada muda até o gestor publicar.
+- Montar com o estoque mostra o preço pela regra ao vivo e alerta produto acima do teto de compra; o preço mínimo
+  da faixa considera a trava por caixa. A conta do painel usa a modalidade de maior desconto (Anual), a pior para a
+  sobra.
+- A meta de economia do assinante de cada modalidade é o próprio desconto dela (o Mensal empatado não gera alerta);
+  substitui as faixas únicas de vantagem (15/20%).

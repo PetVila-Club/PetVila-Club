@@ -67,6 +67,11 @@ class KitLine(models.Model):
     sku = models.ForeignKey(SKU, on_delete=models.PROTECT, verbose_name="SKU")
     quantity = models.PositiveSmallIntegerField("quantidade")
     unit_cost_cents = models.PositiveIntegerField("custo no fechamento (centavos)", default=0)
+    # Valor na loja congelado no fechamento (PDR complementar, 21/12/2026): a análise do box montado não muda se o
+    # preço do produto mudar depois. Nulo = produto sem preço na loja nessa base (exclusivo) ou kit fechado antes.
+    unit_public_cents = models.PositiveIntegerField("preço público no fechamento (centavos)", null=True, blank=True)
+    unit_member_cents = models.PositiveIntegerField("preço de membro no fechamento (centavos)", null=True, blank=True)
+    prices_frozen_at = models.DateTimeField("preços congelados em", null=True, blank=True)
     status = models.CharField("situação", max_length=20, choices=Status.choices, default=Status.ACTIVE)
     replaces = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="replaced_by",
                                  verbose_name="substitui")

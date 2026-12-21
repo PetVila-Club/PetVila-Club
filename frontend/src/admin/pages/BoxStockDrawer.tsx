@@ -178,7 +178,7 @@ function FinancePanel({ fin, live, canBudget, budgets, setBudget, onSuggest }: {
         <div>
           <strong>{fin.plan.name}</strong>
           <div className="adm-cell-sub">
-            {v.method}{fin.modality ? ` · preço do ${fin.modality.label}` : ''}{live ? ' · prévia, ainda não salvo' : ''}
+            {v.method}{fin.modality ? ` · conta no ${fin.modality.label}, preço pela regra` : ''}{live ? ' · prévia, ainda não salvo' : ''}
           </div>
         </div>
         <div className="adm-row">
@@ -194,12 +194,13 @@ function FinancePanel({ fin, live, canBudget, budgets, setBudget, onSuggest }: {
           hint={v.ranges?.cost ? `de ${fmt.money(v.ranges.cost.min)} a ${fmt.money(v.ranges.cost.max)}` : undefined}
           tone={b.within === false ? 'danger' : undefined} />
         <Kpi label="Valor na loja" value={fmt.money(ev.store_value_cents)} hint="Preço público dos mesmos produtos" />
-        <Kpi label="Preço da assinatura" value={fmt.money(ev.price_cents)} hint={fin.modality ? `${fin.modality.label} por mês` : undefined} />
-        <Kpi label="Economia do assinante" value={fmt.pct(ev.economy)} hint={`Meta ${fmt.pct(fin.bands.adequate_bp / 10000, 0)}`}
+        <Kpi label={`Preço pela regra (${fin.modality?.label ?? 'Anual'})`} value={fmt.money(ev.price_cents)}
+          hint={fin.modality ? `itens na loja − ${fmt.pct(fin.modality.discount_bp / 10000, 0)} · publicado hoje ${fmt.money(fin.modality.published_cents)}` : undefined} />
+        <Kpi label="Economia do assinante" value={fmt.pct(ev.economy)} hint={`Meta ${fmt.pct(ev.economy_target_bp / 10000, 0)} no ${fin.modality?.label ?? 'Anual'}`}
           tone={ev.status.advantage_ok === false ? 'warn' : undefined} />
         <Kpi label="Margem bruta" value={fmt.pct(ev.gross_margin)} hint="Antes de embalagem, frete do box e taxas" />
         <Kpi label="Margem após custos variáveis" value={fmt.pct(ev.after_variable_margin)}
-          hint={`${fmt.money(ev.after_variable_cents)} por box · meta ${fmt.pct(fin.target_margin_bp / 10000, 0)}`}
+          hint={`${fmt.money(ev.after_variable_cents)} por box · trava ${fmt.money(fin.min_contribution_cents)}`}
           tone={ev.status.profitability_ok === false ? 'warn' : undefined} />
       </div>
 
@@ -244,11 +245,19 @@ function FinancePanel({ fin, live, canBudget, budgets, setBudget, onSuggest }: {
       )}
 
       <div className="adm-grid adm-grid--3" style={{ marginTop: '0.8rem' }}>
-        <Kpi label="Preço mínimo (meta de margem)" value={fmt.money(pr.floor_cents)} hint="Custo completo + meta do Financeiro" />
-        <Kpi label="Preço máximo (meta de economia)" value={fmt.money(pr.ceiling_cents)} hint={`Valor na loja − ${fmt.pct(pr.adequate_bp / 10000, 0)}`} />
+        <Kpi label="Preço mínimo (trava por caixa)" value={fmt.money(pr.floor_cents)} hint={`Custo completo + ${fmt.money(pr.min_contribution_cents)}`} />
+        <Kpi label="Preço máximo (desconto da modalidade)" value={fmt.money(pr.ceiling_cents)} hint={`Valor na loja − ${fmt.pct(pr.adequate_bp / 10000, 0)}`} />
         <Kpi label="Faixa de preço" value={pr.compatible === null ? '—' : pr.compatible ? 'Viável' : 'Sem faixa'}
           hint={pr.compatible === false ? 'O mínimo passa do máximo' : undefined} tone={pr.compatible === false ? 'danger' : undefined} />
       </div>
+      {fin.rule_price && fin.rule_price.modalities.length > 0 && (
+        <div className={`adm-callout${fin.rule_price.closes === false ? ' adm-callout--warn' : ''}`} style={{ marginTop: '0.6rem' }}>
+          Pela regra: {fin.rule_price.modalities.map((m) => `${m.label} ${fmt.money(m.suggested_cents)}`).join(' · ')} (itens na loja {fmt.money(fin.rule_price.store_value_cents)}).
+          {' '}{fin.rule_price.closes
+            ? `A trava de ${fmt.money(fin.rule_price.rule.min_contribution_cents)} por caixa fecha em todas as modalidades.`
+            : `Não fecha a trava de ${fmt.money(fin.rule_price.rule.min_contribution_cents)}: precisa valer ${fmt.money(fin.rule_price.store_value_needed_cents)} na loja pelo mesmo custo, ou custar ${fmt.money(fin.rule_price.cost_reduction_needed_cents)} a menos.`}
+        </div>
+      )}
       {fin.planned && fin.current_view === 'planned' && (
         <p className="adm-cell-sub" style={{ margin: '0.5rem 0 0' }}>
           Estimada (média simples): custo {fmt.money(fin.estimated.cost_cents)}, valor na loja {fmt.money(fin.estimated.store_value_cents)},

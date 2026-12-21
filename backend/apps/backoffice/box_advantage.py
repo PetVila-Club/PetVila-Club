@@ -71,6 +71,16 @@ def bands_for(plan) -> dict:
     return {**(own or cfg["default"]), "source": "plan" if own else "default"}
 
 
+def modality_bands(plan, months: int | None) -> dict:
+    """Meta de economia da modalidade (Felipe, 21/12/2026): o desconto dela na Regra de preço (Mensal 0%: pode
+    empatar com o site). Excelente = meta + a faixa extra da regra."""
+    from . import box_price_rule
+
+    rule = box_price_rule.config()
+    target = box_price_rule.discount_for(months or 1, rule)
+    return {"adequate_bp": target, "excellent_bp": target + rule["excellent_extra_bp"], "source": "rule"}
+
+
 def save_bands(data: dict, user) -> dict:
     """Faixas globais e por box (gestor e financeiro). Fica na auditoria."""
     from apps.core.models import OperationalSetting
@@ -239,18 +249,24 @@ def simulated_values(items: list[dict]) -> dict:
 
 
 def kits_values(plan) -> list[dict]:
-    """Kits fechados deste box, a preços de hoje (valor) e custo do fechamento."""
+    """Kits fechados deste box: custo e valor na loja do fechamento (preços congelados desde 21/12/2026; kits
+    fechados antes usam o preço de hoje e ficam marcados com `current_prices`)."""
     from apps.curation.models import KitLine
 
     rows = list(KitLine.objects.filter(kit__status="closed", status="active", kit__cycle__plan_id=plan.pk)
-                .values("kit_id", "sku_id", "quantity", "unit_cost_cents"))
-    live = _sku_rows(r["sku_id"] for r in rows)
+                .values("kit_id", "sku_id", "quantity", "unit_cost_cents", "unit_public_cents", "unit_member_cents",
+                        "prices_frozen_at"))
+    live = _sku_rows(r["sku_id"] for r in rows if not r["prices_frozen_at"])
     kits: dict[int, dict] = {}
     for r in rows:
         k = kits.setdefault(r["kit_id"], {"kit_id": r["kit_id"], "public": 0, "member": 0, "promo": 0, "cost": 0,
-                                          "partial": False})
-        info = live.get(r["sku_id"])
-        prices = product_prices(info, promo_active=info["promo_active"]) if info else {}
+                                          "partial": False, "current_prices": False})
+        if r["prices_frozen_at"]:
+            prices = {"public": r["unit_public_cents"], "member": r["unit_member_cents"], "promo": r["unit_public_cents"]}
+        else:
+            k["current_prices"] = True
+            info = live.get(r["sku_id"])
+            prices = product_prices(info, promo_active=info["promo_active"]) if info else {}
         for b in ("public", "member", "promo"):
             if prices.get(b):
                 k[b] += prices[b] * r["quantity"]
@@ -312,7 +328,8 @@ def analyze(plan, *, price_cents: int | None = None, commitment_months: int | No
         bases["avulso"] = {**economy((pub["avg"] + ship["cents"]) if pub else None, price),
                            "shipping_cents": ship["cents"], "shipping_source": ship["source"],
                            "partial": bases["public"]["partial"]}
-        level = classify(bases["public"]["pct"], bands)
+        mb = modality_bands(plan, m["commitment_months"])
+        level = classify(bases["public"]["pct"], mb)
         alerts = []
         if bases["public"]["partial"]:
             alerts.append({"level": "info", "text": "Comparação parcial: há produto exclusivo ou sem preço na loja "
@@ -323,7 +340,7 @@ def analyze(plan, *, price_cents: int | None = None, commitment_months: int | No
         kit_pcts = [economy(k["public"], price)["pct"] for k in kits if k["public"]]
         if any(p is not None and p < 0 for p in kit_pcts):
             alerts.append({"level": "danger", "text": "Algum kit já montado saiu mais caro que os produtos na loja."})
-        required = fincalc.round_cents(price * 10000 / (10000 - bands["adequate_bp"])) if bands["adequate_bp"] < 10000 else None
+        required = fincalc.round_cents(price * 10000 / (10000 - mb["adequate_bp"])) if mb["adequate_bp"] < 10000 else None
         financial = None
         if cost_avg is not None:
             b = plan_breakdown(plan, price_cents=price, product_cost_cents=cost_avg, **(breakdown_kw or {}))
@@ -335,7 +352,7 @@ def analyze(plan, *, price_cents: int | None = None, commitment_months: int | No
                          "after_allocation_margin": b["after_allocation_margin"],
                          "operating_cost_cents": cost_avg + sum(b["variable_costs"].values()) + b["allocated_fixed_cents"]}
         out_mods.append({
-            **m, "bases": bases, "level": level, "alerts": alerts,
+            **m, "bases": bases, "level": level, "alerts": alerts, "bands": mb,
             "required_store_value_cents": required,
             "gap_to_target_cents": (required - pub["avg"]) if (required and pub) else None,
             "kits": {"count": len(kit_pcts), "pct": _range([round(p * 10000) for p in kit_pcts if p is not None])},
