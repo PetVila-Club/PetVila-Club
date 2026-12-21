@@ -141,3 +141,22 @@ Simular nunca muda preço, custo ou assinatura.
 - Tela Financeiro › Preço dos boxes: card "Vantagem comercial" (custo, valor na loja, preço, economia, barra contra a meta, margem bruta, custo operacional completo, margem após custos variáveis, resultado após rateio, valor mínimo para a meta e diferença, por vaga, histórico) e botão "Metas de vantagem". O card antigo "Valor do box na loja" saiu da tela (a API `store_value` continua).
 - Histórico: `BoxAdvantageSnapshot`, um por box por dia, gravado pela rotina diária (`run_daily_jobs`).
 - Nada aqui muda preço.
+
+## Inteligência financeira da composição (PDR complementar, 21/12/2026)
+
+Em **Boxes e preços › Montar com o estoque**, o topo mostra o painel financeiro da composição, recalculado a cada
+produto marcado, meta ou unidade digitada (prévia, sem gravar). Código: `apps/backoffice/box_composition.py`.
+
+- **Orçamento do box** = custo máximo interno do plano. **Meta por vaga** (`CompositionLine.budget_cents`): referência,
+  editável por gestor e financeiro. Uma vaga pode passar se outra compensar; o status ("Dentro/Acima do orçamento")
+  sai do total. A soma das metas não pode passar do orçamento do box. "Distribuir orçamento pelas vagas" sugere metas
+  na proporção do custo de hoje (só vale depois de salvar).
+- **Distribuição planejada** (`CompositionLine.planned_units`, gestor e curadoria): unidades previstas de cada produto
+  no mês. Com ela, custo e valor na loja da vaga saem pela **média ponderada**; sem ela, pela **média simples**, e a
+  tela diz qual foi usada. A visão estimada (média simples, com menor e maior possível) continua ao lado.
+- **Faixa de preço**: mínimo = custo completo + meta de margem do Financeiro (preço sugerido); máximo = valor na loja
+  (preço público) − meta de economia Adequada. Mínimo acima do máximo gera alerta.
+- **Matriz**: margem após custos variáveis ≥ meta × economia do assinante ≥ faixa Adequada → Ideal, Rever valor
+  entregue, Rever custos ou Crítico. Dentro do orçamento não basta para Ideal.
+- Orçamento e distribuição nunca entram na curadoria do cão (quantidades, restrições e perfil seguem iguais) e nada
+  muda preço, estoque ou assinatura.
