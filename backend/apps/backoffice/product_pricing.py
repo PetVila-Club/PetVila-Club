@@ -183,28 +183,8 @@ def _alerts(sku, points: list[dict], targets: dict, breakdowns: dict[str, dict],
     return alerts
 
 
-def _box_alert(sku, rule: dict | None) -> dict | None:
-    """Regra do valor do box (17/12/2026): produto de um box que, somado na loja, não fica acima do box pela meta."""
-    if not rule or rule["ok"] or not rule.get("raise_pct"):
-        return None
-    failing = [p for p in rule["plans"] if not p["ok"]]
-    field = "preço de membro" if sku.member_price_cents and sku.member_price_cents < (sku.price_cents or 0) else "preço público"
-    pct = f"{rule['raise_pct'] * 100:.0f}%"
-    premium = rule["premium_bp"]
-    boxes = " e no ".join(f"{p['name']} ({p['box_price_label']}, {_brl(p['box_price_cents'])})" for p in failing)
-    goal = "acima do box" if not premium else f"{premium / 100:.0f}% acima do box"
-    return {"level": "warn", "kind": "box_value",
-            "text": f"Está no {boxes}: a soma na loja dos produtos do box não fica {goal}. Subindo todos os produtos "
-                    f"do box em {pct}, o {field} deste iria para {_brl(rule['min_store_cents'])}"
-                    + (f"; subindo só este, ele precisaria ir para {_brl(rule['solo_store_cents'])}."
-                       if rule.get("solo_store_cents") else ".")}
 
-
-def _brl(cents: int) -> str:
-    return "R$ " + f"{cents / 100:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "CREDIT_CARD", box_rule: dict | None = None) -> dict:
+def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "CREDIT_CARD", box_plans: list[str] | None = None) -> dict:
     targets = targets_for(sku, defaults)
     points = price_points(sku)
     breakdowns = {p["key"]: unit_breakdown(price_cents=p["price_cents"], cost_cents=sku.cost_cents, items=items,
@@ -213,9 +193,6 @@ def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "
                                                      payment_method=payment_method, per_order_units=units)
     promo_active = sku.promo_active()
     alerts = _alerts(sku, points, targets, breakdowns, promo_active)
-    box_alert = _box_alert(sku, box_rule)
-    if box_alert:
-        alerts.append(box_alert)
     level = "danger" if any(a["level"] == "danger" for a in alerts) else "warn" if any(
         a["level"] == "warn" for a in alerts) else "ok"
     product = sku.product
@@ -233,8 +210,8 @@ def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "
         "floor_price_cents": price_for(probe, targets["min_bp"]),
         "alerts": alerts, "level": level,
         "purpose": sku.purpose, "exclusive": sku.exclusive,
-        "box": ({"plans": [p["name"] for p in box_rule["plans"]], "ok": box_rule["ok"],
-                 "min_store_cents": box_rule["min_store_cents"], "raise_pct": box_rule["raise_pct"]} if box_rule else None),
+        # Em quais boxes o produto entra: só informação (a regra do valor do box saiu em 21/12/2026).
+        "box": {"plans": box_plans} if box_plans else None,
         "pending_proposal": next(({"id": p.pk, "status": p.status} for p in sku.price_proposals.all()
                                   if p.status in (PriceProposal.Status.DRAFT, PriceProposal.Status.IN_REVIEW,
                                                   PriceProposal.Status.APPROVED)), None),
@@ -265,15 +242,13 @@ def list_rows(params) -> dict:
     units, units_note = items_per_order()
     defaults = store_targets()
     method = params.get("payment_method") or "CREDIT_CARD"
-    from .box_value import basis_mode, premium_bp, sku_box_rules
+    from .box_value import sku_box_plans
 
-    rules = sku_box_rules()
-    rows = [sku_row(s, items=items, units=units, defaults=defaults, payment_method=method, box_rule=rules.get(s.pk))
+    in_boxes = sku_box_plans()
+    rows = [sku_row(s, items=items, units=units, defaults=defaults, payment_method=method, box_plans=in_boxes.get(s.pk))
             for s in qs.order_by("product__category__parent__sort", "product__category__sort", "product__name", "code")]
     if params.get("box") == "1":
         rows = [r for r in rows if r["box"]]
-    elif params.get("box") == "below":
-        rows = [r for r in rows if r["box"] and not r["box"]["ok"]]
     if params.get("level") in ("danger", "warn"):
         rows = [r for r in rows if r["level"] == params["level"] or (params["level"] == "warn" and r["level"] == "danger")]
     from apps.catalog.models import Category, Product, category_options
@@ -294,10 +269,8 @@ def list_rows(params) -> dict:
                "promo": sum(bool(r["promo_active"]) for r in rows),
                "without_cost": sum(not r["cost_cents"] for r in rows),
                "pending": PriceProposal.objects.filter(status__in=["draft", "in_review", "approved"]).count(),
-               "in_boxes": sum(bool(r["box"]) for r in rows),
-               "box_below": sum(bool(r["box"] and not r["box"]["ok"]) for r in rows)}
+               "in_boxes": sum(bool(r["box"]) for r in rows)}
     return {"targets": {k: v for k, v in defaults.items() if k != "originals_target_bp"}, "items_per_order": units,
-            "box_premium_bp": premium_bp(), "box_value_basis": basis_mode(),
             "items_per_order_note": units_note, "categories": cats, "brands": brands, "suppliers": suppliers,
             "summary": summary, "rows": rows}
 
@@ -351,28 +324,18 @@ def simulate(sku, data: dict) -> dict:
 
 
 def simulate_boxes(sku, values: dict) -> list[dict]:
-    """Com os preços simulados, como fica o valor na loja de cada box em que o produto entra."""
-    from apps.core.services import get_setting
+    """Com os preços simulados, quanto os produtos de cada box em que o produto entra custariam na loja (só informação)."""
+    from .box_value import avulso_shipping, box_value, plans_with_sku
 
-    from .box_value import box_value, plans_with_sku, round_up_10
-
-    price, member = values.get("price_cents"), values.get("member_price_cents")
-    store = None
-    if price and sku.exclusive != "box":
-        store = min(member, price) if member and get_setting("subscriber_price_enabled") else price
+    override = {sku.pk: {"price_cents": values.get("price_cents"), "member_price_cents": values.get("member_price_cents")}}
+    ship = avulso_shipping()
     out = []
     for plan, stock in plans_with_sku(sku.pk):
-        now = box_value(plan, stock=stock)
-        sim = box_value(plan, stock=stock, overrides={sku.pk: store} if store else None)
-        need = None
-        if now["raise_pct"] and sku.pk in now["skus"]:
-            need = round_up_10(now["skus"][sku.pk]["store_cents"] * (1 + now["raise_pct"]))
-        out.append({"plan": plan.name, "box_price_cents": sim["box_price_cents"], "premium_bp": sim["premium_bp"],
-                    "box_price_label": sim["box_price_label"], "enabled": sim["enabled"],
-                    "store_total_cents": sim["store_total_cents"], "required_cents": sim["required_cents"],
-                    "value_pct": sim["value_pct"], "ok": sim["ok"], "current_value_pct": now["value_pct"],
-                    "raise_pct": sim["raise_pct"], "min_store_cents": need,
-                    "solo_store_cents": (sim["skus"].get(sku.pk) or {}).get("solo_store_cents")})
+        sim = box_value(plan, stock=stock, shipping=ship, overrides=override if values.get("price_cents") else None)
+        out.append({"plan": plan.name, "box_price_cents": sim["box_price_cents"], "box_price_label": sim["box_price_label"],
+                    "store_total_cents": sim["store_total_cents"], "member_value_pct": sim["member_value_pct"],
+                    "public_total_cents": sim["public_total_cents"], "shipping_cents": sim["shipping_cents"],
+                    "avulso_total_cents": sim["avulso_total_cents"], "value_pct": sim["value_pct"]})
     return out
 
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  adminApi, BOX_MOD_LABEL, type PriceProposalData, type ProductPricingList, type ProductPricingRow, type ProductSimulation, useAdminApi,
+  adminApi, type PriceProposalData, type ProductPricingList, type ProductPricingRow, type ProductSimulation, useAdminApi,
 } from '../api';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, useAction, useAdmin } from '../ui';
 
@@ -44,11 +44,7 @@ export default function ProductPricing() {
             <Kpi label="Críticos" value={fmt.num(data.summary.danger)} hint="abaixo do custo, da margem mínima ou do piso" tone={data.summary.danger ? 'danger' : 'ok'} />
             <Kpi label="Abaixo da meta" value={fmt.num(data.summary.warn)} hint="preço público" tone={data.summary.warn ? 'warn' : 'ok'} />
             <Kpi label="Propostas abertas" value={fmt.num(data.summary.pending)} hint={`${data.summary.promo} em promoção · ${data.summary.without_cost} sem custo`} />
-            <Kpi label="Produtos dos boxes fora da regra" value={fmt.num(data.summary.box_below ?? 0)}
-              hint={data.box_value_basis === 'off'
-                ? `comparação desligada em Preço dos boxes · ${data.summary.in_boxes ?? 0} produtos em boxes`
-                : `a soma na loja precisa ficar ${fmt.pct((data.box_premium_bp ?? 3000) / 10000, 0)} acima do box ${data.box_value_basis === 'cheapest' || !data.box_value_basis ? '(modalidade mais barata)' : `(${BOX_MOD_LABEL[data.box_value_basis]})`} · ${data.summary.in_boxes ?? 0} produtos em boxes`}
-              tone={data.summary.box_below ? 'warn' : 'ok'} />
+            <Kpi label="Produtos dos boxes" value={fmt.num(data.summary.in_boxes ?? 0)} hint="entram em algum box; o preço segue a margem da categoria" />
           </div>
 
           <ProposalsCard list={proposals.data ?? []} onChanged={refresh} />
@@ -71,7 +67,7 @@ export default function ProductPricing() {
                 <option value="">Todas as situações</option><option value="warn">Abaixo da meta ou crítico</option><option value="danger">Só críticos</option>
               </select>
               <select value={filters.box} onChange={(e) => set('box', e.target.value)} aria-label="Boxes">
-                <option value="">Todos os produtos</option><option value="1">Produtos dos boxes</option><option value="below">Produtos dos boxes fora da regra</option>
+                <option value="">Todos os produtos</option><option value="1">Produtos dos boxes</option>
               </select>
               <select value={filters.inactive} onChange={(e) => set('inactive', e.target.value)} aria-label="Situação do cadastro">
                 <option value="1">Ativos e rascunhos</option><option value="">Só ativos</option>
@@ -91,7 +87,7 @@ export default function ProductPricing() {
                     <tr key={r.id}>
                       <td><div className="adm-cell-title">{r.name} {!r.is_active && <Badge tone="warn">rascunho</Badge>}
                         {r.exclusive === 'box' && <Badge tone="info">só no box</Badge>}{r.exclusive === 'members' && <Badge tone="info">só membros</Badge>}</div>
-                        {r.box && <div className="adm-cell-sub">No {r.box.plans.join(', ')} {data.box_value_basis === 'off' ? null : r.box.ok ? <Badge tone="ok">box vale mais</Badge> : <Badge tone="warn">box abaixo da regra</Badge>}</div>}
+                        {r.box && <div className="adm-cell-sub">No {r.box.plans.join(', ')}</div>}
                         <div className="adm-cell-sub">{r.code} · {r.category}{r.brand ? ` · ${r.brand}` : ''}{r.supplier ? ` · ${r.supplier}` : ''}</div></td>
                       <td className="r">{r.cost_cents ? fmt.money(r.cost_cents) : <Badge tone="warn">sem custo</Badge>}</td>
                       <td className="r">{fmt.money(r.price_cents)}<div><Margin v={r.margins.price?.contribution} target={r.target_bp} /></div></td>
@@ -195,17 +191,6 @@ function ProposalsCard({ list, onChanged }: { list: PriceProposalData[]; onChang
 type Vals = { price_cents: number | null; member_price_cents: number | null; promo_price_cents: number | null; min_price_cents: number | null;
   promo_starts_at: string | null; promo_ends_at: string | null };
 
-/** Leva o preço que o assinante vê (de membro, se houver; senão o público) ao mínimo do box. Com preço de membro,
- * o público sobe na mesma proporção, para o desconto de membro continuar o mesmo. */
-function raiseForBox(cur: Vals, min: number): Vals {
-  const up10 = (c: number) => Math.ceil(c / 10) * 10;
-  if (cur.member_price_cents && cur.price_cents && cur.member_price_cents < cur.price_cents) {
-    const factor = min / cur.member_price_cents;
-    return { ...cur, member_price_cents: min, price_cents: Math.max(cur.price_cents, up10(cur.price_cents * factor)) };
-  }
-  return { ...cur, price_cents: min };
-}
-
 function toLocal(iso: string | null | undefined) {
   if (!iso) return '';
   const d = new Date(iso); const p = (n: number) => String(n).padStart(2, '0');
@@ -264,14 +249,10 @@ function SimulateDrawer({ row, paymentMethod, onClose, onSaved }: { row: Product
                 {sim.suggested_price_cents && <> <Btn size="sm" onClick={() => set('price_cents', sim.suggested_price_cents)}>Usar sugerido</Btn></>}
               </p>
               {(sim.boxes ?? []).map((b) => (
-                <div key={b.plan} className={`adm-callout ${b.ok ? '' : 'adm-callout--warn'}`} style={{ marginBottom: '0.4rem' }}>
-                  <strong>{b.plan}</strong>: com estes preços, os produtos do box somam {fmt.money(b.store_total_cents)} na loja,{' '}
-                  {(b.value_pct ?? 0) >= 0 ? '+' : ''}{fmt.pct(b.value_pct)} vs. o box {b.box_price_label ? `${b.box_price_label} ` : ''}de {fmt.money(b.box_price_cents)}
-                  {b.enabled ? <> (meta +{fmt.pct(b.premium_bp / 10000, 0)}, hoje {(b.current_value_pct ?? 0) >= 0 ? '+' : ''}{fmt.pct(b.current_value_pct)}).</> : <> (comparação desligada, só para consulta).</>}
-                  {!b.ok && b.raise_pct && <> Para o box chegar na meta, os produtos dele (somados) ainda precisam subir {fmt.pct(b.raise_pct, 0)}. Subir só este ajuda pouco: a vaga conta a média dos produtos dela, então cada um pesa pouco na soma.</>}
-                  {!b.ok && b.solo_store_cents && <> Para resolver só com este produto, ele precisaria ir para <strong>{fmt.money(b.solo_store_cents)}</strong>.{' '}
-                    <Btn size="sm" onClick={() => setVals((cur) => cur && raiseForBox(cur, b.solo_store_cents as number))}>Usar no preço</Btn>{' '}
-                    Ou suba os outros produtos do box (filtro “Produtos dos boxes”).</>}
+                <div key={b.plan} className="adm-callout" style={{ marginBottom: '0.4rem' }}>
+                  <strong>{b.plan}</strong>, com estes preços: comprando avulso, os produtos do box saem {fmt.money(b.avulso_total_cents)}
+                  {' '}({fmt.money(b.public_total_cents)} no preço público + {fmt.money(b.shipping_cents)} de frete); para o membro, {fmt.money(b.store_total_cents)}.
+                  {' '}O box {b.box_price_label ? `${b.box_price_label} ` : ''}sai por {fmt.money(b.box_price_cents)}. Só para consulta: o preço do produto segue a margem.
                 </div>
               ))}
               {sim.errors.map((e) => <div key={e} className="adm-callout adm-callout--danger" style={{ marginBottom: '0.4rem' }}>{e}</div>)}

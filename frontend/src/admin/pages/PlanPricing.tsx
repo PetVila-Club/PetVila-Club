@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  adminApi, BOX_MOD_LABEL, type BoxStoreValue, type BoxValueBasis, type PlanPricingDetail, type PlanPricingOverview, type PlanPricingRow, useAdminApi,
+  adminApi, type BoxStoreValue, type PlanPricingDetail, type PlanPricingOverview, type PlanPricingRow, useAdminApi,
 } from '../api';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, useAction, useAdmin } from '../ui';
 
@@ -30,7 +30,6 @@ export default function PlanPricing() {
   const { data, error, reload } = useAdminApi<PlanPricingOverview>('/admin/pricing/plans/');
   const [planId, setPlanId] = useState<number | null>(null);
   const [targetOpen, setTargetOpen] = useState(false);
-  const [premiumOpen, setPremiumOpen] = useState(false);
   const selected = planId ?? data?.plans[0]?.id ?? null;
 
   return (
@@ -38,8 +37,6 @@ export default function PlanPricing() {
       <PageHeader title="Precificação de assinaturas"
         subtitle="Quanto cada box custa, quanto sobra em cada modalidade e qual preço entrega a meta. Nada aqui muda o preço publicado: para usar um preço, crie uma oferta em rascunho, que o gestor aprova e publica."
         actions={data && <span className="adm-row" style={{ gap: '0.4rem' }}>
-          <Btn onClick={() => setPremiumOpen(true)}>Valor na loja: {data.box_value_basis === 'off' ? 'desligado'
-            : `+${fmt.pct(data.box_value_premium_bp / 10000, 0)} sobre ${data.box_value_basis === 'cheapest' ? 'o mais barato' : `o ${BOX_MOD_LABEL[data.box_value_basis]}`}`}</Btn>
           <Btn onClick={() => setTargetOpen(true)}>Meta de margem: {fmt.pct(data.target_margin_bp / 10000, 0)}</Btn></span>} />
       {error && <ErrorBox error={error} retry={reload} />}
       {!data ? <Loading /> : (
@@ -51,8 +48,6 @@ export default function PlanPricing() {
           {selected && <PlanDetail key={selected} planId={selected} target={data.target_margin_bp} onChanged={reload} />}
         </>
       )}
-      <PremiumDrawer open={premiumOpen} current={data?.box_value_premium_bp ?? 3000} currentBasis={data?.box_value_basis ?? 'cheapest'} onClose={() => setPremiumOpen(false)}
-        onSaved={() => { setPremiumOpen(false); reload(); }} />
       <TargetDrawer open={targetOpen} current={data?.target_margin_bp ?? 3000} onClose={() => setTargetOpen(false)}
         onSaved={() => { setTargetOpen(false); reload(); }} />
     </div>
@@ -73,9 +68,8 @@ function PlanCard({ p, target, active, onClick }: { p: PlanPricingRow; target: n
         </Badge>{' '}
         {p.alerts > 0 && <Badge tone="warn">{p.alerts} alerta{p.alerts > 1 ? 's' : ''}</Badge>}
       </span>
-      {p.store_total_cents ? (
-        <span className="adm-cell-sub">Na loja {fmt.money(p.store_total_cents)}{' '}
-          <Badge tone={p.store_value_enabled === false ? '' : p.store_value_ok ? 'ok' : 'warn'}>{(p.store_value_pct ?? 0) >= 0 ? '+' : ''}{fmt.pct(p.store_value_pct)} vs. box</Badge></span>
+      {p.avulso_total_cents ? (
+        <span className="adm-cell-sub">Avulso na loja {fmt.money(p.avulso_total_cents)} ({(p.store_value_pct ?? 0) >= 0 ? '+' : ''}{fmt.pct(p.store_value_pct)} vs. box)</span>
       ) : null}
     </button>
   );
@@ -282,39 +276,36 @@ function Line({ label, v, p, estimated }: { label: string; v: number; p: number;
   );
 }
 
-/** Regra do valor do box (17/12/2026): quem procurar na loja os produtos do box tem que achar mais caro. */
+/** Valor do box na loja (só informação, Felipe 21/12/2026): quanto os mesmos produtos custariam fora do box. */
 function StoreValueCard({ v }: { v: BoxStoreValue }) {
-  const premium = fmt.pct(v.premium_bp / 10000, 0);
-  const diff = v.value_pct;
+  const vs = (pct: number | null) => (pct === null ? null : <div className="adm-cell-sub">{pct >= 0 ? '+' : ''}{fmt.pct(pct)} vs. box</div>);
   return (
     <Card className="adm-section" flush title="Valor do box na loja"
-      subtitle={v.enabled
-        ? `Soma dos produtos do box no preço que o assinante vê na loja (preço de membro, sem promoção). Meta: ficar pelo menos ${premium} acima do box ${v.basis_mode === 'cheapest' ? 'na modalidade mais barata à venda' : `no ${BOX_MOD_LABEL[v.basis_mode]}`}.`
-        : 'Soma dos produtos do box no preço que o assinante vê na loja. Comparação desligada: só para consulta.'}>
+      subtitle="Quanto os produtos do box custariam na loja, sem promoção. Avulso: preço público + frete do pedido. Membro: preço de membro. Só para consulta: não é meta nem muda preço. O box ainda inclui curadoria, surpresa e entrega.">
       <table className="adm-table">
+        <thead><tr><th>Vaga</th><th className="r">Avulso</th><th className="r">Membro</th></tr></thead>
         <tbody>
-          <tr><td>Preço do box{v.box_price_label ? ` (${v.box_price_label}${v.basis_mode === 'cheapest' && v.box_price_months ? ', a mais barata' : ''})` : ''}</td><td className="r">{fmt.money(v.box_price_cents)}</td></tr>
           {v.lines.map((l) => (
             <tr key={l.label}>
-              <td style={{ paddingLeft: '1.6rem' }}>{l.quantity}× {l.label}<div className="adm-cell-sub">
-                {l.unit_store_cents === null ? <Badge tone="warn">sem produto com preço na loja</Badge>
-                  : `${fmt.money(l.unit_store_cents)} cada · média de ${l.products} produto${l.products > 1 ? 's' : ''}`}</div></td>
+              <td>{l.quantity}× {l.label}{l.unit_store_cents === null && <div><Badge tone="warn">sem preço na loja</Badge></div>}</td>
+              <td className="r">{fmt.money(l.public_cents)}</td>
               <td className="r">{fmt.money(l.store_cents)}</td>
             </tr>
           ))}
-          <tr className="is-total"><td>Soma na loja</td><td className="r">{fmt.money(v.store_total_cents)}
-            {diff !== null && <div className="adm-cell-sub">{diff >= 0 ? '+' : ''}{fmt.pct(diff)} vs. box</div>}</td></tr>
-          {v.enabled && <tr><td>Meta (box + {premium})</td><td className="r">{fmt.money(v.required_cents)}</td></tr>}
+          <tr><td>Frete<div className="adm-cell-sub">{v.shipping_source === 'orders' ? 'média de 90 dias' : 'frete de reserva'}</div></td>
+            <td className="r">{fmt.money(v.shipping_cents)}</td><td className="r adm-cell-sub">—</td></tr>
+          <tr className="is-total"><td>Total na loja</td>
+            <td className="r">{fmt.money(v.avulso_total_cents)}{vs(v.value_pct)}</td>
+            <td className="r">{fmt.money(v.store_total_cents)}{vs(v.member_value_pct)}</td></tr>
+          <tr><td>Box{v.box_price_label ? ` ${v.box_price_label}` : ''}</td><td className="r">{fmt.money(v.box_price_cents)}</td><td className="r">{fmt.money(v.box_price_cents)}</td></tr>
         </tbody>
       </table>
-      <div style={{ padding: '0.8rem 1rem' }}>
-        {!v.box_price_cents ? <span className="adm-cell-sub">Box sem oferta publicada.</span>
-          : !v.enabled ? <span className="adm-cell-sub">Comparação desligada. Para ligar: botão “Valor na loja” no topo.</span>
-          : v.ok ? <div className="adm-callout">Na meta: comprando fora do box, os mesmos produtos saem {fmt.pct(diff)} mais caros.</div>
-          : v.lines_without_price.length ? <div className="adm-callout">Falta produto com preço na loja em: {v.lines_without_price.join(', ')}.</div>
-          : <div className="adm-callout adm-callout--warn">Abaixo da meta. Para chegar lá, suba os produtos do box em <strong>{fmt.pct(v.raise_pct, 0)}</strong> na loja
-            (Precificação de produtos › filtro “Produtos dos boxes”) ou reveja o preço do box.</div>}
-      </div>
+      {(!v.box_price_cents || v.lines_without_price.length > 0) && (
+        <div style={{ padding: '0.8rem 1rem' }}>
+          {!v.box_price_cents ? <span className="adm-cell-sub">Box sem oferta publicada.</span>
+            : <div className="adm-callout">Falta produto com preço na loja em: {v.lines_without_price.join(', ')}.</div>}
+        </div>
+      )}
     </Card>
   );
 }
@@ -377,8 +368,6 @@ function SimulateDrawer({ open, data, onClose, onApply }: {
 }
 
 const MODS: [number, string][] = [[1, 'Mensal'], [3, 'Trimestral'], [6, 'Semestral'], [12, 'Anual']];
-const BASIS_OPTIONS: [BoxValueBasis, string][] = [['cheapest', 'Modalidade mais barata à venda (recomendado)'], ['1', 'Mensal'],
-  ['3', 'Trimestral'], ['6', 'Semestral'], ['12', 'Anual'], ['off', 'Desligado: eu acompanho por conta']];
 
 function OfferDrawer({ open, data, onClose, onSaved }: { open: boolean; data: PlanPricingDetail; onClose: () => void; onSaved: () => void }) {
   const { busy, run } = useAction();
@@ -419,40 +408,6 @@ function OfferDrawer({ open, data, onClose, onSaved }: { open: boolean; data: Pl
         <Field label="Fluxo" wide>
           <label><input type="checkbox" checked={review} onChange={(e) => setReview(e.target.checked)} /> Enviar direto para revisão</label>
         </Field>
-      </div>
-    </Drawer>
-  );
-}
-
-function PremiumDrawer({ open, current, currentBasis, onClose, onSaved }: { open: boolean; current: number; currentBasis: BoxValueBasis; onClose: () => void; onSaved: () => void }) {
-  const { busy, run } = useAction();
-  const [pct, setPct] = useState(current / 100);
-  const [basis, setBasis] = useState<BoxValueBasis>(currentBasis);
-  const [reason, setReason] = useState('');
-  const [wasOpen, setWasOpen] = useState(false);
-  if (open !== wasOpen) { setWasOpen(open); if (open) { setPct(current / 100); setBasis(currentBasis); setReason(''); } }
-  const save = () => run(async () => {
-    await adminApi.post('/pricing/plans/', { box_value_basis: basis, box_value_premium_bp: Math.round(pct * 100), reason });
-    onSaved();
-  }, 'Valor do box na loja salvo');
-  return (
-    <Drawer open={open} title="Valor do box na loja" onClose={onClose}
-      footer={<><Btn onClick={onClose}>Cancelar</Btn><Btn variant="primary" busy={busy} disabled={pct < 0 || pct > 500} onClick={save}>Salvar</Btn></>}>
-      <p className="adm-note">Se o assinante procurar na loja os produtos que recebeu no box, a soma tem que ficar pelo menos esta porcentagem acima do preço do box. A regra aparece aqui, em cada box, e em Precificação de produtos, nos produtos dos boxes. Não muda preço nenhum.</p>
-      <div className="adm-form">
-        <Field label="Comparar com" wide hint={basis === 'cheapest' ? 'O menor preço por mês entre as modalidades ligadas na loja (o que paga quem mais economiza). Se vale nele, vale em todas.'
-          : basis === 'off' ? 'Sem alertas nem selos de "abaixo da regra". A soma na loja continua aparecendo para consulta.'
-          : `O preço por mês do ${BOX_MOD_LABEL[basis]}, esteja ele ligado na loja ou não.`}>
-          <select value={basis} onChange={(e) => setBasis(e.target.value as BoxValueBasis)}>
-            {BASIS_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-          </select>
-        </Field>
-        {basis !== 'off' && <Field label="Soma na loja acima do box">
-          <span className="adm-input-affix adm-input-affix--end">
-            <input type="number" min={0} max={500} step="5" value={pct} onChange={(e) => setPct(Number(e.target.value))} /><span>%</span>
-          </span>
-        </Field>}
-        <Field label="Justificativa" hint="Fica na auditoria." wide><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       </div>
     </Drawer>
   );
