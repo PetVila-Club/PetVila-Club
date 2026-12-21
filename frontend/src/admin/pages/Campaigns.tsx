@@ -34,12 +34,12 @@ export default function Campaigns() {
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const newCampaign = () => setCamp({ channel: 'instagram', status: 'planned', starts_on: today, budget_cents: 0, spent_cents: 0, target_subscriptions: 0,
     destination: '/planos', lead_capture: true, subscription_discount_bp: 0, subscription_discount_months: 0 });
-  const newCoupon = (campaign?: number) => setCoupon({ kind: 'percent', percent_bp: 1000, amount_cents: 0, min_order_cents: 0, max_uses_per_customer: 1, is_active: true, campaign: campaign ?? null });
+  const newCoupon = (campaign?: number) => setCoupon({ kind: 'percent', percent_bp: 1000, amount_cents: 0, min_order_cents: 0, max_uses_per_customer: 1, is_active: true, valid_in_store: true, valid_in_club: false, club_months: 1, campaign: campaign ?? null });
 
   return (
     <div>
       <PageHeader title="Campanhas e cupons"
-        subtitle="Planeje campanhas, gere o QR Code e o link de cada uma, acompanhe leads, investimento e retorno, e crie cupons para a loja. Cupom vale na loja avulsa; membros do Club já têm preço próprio e só usam cupom quando você permitir."
+        subtitle="Planeje campanhas, gere o QR Code e o link de cada uma, acompanhe leads, investimento e retorno, e crie cupons. Cada cupom vale na loja avulsa, na assinatura do Club ou nas duas; na assinatura, você escolhe se o desconto é só na 1ª mensalidade ou em todas."
         actions={canEdit && tab !== 'recurring' && tab !== 'leads' && tab !== 'club' && (tab === 'campaigns'
           ? <Btn variant="primary" onClick={newCampaign}>Nova campanha</Btn>
           : <Btn variant="primary" onClick={() => newCoupon()}>Novo cupom</Btn>)} />
@@ -107,16 +107,17 @@ export default function Campaigns() {
                 <Btn size="sm" busy={bulk.busy} onClick={() => setCouponsActive(false)}>Desativar</Btn>
               </BulkBar>}
               <table className="adm-table">
-                <thead><tr>{canEdit && <th className="adm-check"><SelectAllBox sel={couponSel} /></th>}<th>Código</th><th>Desconto</th><th>Campanha</th><th>Validade</th><th className="r">Usos</th><th className="r">Vendas</th><th className="r">Desconto dado</th><th>Situação</th></tr></thead>
+                <thead><tr>{canEdit && <th className="adm-check"><SelectAllBox sel={couponSel} /></th>}<th>Código</th><th>Desconto</th><th>Onde vale</th><th>Campanha</th><th>Validade</th><th className="r">Usos</th><th className="r">Vendas</th><th className="r">Desconto dado</th><th>Situação</th></tr></thead>
                 <tbody>
                   {coupons.data.map((c) => (
                     <tr key={c.id} className={canEdit ? 'is-click' : ''} onClick={() => canEdit && setCoupon(c)}>
                       {canEdit && <td className="adm-check"><SelectBox sel={couponSel} id={c.id} label={c.code} /></td>}
                       <td className="adm-cell-title">{c.code}{c.description && <div className="adm-cell-sub">{c.description}</div>}</td>
                       <td>{c.summary}{c.min_order_cents > 0 && <div className="adm-cell-sub">mín. {fmt.money(c.min_order_cents)}</div>}</td>
+                      <td>{c.valid_in_store && <Badge>Loja</Badge>} {c.valid_in_club && <Badge tone="info">Club</Badge>}</td>
                       <td>{c.campaign_name || <span className="adm-muted">—</span>}</td>
                       <td className="adm-cell-sub">{c.valid_until ? `até ${fmt.date(c.valid_until)}` : 'sem prazo'}</td>
-                      <td className="r">{c.stats.uses}{c.max_uses ? ` / ${c.max_uses}` : ''}</td>
+                      <td className="r">{c.stats.uses}{c.max_uses ? ` / ${c.max_uses}` : ''}{c.stats.subscriptions > 0 && <div className="adm-cell-sub">{c.stats.subscriptions} no Club</div>}</td>
                       <td className="r">{fmt.money(c.stats.revenue_cents)}</td>
                       <td className="r">{fmt.money(c.stats.discount_cents)}</td>
                       <td><Badge tone={c.is_active ? 'ok' : ''}>{c.is_active ? 'Ativo' : 'Inativo'}</Badge></td>
@@ -237,22 +238,34 @@ function CouponDrawer({ draft, campaigns, onClose, onSaved }: { draft: Partial<C
           <Field label="Código" hint="O cliente digita no checkout. Maiúsculas, sem espaço."><input value={cur.code || ''} onChange={(e) => set({ code: e.target.value.toUpperCase().replace(/\s/g, '') })} placeholder="VILA10" /></Field>
           <Field label="Campanha"><select value={cur.campaign ?? ''} onChange={(e) => set({ campaign: e.target.value ? Number(e.target.value) : null })}>
             <option value="">Sem campanha</option>{campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+          <div className="adm-field--wide">
+            <span className="adm-field__label">Onde o cupom vale</span>
+            <label className="adm-check"><input type="checkbox" checked={cur.valid_in_store ?? true} onChange={(e) => set({ valid_in_store: e.target.checked })} /> Loja avulsa (produtos)</label>
+            <label className="adm-check"><input type="checkbox" checked={!!cur.valid_in_club} onChange={(e) => set({ valid_in_club: e.target.checked, ...(e.target.checked && cur.kind === 'free_shipping' ? { kind: 'percent' } : {}) })} /> Assinatura do Club (mensalidade do box)</label>
+          </div>
+          {cur.valid_in_club && (
+            <Field label="Na assinatura, o desconto vale" hint="Depois, a mensalidade volta ao valor normal sozinha." wide>
+              <select value={cur.club_months ?? 1} onChange={(e) => set({ club_months: Number(e.target.value) })}>
+                <option value={1}>Só na primeira mensalidade</option><option value={0}>Em todas as mensalidades (enquanto durar a assinatura)</option>
+                <option value={2}>Nas 2 primeiras mensalidades</option><option value={3}>Nas 3 primeiras mensalidades</option><option value={6}>Nas 6 primeiras mensalidades</option>
+              </select></Field>
+          )}
           <Field label="Tipo"><select value={cur.kind} onChange={(e) => set({ kind: e.target.value })}>
-            <option value="percent">% sobre os produtos</option><option value="fixed">Valor fixo</option><option value="free_shipping">Frete grátis</option></select></Field>
+            <option value="percent">Percentual (%)</option><option value="fixed">Valor fixo{cur.valid_in_club ? ' (por box, na mensalidade)' : ''}</option>{!cur.valid_in_club && <option value="free_shipping">Frete grátis</option>}</select></Field>
           {cur.kind === 'percent' && (
             <Field label="Percentual"><span className="adm-input-affix adm-input-affix--end">
               <input type="number" step="0.5" value={(cur.percent_bp || 0) / 100} onChange={(e) => set({ percent_bp: Math.round(Number(e.target.value) * 100) })} /><span>%</span></span></Field>
           )}
           {cur.kind === 'fixed' && <Field label="Valor do desconto"><MoneyInput value={cur.amount_cents} onChange={(v) => set({ amount_cents: v ?? 0 })} /></Field>}
           {cur.kind === 'percent' && <Field label="Desconto máximo" hint="Opcional"><MoneyInput value={cur.max_discount_cents} onChange={(v) => set({ max_discount_cents: v })} /></Field>}
-          <Field label="Pedido mínimo (produtos)"><MoneyInput value={cur.min_order_cents} onChange={(v) => set({ min_order_cents: v ?? 0 })} /></Field>
+          <Field label={cur.valid_in_club && !(cur.valid_in_store ?? true) ? 'Mensalidade mínima' : 'Pedido mínimo (produtos)'}><MoneyInput value={cur.min_order_cents} onChange={(v) => set({ min_order_cents: v ?? 0 })} /></Field>
           <Field label="Válido a partir de"><input type="datetime-local" value={toLocal(cur.valid_from)} onChange={(e) => set({ valid_from: e.target.value || null })} /></Field>
           <Field label="Válido até"><input type="datetime-local" value={toLocal(cur.valid_until)} onChange={(e) => set({ valid_until: e.target.value || null })} /></Field>
           <Field label="Limite total de usos" hint="Vazio = sem limite"><input type="number" min={1} value={cur.max_uses ?? ''} onChange={(e) => set({ max_uses: e.target.value ? Number(e.target.value) : null })} /></Field>
           <Field label="Usos por cliente"><input type="number" min={0} value={cur.max_uses_per_customer ?? 1} onChange={(e) => set({ max_uses_per_customer: Number(e.target.value) || 0 })} /></Field>
           <Field label="Descrição interna" wide><input value={cur.description || ''} onChange={(e) => set({ description: e.target.value })} /></Field>
-          <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!cur.first_order_only} onChange={(e) => set({ first_order_only: e.target.checked })} /> Só na primeira compra do cliente</label>
-          <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!cur.combine_with_member_price} onChange={(e) => set({ combine_with_member_price: e.target.checked })} /> Vale também para membros do Club (desconto em cima do preço de membro)</label>
+          <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!cur.first_order_only} onChange={(e) => set({ first_order_only: e.target.checked })} /> Só na primeira compra do cliente{cur.valid_in_club ? ' (no Club: só para quem ainda não teve box)' : ''}</label>
+          {(cur.valid_in_store ?? true) && <label className="adm-check adm-field--wide"><input type="checkbox" checked={!!cur.combine_with_member_price} onChange={(e) => set({ combine_with_member_price: e.target.checked })} /> Na loja, vale também para membros do Club (desconto em cima do preço de membro)</label>}
           <label className="adm-check adm-field--wide"><input type="checkbox" checked={cur.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} /> Ativo</label>
         </div>
       )}

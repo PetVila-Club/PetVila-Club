@@ -17,6 +17,7 @@ import { CLUB_CLOSED_CODES, fetchClubStatus, statusFor, useClubStatus, type Club
 import './subscribe.css';
 
 interface FoodOption { product: Product; sku: SKU; list: number; member: number }
+interface ClubCoupon { code: string; valid: boolean; error: string | null; description?: string; months?: number | null; discount_cents: number; full_price_cents?: number; price_cents?: number }
 
 /** Preço de assinante da ração todo mês: preço de membro com o desconto de recorrência (o servidor confere). */
 function foodOptions(products: Product[]): FoodOption[] {
@@ -48,6 +49,10 @@ export default function SubscribePlan() {
   const [address, setAddress] = useState<Address | null>(null);
   const [billing, setBilling] = useState('CREDIT_CARD');
   const [deliveryDay, setDeliveryDay] = useState<number | null>(null);
+  // Cupom na assinatura (marcado "vale no Club" no /admin). O servidor confere de novo ao fechar.
+  const [couponInput, setCouponInput] = useState(params.get('cupom') ?? '');
+  const [coupon, setCoupon] = useState<ClubCoupon | null>(null);
+  const [couponBusy, setCouponBusy] = useState(false);
   const [accept, setAccept] = useState(false);
   const [addingDog, setAddingDog] = useState(false);
   const [error, setError] = useState('');
@@ -83,6 +88,27 @@ export default function SubscribePlan() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, cart.items]);
 
+  // A modalidade muda o valor da mensalidade: o desconto do cupom é recalculado no servidor.
+  useEffect(() => {
+    if (coupon?.valid) applyCoupon(coupon.code);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commitment]);
+
+  async function applyCoupon(code: string) {
+    const offer = plan.data?.offer;
+    if (!code.trim() || !offer) { setCoupon(null); return; }
+    setCouponBusy(true);
+    try {
+      const months = commitment ?? offer.commitment_options[0] ?? null;
+      const res = await api<{ coupon: ClubCoupon | null }>('/checkout/subscription/coupon/', { body: { plan: plan.data?.code, commitment_months: months, code } });
+      setCoupon(res.coupon);
+    } catch (err) {
+      setCoupon({ code, valid: false, error: errorMessage(err), discount_cents: 0 });
+    } finally {
+      setCouponBusy(false);
+    }
+  }
+
   if (plan.loading || authLoading || (dogs.loading && !dogs.data) || !clubStatus) return <Spinner />;
   const p = plan.data;
   if (!p) return <div className="wrap page"><Alert tone="error">Plano não encontrado.</Alert></div>;
@@ -103,7 +129,11 @@ export default function SubscribePlan() {
   const camp = promo.data?.promo ?? null;
   const withPromo = (cents: number) => (camp ? cents - Math.round((cents * camp.percent_bp) / 10000) : cents);
   const fullBoxPrice = priceFor(commitmentValue);
-  const boxPrice = withPromo(fullBoxPrice);
+  const club = coupon?.valid && !camp ? coupon : null;
+  const boxPrice = club ? fullBoxPrice - club.discount_cents : withPromo(fullBoxPrice);
+  // Por quantas mensalidades vale o desconto (0 = todas), venha da campanha ou do cupom.
+  const discountMonths = club ? (club.months ?? 0) : camp ? camp.months : 0;
+  const hasDiscount = Boolean(camp || club);
   const perDog = boxPrice + offer.shipping_cents;
   const toggle = (id: number) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
@@ -124,7 +154,7 @@ export default function SubscribePlan() {
       const res = await api<{ subscriptions: Subscription[] }>('/checkout/subscription/', {
         body: {
           plan: p.code, dog_ids: selected, address_id: addressId, billing_type: billing, commitment_months: commitmentValue,
-          offer_id: offer.id, accept_terms: accept, delivery_day: deliveryDay,
+          offer_id: offer.id, accept_terms: accept, delivery_day: deliveryDay, coupon_code: club ? club.code : '',
           food: food ? { sku_id: food.sku.id, quantity: foodQty, expected_price_cents: foodTotal } : null,
         },
         headers: { 'Idempotency-Key': key.current },
@@ -295,14 +325,15 @@ export default function SubscribePlan() {
         <aside className="card card--strong stack" aria-labelledby="resumo-assinatura">
           <h2 id="resumo-assinatura" style={{ fontSize: 'var(--step-1)' }}>Resumo da contratação</h2>
           <div className="summary">
-            <div className="summary__row"><span>{p.name}, {commitmentLabel(commitmentValue)} (por cão)</span><span>{camp && <s className="muted">{money(fullBoxPrice)}</s>} {money(boxPrice)}/mês</span></div>
+            <div className="summary__row"><span>{p.name}, {commitmentLabel(commitmentValue)} (por cão)</span><span>{hasDiscount && <s className="muted">{money(fullBoxPrice)}</s>} {money(boxPrice)}/mês</span></div>
             {camp && <div className="summary__row small"><span>Desconto da campanha ({camp.label})</span><span>−{money(fullBoxPrice - boxPrice)}</span></div>}
+            {club && <div className="summary__row small"><span>Cupom {club.code} ({club.description})</span><span>−{money(club.discount_cents)}</span></div>}
             <div className="summary__row"><span>Frete do box</span><span>{offer.shipping_cents ? money(offer.shipping_cents) : 'Grátis'}</span></div>
             <div className="summary__row"><span>Cães selecionados</span><span>{selected.length}</span></div>
             {deliveryDay && <div className="summary__row"><span>Dia de receber</span><span>todo dia {deliveryDay}</span></div>}
             {food && <div className="summary__row"><span>Ração: {foodQty} × {food.product.name} <span className="muted">(preço de assinante)</span></span><span>{money(foodTotal)}/mês</span></div>}
-            <div className="summary__row summary__row--total"><span>{camp && camp.months > 0 ? (camp.months === 1 ? 'Primeira mensalidade' : `Mensalidade nos ${camp.months} primeiros meses`) : 'Total mensal'}</span><span>{money(monthly)}</span></div>
-            {camp && camp.months > 0 && <div className="summary__row small"><span>Depois</span><span>{money((fullBoxPrice + offer.shipping_cents) * selected.length + foodTotal)}/mês</span></div>}
+            <div className="summary__row summary__row--total"><span>{hasDiscount && discountMonths > 0 ? (discountMonths === 1 ? 'Primeira mensalidade' : `Mensalidade nos ${discountMonths} primeiros meses`) : 'Total mensal'}</span><span>{money(monthly)}</span></div>
+            {hasDiscount && discountMonths > 0 && <div className="summary__row small"><span>Depois</span><span>{money((fullBoxPrice + offer.shipping_cents) * selected.length + foodTotal)}/mês</span></div>}
             {food && <p className="small muted">Frete da ração calculado para o seu CEP.</p>}
             {withCart && cartQuote && (
               <>
@@ -321,6 +352,19 @@ export default function SubscribePlan() {
             {withCart ? ' Os itens do carrinho são uma cobrança única no cartão, à parte.' : ''}
           </p>
           {offer.terms && <p className="small muted">{offer.terms}</p>}
+          {!camp && (
+            <div>
+              <form className="coupon-row" onSubmit={(e) => { e.preventDefault(); applyCoupon(couponInput); }}>
+                <input aria-label="Cupom de desconto" placeholder="Tem um cupom?" value={couponInput} autoComplete="off"
+                  onChange={(e) => { setCouponInput(e.target.value.toUpperCase().replace(/\s/g, '')); if (coupon && !coupon.valid) setCoupon(null); }} />
+                {club
+                  ? <button type="button" className="btn btn--sm btn--ghost" onClick={() => { setCoupon(null); setCouponInput(''); }}>Remover</button>
+                  : <button type="submit" className="btn btn--sm btn--ghost" disabled={couponBusy || !couponInput.trim()}>{couponBusy ? 'Conferindo…' : 'Aplicar'}</button>}
+              </form>
+              {coupon && !coupon.valid && <p className="small" style={{ color: 'var(--danger)' }}>{coupon.error}</p>}
+              {club && <p className="small muted">Cupom aplicado: {club.description}.{(club.months ?? 0) > 0 ? ' Depois, a mensalidade volta ao valor normal.' : ''}</p>}
+            </div>
+          )}
           <label className="check">
             <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
             <span>

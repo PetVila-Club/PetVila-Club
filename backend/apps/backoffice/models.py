@@ -311,7 +311,8 @@ class Campaign(TimeStampedModel):
 
 
 class Coupon(TimeStampedModel):
-    """Cupom de desconto da loja avulsa. O desconto é calculado no servidor (nunca confiamos no navegador)."""
+    """Cupom de desconto. Vale na loja avulsa, na assinatura do Club ou nas duas (escolha no /admin).
+    O desconto é calculado no servidor (nunca confiamos no navegador)."""
 
     class Kind(models.TextChoices):
         PERCENT = "percent", "% sobre os produtos"
@@ -337,6 +338,15 @@ class Coupon(TimeStampedModel):
         help_text="Desligado: membros do Club já pagam preço de membro e o cupom não se aplica a eles. "
                   "Ligado: o cupom desconta em cima do preço de membro.",
     )
+    valid_in_store = models.BooleanField("vale na loja avulsa", default=True)
+    valid_in_club = models.BooleanField(
+        "vale na assinatura do Club", default=False,
+        help_text="Desconta na mensalidade do box (% ou valor fixo por box). Não soma com o desconto de campanha do QR.",
+    )
+    club_months = models.PositiveSmallIntegerField(
+        "mensalidades com desconto", default=1,
+        help_text="Na assinatura: 1 = só a primeira mensalidade; 0 = todas, enquanto durar a assinatura; N = as N primeiras.",
+    )
     is_active = models.BooleanField("ativo", default=True)
 
     class Meta:
@@ -358,6 +368,10 @@ class Coupon(TimeStampedModel):
             raise ValidationError("Informe o valor do desconto.")
         if self.valid_from and self.valid_until and self.valid_until <= self.valid_from:
             raise ValidationError("A validade final precisa ser depois do início.")
+        if not (self.valid_in_store or self.valid_in_club):
+            raise ValidationError("Escolha onde o cupom vale: loja avulsa, assinatura do Club ou as duas.")
+        if self.valid_in_club and self.kind == self.Kind.FREE_SHIPPING:
+            raise ValidationError("Frete grátis vale só na loja avulsa. Na assinatura, use % ou valor fixo.")
 
 
 class ProjectionScenario(TimeStampedModel):

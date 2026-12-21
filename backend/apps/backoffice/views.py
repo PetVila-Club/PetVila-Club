@@ -415,7 +415,8 @@ class CampaignViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         if instance.leads.exists() or instance.conversions.exists():
             raise DomainError("Campanha com leads ou vendas registradas não pode ser excluída. Encerre a campanha.")
-        if instance.coupons.filter(orders__isnull=False).exists():
+        if (instance.coupons.filter(orders__isnull=False).exists()
+                or instance.coupons.filter(subscription_promos__isnull=False).exists()):
             raise DomainError("Campanha com cupom já usado em pedido não pode ser excluída. Encerre a campanha.")
         instance.coupons.update(campaign=None)
         instance.delete()
@@ -434,8 +435,8 @@ class CouponViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
         audit(self.request.user, "coupon_changed", serializer.save(), changes=self.request.data)
 
     def perform_destroy(self, instance):
-        if instance.orders.exists():
-            raise DomainError("Cupom já usado em pedido não pode ser excluído. Desative-o.")
+        if instance.orders.exists() or instance.subscription_promos.exists():
+            raise DomainError("Cupom já usado em pedido ou assinatura não pode ser excluído. Desative-o.")
         instance.delete()
 
 

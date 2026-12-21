@@ -98,11 +98,11 @@ def promo_label(campaign: Campaign) -> str:
 
 def lead_offer(campaign: Campaign) -> dict:
     """O que o convite mostra a quem chega. O código do cupom só é revelado depois que o lead é salvo."""
-    from apps.backoffice.coupons import describe
+    from apps.backoffice.coupons import describe_store
 
     coupon = campaign.lead_coupon if campaign.lead_coupon_id and campaign.lead_coupon.is_active else None
     title = campaign.lead_title.strip() or "Que bom te ver por aqui!"
-    perk = ("frete grátis" if coupon.kind == coupon.Kind.FREE_SHIPPING else describe(coupon)) if coupon else ""
+    perk = ("frete grátis" if coupon.kind == coupon.Kind.FREE_SHIPPING else describe_store(coupon)) if coupon else ""
     gift = campaign.lead_gift.strip()
     sub_promo = promo_label(campaign)
     if campaign.lead_text.strip():

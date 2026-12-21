@@ -269,8 +269,9 @@ export interface Coupon {
   id: number; code: string; campaign: number | null; campaign_name: string | null; description: string; kind: string;
   kind_label: string; percent_bp: number; amount_cents: number; min_order_cents: number; max_discount_cents: number | null;
   valid_from: string | null; valid_until: string | null; max_uses: number | null; max_uses_per_customer: number;
-  first_order_only: boolean; combine_with_member_price: boolean; is_active: boolean; summary: string;
-  stats: OrderStats & { uses: number };
+  first_order_only: boolean; combine_with_member_price: boolean; valid_in_store: boolean; valid_in_club: boolean;
+  club_months: number; is_active: boolean; summary: string;
+  stats: OrderStats & { uses: number; subscriptions: number };
 }
 export interface Campaign {
   id: number; name: string; channel: string; channel_label: string; status: string; status_label: string;
