@@ -67,11 +67,13 @@ def test_box_value_and_highlights(seeded, api):
     assert {p["code"] for p in data["plans"]} >= {"care"}
     care = next(p for p in data["plans"] if p["code"] == "care")
     assert care["prices"] and all(p["price_cents"] for p in care["prices"])
-    from apps.backoffice.box_value import box_value
+    from apps.backoffice.box_advantage import composition_values
     from apps.plans.models import Plan
 
-    v = box_value(Plan.objects.get(code="care"))
-    assert care["store_value_cents"] == (v["store_total_cents"] if not v["lines_without_price"] else None)
+    # Decisão D5 (21/12/2026): a calculadora usa a mesma conta da Vantagem comercial do box: preço público, sem frete,
+    # e nada quando a comparação é parcial.
+    v = composition_values(Plan.objects.get(code="care"))
+    assert care["store_value_cents"] == (v["public"]["avg"] if not v["partial"]["public"] else None)
     for h in data["highlights"]:
         assert h["member_price_cents"] < h["list_price_cents"]
         assert h["saving_cents"] == h["list_price_cents"] - h["member_price_cents"]

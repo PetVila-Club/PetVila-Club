@@ -142,7 +142,19 @@ def pricing_plans(request):
             defaults={"value": target, "description": "Meta de margem após custos variáveis dos boxes (bp)."})
         audit(request.user, "plan_margin_target_changed", OperationalSetting.objects.get(key="plan_margin_target_bp"),
               reason=str(request.data.get("reason", ""))[:500], changes={"de": before, "para": target})
-    return Response({"target_margin_bp": plan_pricing.target_margin_bp(), "plans": plan_pricing.overview()})
+    if request.method == "POST" and any(k in (request.data or {}) for k in ("advantage_default", "advantage_plans")):
+        from . import box_advantage
+
+        payload = {"reason": request.data.get("reason", "")}
+        if "advantage_default" in request.data:
+            payload["default"] = request.data["advantage_default"]
+        if "advantage_plans" in request.data:
+            payload["plans"] = request.data["advantage_plans"]
+        box_advantage.save_bands(payload, request.user)
+    from . import box_advantage
+
+    return Response({"target_margin_bp": plan_pricing.target_margin_bp(), "plans": plan_pricing.overview(),
+                     "advantage_bands": box_advantage.bands_config()})
 
 
 @api_view(["POST"])

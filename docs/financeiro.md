@@ -128,3 +128,16 @@ Simular nunca muda preço, custo ou assinatura.
 - **Disponibilidade do SKU** (Produtos › SKU): Loja e boxes, Só loja, Exclusivo do box (aparece no catálogo com selo
   "Só no box" e "Assine o Club", sem preço e sem venda) e Exclusivo para membros (todos veem com selo; quem não é membro
   vê "Torne-se membro"; o checkout recusa para não membro). Exclusivo para membros também entra nos boxes.
+
+
+## Vantagem comercial do box (PDR Precificação estratégica, fase 2, 21/12/2026)
+
+- Código: `apps/backoffice/box_advantage.py`. Economia = (valor na loja − preço do box) ÷ **valor na loja**.
+- Por modalidade **à venda** (respeita as modalidades desligadas); simular preço de uma modalidade não usa o Mensal.
+- Bases separadas: preço público regular (classifica), preço de membro, com promoções vigentes e avulso + frete (frete em linha própria, nunca classifica).
+- Composição: menor, médio e maior valor e custo, vaga a vaga (mesmos produtos da base de custo do box). Kits fechados entram a preços de hoje. Composição simulada usa exatamente os SKUs e quantidades, no custo e no valor.
+- Exclusivo do box: sem valor inventado, listado como benefício exclusivo, comparação **parcial**. Exclusivo para membros fica fora do público/avulso e entra no de membro.
+- Faixas (setting `box_advantage_bands`, global e por box, auditadas): Crítico < 0% ≤ Atenção < meta (15%) ≤ Adequado < Excelente (20%). Classificação pela composição média; alerta à parte se a pior composição possível ou um kit montado ficar negativo (D3).
+- Tela Financeiro › Preço dos boxes: card "Vantagem comercial" (custo, valor na loja, preço, economia, barra contra a meta, margem bruta, custo operacional completo, margem após custos variáveis, resultado após rateio, valor mínimo para a meta e diferença, por vaga, histórico) e botão "Metas de vantagem". O card antigo "Valor do box na loja" saiu da tela (a API `store_value` continua).
+- Histórico: `BoxAdvantageSnapshot`, um por box por dia, gravado pela rotina diária (`run_daily_jobs`).
+- Nada aqui muda preço.

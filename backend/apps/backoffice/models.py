@@ -664,3 +664,21 @@ class PriceProposal(models.Model):
 
     def __str__(self):
         return f"Proposta #{self.pk} · {self.sku}"
+
+
+class BoxAdvantageSnapshot(models.Model):
+    """Retrato diário da vantagem comercial de um box (PDR Precificação, fase 2): economia por modalidade e base."""
+
+    plan = models.ForeignKey("plans.Plan", on_delete=models.CASCADE, related_name="+", verbose_name="box")
+    day = models.DateField("dia")
+    data = models.JSONField("análise", default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "retrato da vantagem do box"
+        verbose_name_plural = "retratos da vantagem dos boxes"
+        constraints = [models.UniqueConstraint(fields=["plan", "day"], name="box_advantage_snapshot_unique_day")]
+        ordering = ["-day"]
+
+    def __str__(self) -> str:
+        return f"{self.plan_id} {self.day}"

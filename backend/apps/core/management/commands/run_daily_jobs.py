@@ -50,6 +50,12 @@ class Command(BaseCommand):
         from apps.community.services import retry_stuck
 
         videos = retry_stuck()
+        from apps.backoffice.box_advantage import record_snapshots
+
+        try:
+            advantage = record_snapshots()
+        except Exception:  # noqa: BLE001 — o retrato da vantagem é só histórico; não para a rotina
+            advantage = 0
         self.stdout.write(
             f"cobranças conciliadas={reconciled['checked']} pagas={reconciled['paid']} falhas={reconciled['failed']} "
             f"estornos do Asaas registrados={refunds['refunds']} (de {refunds['checked']} pagas conferidas) "
@@ -61,6 +67,7 @@ class Command(BaseCommand):
             f"etiquetas consultadas={labels['checked']} com falha={labels['failed']} "
             f"NF-e consultadas={nfe['checked']} com falha={nfe['failed']} "
             f"vídeos da comunidade reprocessados={videos} "
+            f"retratos da vantagem dos boxes={advantage} "
             f"vagas do Club liberadas={slots['released']} mantidas sem resposta do Asaas={slots['kept']}"
         )
 
