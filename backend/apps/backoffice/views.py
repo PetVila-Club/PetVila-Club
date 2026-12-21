@@ -12,7 +12,7 @@ from rest_framework.response import Response
 
 from apps.catalog.models import SKU, Product, category_options
 from apps.core.exceptions import DomainError
-from apps.core.services import Roles, audit, has_role, require_role
+from apps.core.services import Roles, audit, has_role, low_stock_threshold, require_role
 from apps.catalog.store_tree import FOOD_SECTIONS
 from apps.inventory.models import StockLevel
 
@@ -317,6 +317,8 @@ def lookups(request):
         "campaign_channels": [{"value": v, "label": label} for v, label in Campaign.Channel.choices],
         "campaign_statuses": [{"value": v, "label": label} for v, label in Campaign.Status.choices],
         "coupon_kinds": [{"value": v, "label": label} for v, label in Coupon.Kind.choices],
+        # Configurações › Estoque baixo: a lista de Produtos e o Resumo usam o mesmo número.
+        "low_stock_threshold": low_stock_threshold(),
     })
 
 

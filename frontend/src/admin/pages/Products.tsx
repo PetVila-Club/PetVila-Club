@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type CategoryOption, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
+import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type CategoryOption, type Lookups, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
 import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
 /** Frequências da ração recorrente (dias). 14 = quinzenal no Asaas (cobra a cada 14 dias). */
@@ -88,6 +88,7 @@ const inCategories = (p: AdminProduct, ids: Set<number>) => ids.has(p.category) 
 export default function Products() {
   const { me, lookups } = useAdmin();
   const categories = lookups?.categories ?? [];
+  const lowAt = lowStockAt(lookups);
   const [params, setParams] = useSearchParams();
   const catId = Number(params.get('categoria')) || null;
   const setCat = (id: number | null) => setParams((cur) => {
@@ -110,11 +111,11 @@ export default function Products() {
       if (term && !p.name.toLowerCase().includes(term) && !p.skus.some((s) => s.code.toLowerCase().includes(term))) return false;
       if (filter === 'active') return p.is_active;
       if (filter === 'inactive') return !p.is_active;
-      if (filter === 'low') return p.is_active && p.skus.some((s) => s.is_active && s.available <= 5);
+      if (filter === 'low') return p.is_active && p.skus.some((s) => s.is_active && s.available <= lowAt);
       if (filter === 'blocked') return p.is_active && p.skus.some((s) => s.is_active && s.missing_sale_data.length > 0);
       return true;
     });
-  }, [data, q, filter]);
+  }, [data, q, filter, lowAt]);
 
   const catScope = useMemo(() => (catId ? categoryScope(catId, categories) : null), [catId, categories]);
   const rows = useMemo(() => (catScope ? matched.filter((p) => inCategories(p, catScope)) : matched), [matched, catScope]);
@@ -145,9 +146,9 @@ export default function Products() {
       stockValue,
       avgMargin: priced.length ? priced.reduce((a, s) => a + (s.margin || 0), 0) / priced.length : null,
       blocked: skus.filter((s) => s.missing_sale_data.length).length,
-      low: skus.filter((s) => s.available <= 5).length,
+      low: skus.filter((s) => s.available <= lowAt).length,
     };
-  }, [data]);
+  }, [data, lowAt]);
 
   return (
     <div>
@@ -160,7 +161,7 @@ export default function Products() {
         <Kpi label="Estoque a custo" value={fmt.money(stats.stockValue)} />
         <Kpi label="Margem média (preço cheio)" value={fmt.pct(stats.avgMargin)} />
         <Kpi label="Bloqueados para venda" value={fmt.num(stats.blocked)} tone={stats.blocked ? 'warn' : undefined} hint="faltam dados" />
-        <Kpi label="Estoque baixo (≤ 5)" value={fmt.num(stats.low)} tone={stats.low ? 'warn' : undefined} />
+        <Kpi label={`Estoque baixo (≤ ${lowAt})`} value={fmt.num(stats.low)} tone={stats.low ? 'warn' : undefined} />
       </div>
 
       <div className="adm-row adm-section">
@@ -208,7 +209,7 @@ export default function Products() {
                       <td className="r">{fmt.money(s.price_cents)}</td><td className="r">{fmt.money(s.member_price_cents)}</td>
                       <td className="r">{fmt.money(s.cost_cents)}</td><td><MarginBar value={s.margin} /></td>
                       <td className="r" onClick={(e) => canStock && s.is_active && e.stopPropagation()}>
-                        {canStock && s.is_active ? <StockCell sku={s} onSaved={reload} /> : <Badge tone={s.available <= 0 ? 'danger' : s.available <= 5 ? 'warn' : ''}>{s.available}</Badge>}
+                        {canStock && s.is_active ? <StockCell sku={s} onSaved={reload} /> : <Badge tone={s.available <= 0 ? 'danger' : s.available <= lowAt ? 'warn' : ''}>{s.available}</Badge>}
                       </td>
                       <td>{!s.is_active ? <Badge>Inativo</Badge> : s.missing_sale_data.length ? <Badge tone="warn">Falta {s.missing_sale_data.join(', ')}</Badge> : s.sellable ? <Badge tone="ok">Vendável</Badge> : <Badge>Sem estoque</Badge>}</td>
                     </> : <td colSpan={7} className="adm-muted">Sem SKU cadastrado</td>}
@@ -227,13 +228,19 @@ export default function Products() {
   );
 }
 
+/** Configurações › Estoque baixo: SKU com até esta quantidade disponível fica em alerta (padrão 5). */
+function lowStockAt(lookups: Lookups | null): number {
+  return lookups?.low_stock_threshold ?? 5;
+}
+
 /** Quantidade disponível editável direto na tabela: clica, digita, Enter (Esc cancela). */
 function StockCell({ sku, onSaved }: { sku: AdminSKU; onSaved: () => void }) {
   const [editing, setEditing] = useState(false);
   const [val, setVal] = useState(String(sku.available));
   const { busy, run } = useAction();
   const saving = useRef(false);
-  const tone = sku.available <= 0 ? 'danger' : sku.available <= 5 ? 'warn' : '';
+  const lowAt = lowStockAt(useAdmin().lookups);
+  const tone = sku.available <= 0 ? 'danger' : sku.available <= lowAt ? 'warn' : '';
   const save = async () => {
     const n = Number(val);
     if (saving.current) return;
@@ -426,6 +433,7 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
 }) {
   const [s, setS] = useState<AdminSKU>(sku);
   const [stockQty, setStockQty] = useState(sku.id ? String(sku.available ?? 0) : '');
+  const lowAt = lowStockAt(useAdmin().lookups);
   const { busy, run } = useAction();
   const set = (patch: Partial<AdminSKU>) => setS((cur) => ({ ...cur, ...patch }));
   const margin = s.price_cents ? (s.price_cents - s.cost_cents) / s.price_cents : null;
@@ -457,7 +465,7 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
     <div className="adm-sub-card">
       <div className="adm-row" style={{ justifyContent: 'space-between' }}>
         <strong>{s.code || 'Novo SKU'} {s.variant_name && <span className="adm-muted">· {s.variant_name}</span>}</strong>
-        {s.id ? <span className="adm-row"><Badge tone={s.available <= 0 ? 'danger' : s.available <= 5 ? 'warn' : 'ok'}>{s.available} disponíveis</Badge>
+        {s.id ? <span className="adm-row"><Badge tone={s.available <= 0 ? 'danger' : s.available <= lowAt ? 'warn' : 'ok'}>{s.available} disponíveis</Badge>
           {s.reserved > 0 && <Badge>{s.reserved} reservados</Badge>}</span> : null}
       </div>
       <div className="adm-form">

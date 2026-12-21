@@ -137,6 +137,8 @@ export interface Lookups {
   campaign_channels: Option[];
   campaign_statuses: Option[];
   coupon_kinds: Option[];
+  /** Configurações › Estoque baixo: SKU com até esta quantidade disponível aparece como estoque baixo. */
+  low_stock_threshold?: number;
 }
 
 export interface Revenue { club: number; food: number; store: number }
