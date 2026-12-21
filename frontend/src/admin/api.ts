@@ -601,8 +601,40 @@ export type PlanPricingRow = {
   id: number; code: string; name: string; tagline: string; price_cents: number; product_cost_cents: number;
   cost_basis: string; contribution_margin: number | null; after_allocation_margin: number | null; alerts: number;
   store_value_pct?: number | null; store_total_cents?: number | null; avulso_total_cents?: number | null;
+  /** Vantagem comercial na modalidade de menor compromisso à venda (PDR fase 2). */
+  advantage?: { commitment_months: number; label: string; price_cents: number; pct: number | null; saving_cents: number | null;
+    level: AdvantageLevel; partial: boolean; worst_pct: number | null; below_target: string[] } | null;
+  below_margin_target?: boolean;
 };
-export type PlanPricingOverview = { target_margin_bp: number; plans: PlanPricingRow[] };
+export type AdvantageBands = { adequate_bp: number; excellent_bp: number };
+export type PlanPricingOverview = { target_margin_bp: number; plans: PlanPricingRow[];
+  advantage_bands?: { default: AdvantageBands; plans: Record<string, AdvantageBands> } };
+export type AdvantageLevel = { key: 'critical' | 'attention' | 'adequate' | 'excellent' | 'unknown'; label: string; tone: '' | 'ok' | 'warn' | 'danger'; text: string };
+export type AdvantageRange = { min: number; avg: number; max: number } | null;
+export type AdvantageEconomy = { value_cents: number | null; saving_cents: number | null; pct: number | null };
+export type BoxAdvantageModality = {
+  commitment_months: number; label: string; price_cents: number; simulated?: boolean; hidden?: boolean;
+  bases: {
+    public: AdvantageEconomy & { worst: AdvantageEconomy; best: AdvantageEconomy; partial: boolean };
+    member: AdvantageEconomy & { worst: AdvantageEconomy; best: AdvantageEconomy; partial: boolean };
+    promo: AdvantageEconomy & { worst: AdvantageEconomy; best: AdvantageEconomy; partial: boolean };
+    avulso: AdvantageEconomy & { shipping_cents: number; shipping_source: string; partial: boolean };
+  };
+  level: AdvantageLevel; alerts: { level: 'danger' | 'warn' | 'info'; text: string }[];
+  required_store_value_cents: number | null; gap_to_target_cents: number | null;
+  kits: { count: number; pct: AdvantageRange };
+  financial: { product_cost_cents: number; gross_margin_cents: number; gross_margin: number | null; variable_costs_cents: number;
+    after_variable_cents: number; after_variable_margin: number | null; after_allocation_cents: number;
+    after_allocation_margin: number | null; operating_cost_cents: number } | null;
+};
+export type BoxAdvantage = {
+  plan: { id: number; code: string; name: string }; bands: AdvantageBands & { source: 'plan' | 'default' };
+  values: { public: AdvantageRange; member: AdvantageRange; promo: AdvantageRange; cost: AdvantageRange;
+    lines: { label: string; quantity: number; products: number; cost: AdvantageRange; public: AdvantageRange; member: AdvantageRange; promo: AdvantageRange }[];
+    exclusive_box_products: string[]; partial: Record<string, string[]>; has_composition: boolean; simulated?: boolean };
+  shipping: { cents: number; source: string }; modalities: BoxAdvantageModality[]; kits: number; simulated: boolean;
+  history?: { day: string; modalities: { commitment_months: number; price_cents: number; public: number | null; level: string; worst_pct: number | null }[] }[];
+};
 /** Valor do box na loja (só informação, 21/12/2026): quanto os produtos do box custariam avulso e para o membro. */
 export type BoxStoreValue = {
   plan: { id: number; code: string; name: string }; box_price_cents: number | null;
@@ -647,6 +679,7 @@ export type PlanPricingDetail = {
   product_cost_cents: number; breakdown: PriceBreakdownData | null; suggested_price_cents: number | null;
   modalities: PlanModality[]; alerts: { level: 'danger' | 'warn' | 'info'; text: string }[];
   store_value: BoxStoreValue;
+  advantage?: BoxAdvantage;
 };
 
 // Precificação de produtos (Financeiro, etapa 4)

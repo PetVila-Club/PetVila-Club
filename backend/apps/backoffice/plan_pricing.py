@@ -301,6 +301,12 @@ def plan_pricing(plan, params: dict) -> dict:
     if store_value["lines_without_price"]:
         alerts.append({"level": "info", "text": "Valor na loja incompleto: sem produto com preço na loja em "
                                                  + ", ".join(store_value["lines_without_price"]) + "."})
+    from . import box_advantage
+
+    advantage = box_advantage.analyze(plan, price_cents=price if params.get("price_cents") else None,
+                                      commitment_months=commitment, simulated_items=simulated or None,
+                                      breakdown_kw=kw)
+    advantage["history"] = box_advantage.history(plan)
     for m in probe["missing"]:
         alerts.append({"level": "info", "text": f"Custo relevante não cadastrado: {m}."})
     if basis in ("composition", "budget", "min", "max"):
@@ -316,6 +322,7 @@ def plan_pricing(plan, params: dict) -> dict:
         "costs": costs, "product_cost_cents": product_cost,
         "breakdown": breakdown, "suggested_price_cents": suggestion, "modalities": mods, "alerts": alerts,
         "store_value": store_value,
+        "advantage": advantage,
     }
 
 
@@ -323,10 +330,13 @@ def plan_pricing(plan, params: dict) -> dict:
 def overview() -> list[dict]:
     from apps.plans.models import Plan
 
+    from . import box_advantage
+
     out = []
     for plan in Plan.objects.filter(is_active=True).order_by("sort"):
         data = plan_pricing(plan, {"commitment_months": 1})
         b = data["breakdown"]
+        head = box_advantage.headline(data["advantage"])
         out.append({"id": plan.pk, "code": plan.code, "name": plan.name, "tagline": plan.tagline,
                     "price_cents": data["params"]["price_cents"], "product_cost_cents": data["product_cost_cents"],
                     "cost_basis": data["params"]["cost_basis"],
@@ -335,5 +345,8 @@ def overview() -> list[dict]:
                     "store_value_pct": data["store_value"]["value_pct"],
                     "avulso_total_cents": data["store_value"]["avulso_total_cents"],
                     "store_total_cents": data["store_value"]["store_total_cents"],
-                    "alerts": len([a for a in data["alerts"] if a["level"] in ("danger", "warn")])})
+                    "alerts": len([a for a in data["alerts"] if a["level"] in ("danger", "warn")]),
+                    "advantage": head,
+                    "below_margin_target": bool(b and b["contribution_margin"] is not None
+                                                and b["contribution_margin"] * 10000 < data["params"]["target_margin_bp"])})
     return out

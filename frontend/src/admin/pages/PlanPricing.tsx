@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  adminApi, type BoxStoreValue, type PlanPricingDetail, type PlanPricingOverview, type PlanPricingRow, useAdminApi,
+  adminApi, type AdvantageBands, type BoxAdvantage, type PlanPricingDetail, type PlanPricingOverview,
+  type PlanPricingRow, useAdminApi,
 } from '../api';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, useAction, useAdmin } from '../ui';
 
@@ -30,6 +31,7 @@ export default function PlanPricing() {
   const { data, error, reload } = useAdminApi<PlanPricingOverview>('/admin/pricing/plans/');
   const [planId, setPlanId] = useState<number | null>(null);
   const [targetOpen, setTargetOpen] = useState(false);
+  const [bandsOpen, setBandsOpen] = useState(false);
   const selected = planId ?? data?.plans[0]?.id ?? null;
 
   return (
@@ -37,6 +39,7 @@ export default function PlanPricing() {
       <PageHeader title="Precificação de assinaturas"
         subtitle="Quanto cada box custa, quanto sobra em cada modalidade e qual preço entrega a meta. Nada aqui muda o preço publicado: para usar um preço, crie uma oferta em rascunho, que o gestor aprova e publica."
         actions={data && <span className="adm-row" style={{ gap: '0.4rem' }}>
+          <Btn onClick={() => setBandsOpen(true)}>Metas de vantagem</Btn>
           <Btn onClick={() => setTargetOpen(true)}>Meta de margem: {fmt.pct(data.target_margin_bp / 10000, 0)}</Btn></span>} />
       {error && <ErrorBox error={error} retry={reload} />}
       {!data ? <Loading /> : (
@@ -50,6 +53,7 @@ export default function PlanPricing() {
       )}
       <TargetDrawer open={targetOpen} current={data?.target_margin_bp ?? 3000} onClose={() => setTargetOpen(false)}
         onSaved={() => { setTargetOpen(false); reload(); }} />
+      {data && <BandsDrawer open={bandsOpen} data={data} onClose={() => setBandsOpen(false)} onSaved={() => { setBandsOpen(false); reload(); }} />}
     </div>
   );
 }
@@ -68,9 +72,10 @@ function PlanCard({ p, target, active, onClick }: { p: PlanPricingRow; target: n
         </Badge>{' '}
         {p.alerts > 0 && <Badge tone="warn">{p.alerts} alerta{p.alerts > 1 ? 's' : ''}</Badge>}
       </span>
-      {p.avulso_total_cents ? (
-        <span className="adm-cell-sub">Avulso na loja {fmt.money(p.avulso_total_cents)} ({(p.store_value_pct ?? 0) >= 0 ? '+' : ''}{fmt.pct(p.store_value_pct)} vs. box)</span>
-      ) : null}
+      {p.advantage && (
+        <span><Badge tone={p.advantage.level.tone}>{p.advantage.level.label}</Badge>{' '}
+          <span className="adm-cell-sub">economia {fmt.pct(p.advantage.pct)} no {p.advantage.label}{p.advantage.partial ? ' (parcial)' : ''}</span></span>
+      )}
     </button>
   );
 }
@@ -223,10 +228,11 @@ function PlanDetail({ planId, target, onChanged }: { planId: number; target: num
               </table>
             </Card>
             <CompositionCard data={data} onSimulate={() => setSimOpen(true)} />
-            <StoreValueCard v={data.store_value} />
           </div>
         </>
       )}
+
+      {data.advantage && <AdvantageCard a={data.advantage} selected={params.commitment_months} />}
 
       <Card className="adm-section" flush title="Modalidades"
         subtitle="Cada modalidade é cobrada mês a mês (fidelidade de 1, 3, 6 ou 12 meses): uma cobrança, uma nota, uma notificação e um envio por mês. Antecipação e parcelamento só entram se marcados acima.">
@@ -273,40 +279,6 @@ function Line({ label, v, p, estimated }: { label: string; v: number; p: number;
       <td className="r">{v ? fmt.money(-v) : fmt.money(0)}</td>
       <td className="r adm-cell-sub">{p ? fmt.pct(v / p) : '—'}</td>
     </tr>
-  );
-}
-
-/** Valor do box na loja (só informação, Felipe 21/12/2026): quanto os mesmos produtos custariam fora do box. */
-function StoreValueCard({ v }: { v: BoxStoreValue }) {
-  const vs = (pct: number | null) => (pct === null ? null : <div className="adm-cell-sub">{pct >= 0 ? '+' : ''}{fmt.pct(pct)} vs. box</div>);
-  return (
-    <Card className="adm-section" flush title="Valor do box na loja"
-      subtitle="Quanto os produtos do box custariam na loja, sem promoção. Avulso: preço público + frete do pedido. Membro: preço de membro. Só para consulta: não é meta nem muda preço. O box ainda inclui curadoria, surpresa e entrega.">
-      <table className="adm-table">
-        <thead><tr><th>Vaga</th><th className="r">Avulso</th><th className="r">Membro</th></tr></thead>
-        <tbody>
-          {v.lines.map((l) => (
-            <tr key={l.label}>
-              <td>{l.quantity}× {l.label}{l.unit_store_cents === null && <div><Badge tone="warn">sem preço na loja</Badge></div>}</td>
-              <td className="r">{fmt.money(l.public_cents)}</td>
-              <td className="r">{fmt.money(l.store_cents)}</td>
-            </tr>
-          ))}
-          <tr><td>Frete<div className="adm-cell-sub">{v.shipping_source === 'orders' ? 'média de 90 dias' : 'frete de reserva'}</div></td>
-            <td className="r">{fmt.money(v.shipping_cents)}</td><td className="r adm-cell-sub">—</td></tr>
-          <tr className="is-total"><td>Total na loja</td>
-            <td className="r">{fmt.money(v.avulso_total_cents)}{vs(v.value_pct)}</td>
-            <td className="r">{fmt.money(v.store_total_cents)}{vs(v.member_value_pct)}</td></tr>
-          <tr><td>Box{v.box_price_label ? ` ${v.box_price_label}` : ''}</td><td className="r">{fmt.money(v.box_price_cents)}</td><td className="r">{fmt.money(v.box_price_cents)}</td></tr>
-        </tbody>
-      </table>
-      {(!v.box_price_cents || v.lines_without_price.length > 0) && (
-        <div style={{ padding: '0.8rem 1rem' }}>
-          {!v.box_price_cents ? <span className="adm-cell-sub">Box sem oferta publicada.</span>
-            : <div className="adm-callout">Falta produto com preço na loja em: {v.lines_without_price.join(', ')}.</div>}
-        </div>
-      )}
-    </Card>
   );
 }
 
@@ -433,6 +405,168 @@ function TargetDrawer({ open, current, onClose, onSaved }: { open: boolean; curr
             <input type="number" min={0} max={95} step="0.5" value={pct} onChange={(e) => setPct(Number(e.target.value))} /><span>%</span>
           </span>
         </Field>
+        <Field label="Justificativa" hint="Fica na auditoria." wide><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      </div>
+    </Drawer>
+  );
+}
+
+const BASE_LABEL: Record<string, string> = {
+  public: 'Preço público', member: 'Preço de membro', promo: 'Com promoções vigentes', avulso: 'Avulso com frete',
+};
+
+/** Vantagem comercial do box (PDR Precificação, fase 2): economia = (valor na loja − box) ÷ valor na loja. */
+function AdvantageCard({ a, selected }: { a: BoxAdvantage; selected: number }) {
+  const [months, setMonths] = useState<number>(selected);
+  useEffect(() => { setMonths(selected); }, [selected]);
+  const m = a.modalities.find((x) => x.commitment_months === months) ?? a.modalities[0];
+  if (!m) return null;
+  const pub = m.bases.public;
+  const target = a.bands.adequate_bp / 10000;
+  const width = pub.pct === null ? 0 : Math.max(0, Math.min(1, pub.pct / Math.max(a.bands.excellent_bp / 10000, 0.01)));
+  const v = a.values;
+  return (
+    <Card className="adm-section" title={`Vantagem comercial · ${a.plan.name}`}
+      subtitle="Quanto o assinante economiza comparado com comprar os mesmos produtos na loja. A economia é calculada sobre o valor na loja. Só informação: nenhum preço muda aqui."
+      actions={<Badge tone={m.level.tone}>{m.level.label}</Badge>}>
+      <div className="adm-row" style={{ gap: '0.3rem', flexWrap: 'wrap', marginBottom: '0.8rem' }} role="tablist" aria-label="Modalidade">
+        {a.modalities.map((x) => (
+          <Btn key={x.commitment_months} size="sm" variant={x.commitment_months === m.commitment_months ? 'primary' : 'ghost'}
+            onClick={() => setMonths(x.commitment_months)}>{x.label}{x.simulated ? ' (simulado)' : ''}</Btn>
+        ))}
+      </div>
+      <div className="adm-grid adm-grid--kpi">
+        <Kpi label="Custo dos produtos" value={fmt.money(v.cost?.avg)} hint={v.cost ? `de ${fmt.money(v.cost.min)} a ${fmt.money(v.cost.max)}` : undefined} />
+        <Kpi label="Valor individual na loja" value={fmt.money(pub.value_cents)} hint={v.public ? `de ${fmt.money(v.public.min)} a ${fmt.money(v.public.max)}` : undefined} />
+        <Kpi label="Preço da assinatura" value={fmt.money(m.price_cents)} hint={`${m.label} por mês`} />
+        <Kpi label="Economia do assinante" value={fmt.money(pub.saving_cents)} hint={pub.pct === null ? 'sem dados' : fmt.pct(pub.pct)} />
+      </div>
+      <div style={{ margin: '0.8rem 0' }}>
+        <div className="adm-row" style={{ justifyContent: 'space-between' }}><span>Vantagem comercial</span><strong>{fmt.pct(pub.pct)}</strong></div>
+        <div style={{ height: 12, borderRadius: 999, background: 'var(--a-surface-2, #eee)', overflow: 'hidden', margin: '0.3rem 0' }}>
+          <div style={{ width: `${width * 100}%`, height: '100%', borderRadius: 999,
+            background: m.level.tone === 'danger' ? 'var(--a-danger, #b42318)' : m.level.tone === 'warn' ? 'var(--a-warn, #b54708)' : '#3B674B' }} />
+        </div>
+        <div className="adm-row" style={{ justifyContent: 'space-between' }}>
+          <span className="adm-cell-sub">Meta mínima: {fmt.pct(target, 0)} · Excelente a partir de {fmt.pct(a.bands.excellent_bp / 10000, 0)}{a.bands.source === 'plan' ? ' (deste box)' : ''}</span>
+          <Badge tone={pub.pct !== null && pub.pct >= target ? 'ok' : 'warn'}>{pub.pct !== null && pub.pct >= target ? 'Meta atingida' : 'Abaixo da meta'}</Badge>
+        </div>
+      </div>
+      {m.alerts.map((al) => <div key={al.text} className={`adm-callout${al.level === 'danger' ? ' adm-callout--danger' : ''}`} style={{ marginBottom: '0.4rem' }}>{al.text}</div>)}
+      <div className="adm-table-wrap">
+        <table className="adm-table">
+          <thead><tr><th>Comparação</th><th className="r">Valor na loja</th><th className="r">Economia</th><th className="r">Pior composição</th><th className="r">Melhor composição</th></tr></thead>
+          <tbody>
+            {(['public', 'member', 'promo'] as const).map((k) => {
+              const b = m.bases[k];
+              return (
+                <tr key={k}>
+                  <td>{BASE_LABEL[k]}{b.partial && <> <Badge tone="info">parcial</Badge></>}</td>
+                  <td className="r">{fmt.money(b.value_cents)}</td>
+                  <td className="r">{fmt.money(b.saving_cents)}<div className="adm-cell-sub">{fmt.pct(b.pct)}</div></td>
+                  <td className="r">{fmt.pct(b.worst.pct)}</td>
+                  <td className="r">{fmt.pct(b.best.pct)}</td>
+                </tr>
+              );
+            })}
+            <tr>
+              <td>{BASE_LABEL.avulso}<div className="adm-cell-sub">Frete {fmt.money(m.bases.avulso.shipping_cents)} ({m.bases.avulso.shipping_source === 'orders' ? 'média de 90 dias' : 'frete de reserva'}), separado da economia em produtos</div></td>
+              <td className="r">{fmt.money(m.bases.avulso.value_cents)}</td>
+              <td className="r">{fmt.money(m.bases.avulso.saving_cents)}<div className="adm-cell-sub">{fmt.pct(m.bases.avulso.pct)}</div></td>
+              <td className="r adm-cell-sub">—</td><td className="r adm-cell-sub">—</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div className="adm-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
+        <table className="adm-table">
+          <tbody>
+            <tr><td>Valor mínimo na loja para a meta</td><td className="r">{fmt.money(m.required_store_value_cents)}</td></tr>
+            <tr><td>Diferença para a meta</td><td className="r">{m.gap_to_target_cents === null ? '—' : m.gap_to_target_cents > 0 ? `faltam ${fmt.money(m.gap_to_target_cents)}` : 'meta atingida'}</td></tr>
+            <tr><td>Kits já montados</td><td className="r">{m.kits.count ? `${m.kits.count} · ${fmt.pct((m.kits.pct?.min ?? 0) / 10000)} a ${fmt.pct((m.kits.pct?.max ?? 0) / 10000)}` : 'nenhum ainda'}</td></tr>
+          </tbody>
+        </table>
+        {m.financial && (
+          <table className="adm-table">
+            <tbody>
+              <tr><td>Margem bruta<div className="adm-cell-sub">só o custo dos produtos</div></td><td className="r">{fmt.money(m.financial.gross_margin_cents)}<div className="adm-cell-sub">{fmt.pct(m.financial.gross_margin)}</div></td></tr>
+              <tr><td>Custo operacional completo</td><td className="r">{fmt.money(m.financial.operating_cost_cents)}</td></tr>
+              <tr><td>Margem após custos variáveis</td><td className="r">{fmt.money(m.financial.after_variable_cents)}<div className="adm-cell-sub">{fmt.pct(m.financial.after_variable_margin)}</div></td></tr>
+              <tr><td>Resultado após rateio</td><td className="r">{fmt.money(m.financial.after_allocation_cents)}<div className="adm-cell-sub">{fmt.pct(m.financial.after_allocation_margin)}</div></td></tr>
+            </tbody>
+          </table>
+        )}
+      </div>
+      {v.lines.length > 0 && (
+        <details style={{ marginTop: '1rem' }}>
+          <summary>Por vaga: menor, médio e maior valor na loja e custo</summary>
+          <table className="adm-table">
+            <thead><tr><th>Vaga</th><th className="r">Público (mín · méd · máx)</th><th className="r">Custo (mín · méd · máx)</th></tr></thead>
+            <tbody>{v.lines.map((l) => (
+              <tr key={l.label}><td>{l.quantity}× {l.label}<div className="adm-cell-sub">{l.products} produto(s)</div></td>
+                <td className="r">{l.public ? `${fmt.money(l.public.min)} · ${fmt.money(l.public.avg)} · ${fmt.money(l.public.max)}` : <Badge tone="warn">sem preço na loja</Badge>}</td>
+                <td className="r">{l.cost ? `${fmt.money(l.cost.min)} · ${fmt.money(l.cost.avg)} · ${fmt.money(l.cost.max)}` : '—'}</td></tr>
+            ))}</tbody>
+          </table>
+        </details>
+      )}
+      {v.exclusive_box_products.length > 0 && <p className="adm-note">Benefício exclusivo do box (sem preço na loja, fora da comparação): {v.exclusive_box_products.join(', ')}.</p>}
+      {(a.history?.length ?? 0) > 1 && (
+        <details style={{ marginTop: '0.6rem' }}>
+          <summary>Histórico ({a.history!.length} dias)</summary>
+          <table className="adm-table">
+            <thead><tr><th>Dia</th>{a.modalities.map((x) => <th key={x.commitment_months} className="r">{x.label}</th>)}</tr></thead>
+            <tbody>{a.history!.map((h) => (
+              <tr key={h.day}><td>{new Date(`${h.day}T12:00:00`).toLocaleDateString('pt-BR')}</td>
+                {a.modalities.map((x) => { const r = h.modalities.find((y) => y.commitment_months === x.commitment_months); return <td key={x.commitment_months} className="r">{r ? fmt.pct(r.public) : '—'}</td>; })}</tr>
+            ))}</tbody>
+          </table>
+        </details>
+      )}
+    </Card>
+  );
+}
+
+function BandsDrawer({ open, data, onClose, onSaved }: { open: boolean; data: PlanPricingOverview; onClose: () => void; onSaved: () => void }) {
+  const { busy, run } = useAction();
+  const cfg = data.advantage_bands ?? { default: { adequate_bp: 1500, excellent_bp: 2000 }, plans: {} };
+  const toPct = (b?: AdvantageBands) => (b ? { a: String(b.adequate_bp / 100), e: String(b.excellent_bp / 100) } : { a: '', e: '' });
+  const [def, setDef] = useState(toPct(cfg.default));
+  const [plans, setPlans] = useState<Record<string, { a: string; e: string }>>({});
+  const [reason, setReason] = useState('');
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setDef(toPct(cfg.default)); setReason('');
+      setPlans(Object.fromEntries(data.plans.map((p) => [String(p.id), toPct(cfg.plans[String(p.id)])])));
+    }
+  }
+  const bp = (v: string) => Math.round(Number(v) * 100);
+  const save = () => run(async () => {
+    await adminApi.post('/pricing/plans/', {
+      reason, advantage_default: { adequate_bp: bp(def.a), excellent_bp: bp(def.e) },
+      advantage_plans: Object.fromEntries(Object.entries(plans).map(([id, v]) => [id, v.a === '' && v.e === '' ? null : { adequate_bp: bp(v.a), excellent_bp: bp(v.e) }])),
+    });
+    onSaved();
+  }, 'Metas de vantagem salvas');
+  return (
+    <Drawer open={open} title="Metas de vantagem comercial" onClose={onClose}
+      footer={<><Btn onClick={onClose}>Cancelar</Btn><Btn variant="primary" busy={busy} onClick={save}>Salvar</Btn></>}>
+      <p className="adm-note">Economia sobre o valor na loja (preço público). Abaixo de 0% é Crítico; de 0% até a meta, Atenção; da meta até Excelente, Adequado. Box em branco usa o padrão. Só classifica: nenhum preço muda.</p>
+      <div className="adm-form">
+        <Field label="Meta (Adequado a partir de)"><span className="adm-input-affix adm-input-affix--end"><input type="number" step="0.5" value={def.a} onChange={(e) => setDef({ ...def, a: e.target.value })} /><span>%</span></span></Field>
+        <Field label="Excelente a partir de"><span className="adm-input-affix adm-input-affix--end"><input type="number" step="0.5" value={def.e} onChange={(e) => setDef({ ...def, e: e.target.value })} /><span>%</span></span></Field>
+      </div>
+      <table className="adm-table" style={{ marginTop: '1rem' }}>
+        <thead><tr><th>Box</th><th className="r">Meta (%)</th><th className="r">Excelente (%)</th></tr></thead>
+        <tbody>{data.plans.map((p) => (
+          <tr key={p.id}><td>{p.name}</td>
+            <td className="r"><input type="number" step="0.5" style={{ width: 90 }} placeholder={def.a} value={plans[String(p.id)]?.a ?? ''} onChange={(e) => setPlans((x) => ({ ...x, [String(p.id)]: { ...x[String(p.id)], a: e.target.value } }))} /></td>
+            <td className="r"><input type="number" step="0.5" style={{ width: 90 }} placeholder={def.e} value={plans[String(p.id)]?.e ?? ''} onChange={(e) => setPlans((x) => ({ ...x, [String(p.id)]: { ...x[String(p.id)], e: e.target.value } }))} /></td></tr>
+        ))}</tbody>
+      </table>
+      <div className="adm-form" style={{ marginTop: '1rem' }}>
         <Field label="Justificativa" hint="Fica na auditoria." wide><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       </div>
     </Drawer>

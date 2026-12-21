@@ -171,7 +171,7 @@ def shipping_saving(cfg: dict) -> dict:
 
 
 def plans_value() -> list[dict]:
-    from apps.backoffice.box_value import box_value
+    from apps.backoffice.box_advantage import composition_values
     from apps.plans.models import Plan
 
     out = []
@@ -183,13 +183,16 @@ def plans_value() -> list[dict]:
                   for row in plan.store_price_table(offer) if row["price_cents"]]
         if not prices:
             continue
+        # Mesma conta da Vantagem comercial do box no /admin (decisão D5, 21/12/2026): preço público regular dos
+        # produtos do box, sem frete. Comparação parcial (exclusivo ou vaga sem preço) não vira economia anunciada.
         try:
-            value = box_value(plan)
+            value = composition_values(plan)
         except Exception:  # noqa: BLE001 — sem composição ou estoque, o box só fica sem o valor na loja
-            value = {"store_total_cents": None, "lines_without_price": []}
-        store = value.get("store_total_cents")
+            value = {"public": None, "partial": {"public": ["?"]}}
+        pub = value.get("public")
+        store = pub["avg"] if pub and not value["partial"].get("public") else None
         out.append({"code": plan.code, "name": plan.name, "tagline": plan.tagline, "highlight": plan.highlight,
-                    "prices": prices, "store_value_cents": store if store and not value.get("lines_without_price") else None})
+                    "prices": prices, "store_value_cents": store or None})
     return out
 
 
