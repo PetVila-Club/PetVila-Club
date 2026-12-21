@@ -83,7 +83,7 @@ function Editor({ editing, data, onClose, onSaved }: { editing: Editing; data: T
             <PercentInput value={f.margin_target_bp} inherited={parent?.margin_target_bp ?? null} onChange={(v) => set('margin_target_bp', v)} /></Field>
           <Field label="Margem mínima (%)" hint="Abaixo dela o preço fica em alerta.">
             <PercentInput value={f.margin_min_bp} inherited={parent?.margin_min_bp ?? null} onChange={(v) => set('margin_min_bp', v)} /></Field>
-          <Field label="Desconto de assinante sugerido (%)" hint="Sugere o preço de membro. Vazio e sem regra no departamento: fica pendente.">
+          <Field label="Desconto de membro (%)" hint="Só para esta categoria. Vazio: vale o do departamento ou o da loja (Financeiro › Preço dos produtos).">
             <PercentInput value={f.member_discount_bp} inherited={parent?.member_discount_bp ?? null} max={90} onChange={(v) => set('member_discount_bp', v)} /></Field>
           <Field label="Prefixo do código (SKU)" hint="Até 4 letras. Produtos novos das notas recebem prefixo + número, ex.: MDN-00042.">
             <input value={String(f.sku_prefix || '')} maxLength={4} placeholder={parent?.sku_prefix ? `${parent.sku_prefix} (do departamento)` : ''} onChange={(e) => set('sku_prefix', e.target.value.toUpperCase())} /></Field>

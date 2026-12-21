@@ -10,6 +10,7 @@ from rest_framework import mixins, parsers, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.response import Response
 
+from apps.catalog import member_pricing
 from apps.catalog.models import SKU, Product, category_options
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, has_role, low_stock_threshold, require_role
@@ -217,6 +218,16 @@ def pricing_product_simulate(request, pk: int):
 
 
 @api_view(["GET", "POST"])
+def member_discount_rule(request):
+    """Desconto fixo de membro: prévia (GET ?bp=&include_manual=) e gravação (POST, gestor)."""
+    from . import member_discount
+
+    require_role(request.user, *FINANCE)
+    changed = member_discount.save(request.data or {}, request.user) if request.method == "POST" else None
+    return Response({**member_discount.preview(request.query_params, request.user), "changed": changed})
+
+
+@api_view(["GET", "POST"])
 def price_proposals(request):
     """Propostas de preço: lista (GET ?status=&sku=) e criação (POST, gestor ou financeiro)."""
     from apps.catalog.models import SKU
@@ -322,6 +333,8 @@ def lookups(request):
         "coupon_kinds": [{"value": v, "label": label} for v, label in Coupon.Kind.choices],
         # Configurações › Estoque baixo: a lista de Produtos e o Resumo usam o mesmo número.
         "low_stock_threshold": low_stock_threshold(),
+        # Desconto fixo de membro (None = desligado): SKU novo já nasce com o preço de membro calculado.
+        "member_discount_bp": member_pricing.load_rule().bp,
     })
 
 

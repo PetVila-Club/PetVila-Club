@@ -3,6 +3,7 @@ import {
   adminApi, type PriceProposalData, type ProductPricingList, type ProductPricingRow, type ProductSimulation, useAdminApi,
 } from '../api';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, useAction, useAdmin } from '../ui';
+import { MemberDiscountCard } from './MemberDiscount';
 
 // Precificação de produtos da loja (PDR Financeiro, etapa 4). Só calcula: o preço muda pelo cadastro do produto
 // ou por uma proposta de preço que o gestor aprova e publica.
@@ -49,6 +50,8 @@ export default function ProductPricing() {
             <Kpi label="Produtos dos boxes" value={fmt.num(data.summary.in_boxes ?? 0)} hint="entram em algum box; o preço segue a margem da categoria" />
           </div>
 
+          <MemberDiscountCard currentBp={data.member_discount_bp} onChanged={refresh} />
+
           <ProposalsCard list={proposals.data ?? []} onChanged={refresh} />
 
           <Card className="adm-section" flush title="Produtos"
@@ -94,7 +97,9 @@ export default function ProductPricing() {
                         <div className="adm-cell-sub">{r.code} · {r.category}{r.brand ? ` · ${r.brand}` : ''}{r.supplier ? ` · ${r.supplier}` : ''}</div></td>
                       <td className="r">{r.cost_cents ? fmt.money(r.cost_cents) : <Badge tone="warn">sem custo</Badge>}</td>
                       <td className="r">{fmt.money(r.price_cents)}<div><Margin v={r.margins.price?.contribution} target={r.target_bp} /></div></td>
-                      <td className="r">{r.member_price_cents ? <>{fmt.money(r.member_price_cents)}<div><Margin v={r.margins.member?.contribution} target={r.min_bp} /></div></> : <span className="adm-cell-sub">—</span>}</td>
+                      <td className="r">{r.member_price_cents ? <>{fmt.money(r.member_price_cents)}<div><Margin v={r.margins.member?.contribution} target={r.min_bp} /></div></> : <span className="adm-cell-sub">—</span>}
+                        {data.member_discount_bp !== null && !r.member_price_auto && <div className="adm-cell-sub">à mão</div>}
+                        {!!r.member_limited_by && <div className="adm-cell-sub">desconto limitado</div>}</td>
                       <td className="r">{r.promo_price_cents ? <>{fmt.money(r.promo_price_cents)}<div>{r.promo_active ? <Badge tone="info">valendo</Badge> : <span className="adm-cell-sub">fora do período</span>} <Margin v={r.margins.promo?.contribution} target={r.min_bp} /></div></> : <span className="adm-cell-sub">—</span>}</td>
                       <td className="r">{fmt.pct(r.target_bp / 10000, 0)}<div className="adm-cell-sub">{r.target_source === 'category' ? 'da categoria' : 'padrão'}</div></td>
                       <td className="r">{fmt.money(r.suggested_price_cents)}{r.floor_price_cents && <div className="adm-cell-sub">mín. {fmt.money(r.floor_price_cents)}</div>}</td>
@@ -247,7 +252,10 @@ function SimulateDrawer({ row, paymentMethod, onClose, onSaved }: { row: Product
         <>
           <div className="adm-form">
             <Field label="Preço público"><MoneyInput value={vals.price_cents} onChange={(v) => set('price_cents', v)} /></Field>
-            <Field label="Preço de membro"><MoneyInput value={vals.member_price_cents} onChange={(v) => set('member_price_cents', v)} /></Field>
+            {row.member_discount_bp !== null && row.member_price_auto
+              ? <Field label="Preço de membro" hint={`Automático: ${(row.member_discount_bp / 100).toLocaleString('pt-BR')}% abaixo do público.`}>
+                <input disabled readOnly value={sim?.values.member_price_cents ? fmt.money(Number(sim.values.member_price_cents)) : 'Sem desconto'} /></Field>
+              : <Field label="Preço de membro"><MoneyInput value={vals.member_price_cents} onChange={(v) => set('member_price_cents', v)} /></Field>}
             <Field label="Preço promocional"><MoneyInput value={vals.promo_price_cents} onChange={(v) => set('promo_price_cents', v)} /></Field>
             <Field label="Preço mínimo (piso)"><MoneyInput value={vals.min_price_cents} onChange={(v) => set('min_price_cents', v)} /></Field>
             <Field label="Promoção de"><input type="datetime-local" value={toLocal(vals.promo_starts_at)} onChange={(e) => set('promo_starts_at', e.target.value ? new Date(e.target.value).toISOString() : null)} /></Field>
@@ -334,20 +342,20 @@ function TargetsDrawer({ open, data, onClose, onSaved }: { open: boolean; data: 
   return (
     <Drawer open={open} wide title="Metas de margem da loja" onClose={onClose}
       footer={<><Btn onClick={onClose}>Cancelar</Btn><Btn variant="primary" busy={busy} disabled={m > t} onClick={save}>Salvar</Btn></>}>
-      <p className="adm-note">Margem após custos variáveis. A meta vale para o preço público; a mínima vale para todos os preços (membro e promoção) e define o preço mínimo sustentável. Categoria em branco usa o padrão. O desconto de membro sugerido é usado ao precificar produtos novos (ex.: nota de compra). Preço abaixo do custo nunca é aceito na edição direta.</p>
+      <p className="adm-note">Margem após custos variáveis. A meta vale para o preço público; a mínima vale para todos os preços (membro e promoção) e define o preço mínimo sustentável. Categoria em branco usa o padrão. O desconto de membro em branco usa o da loja (botão Desconto de membro); preenchido, vale só para a categoria. Preço abaixo do custo nunca é aceito na edição direta.</p>
       <div className="adm-form">
         <Field label="Meta padrão"><span className="adm-input-affix adm-input-affix--end"><input type="number" step="0.5" value={t} onChange={(e) => setT(Number(e.target.value))} /><span>%</span></span></Field>
         <Field label="Mínima padrão"><span className="adm-input-affix adm-input-affix--end"><input type="number" step="0.5" value={m} onChange={(e) => setM(Number(e.target.value))} /><span>%</span></span></Field>
       </div>
       <table className="adm-table" style={{ marginTop: '1rem' }}>
-        <thead><tr><th>Categoria</th><th className="r">Meta (%)</th><th className="r">Mínima (%)</th><th className="r">Desconto de membro sugerido (%)</th></tr></thead>
+        <thead><tr><th>Categoria</th><th className="r">Meta (%)</th><th className="r">Mínima (%)</th><th className="r">Desconto de membro (%)</th></tr></thead>
         <tbody>
           {data.categories.map((c) => (
             <tr key={c.id}>
               <td>{c.name}<div className="adm-cell-sub">{c.skus} SKU{c.skus === 1 ? '' : 's'}</div></td>
               <td className="r"><input type="number" step="0.5" style={{ width: 90 }} placeholder={String(t)} value={cats[c.id]?.t ?? ''} onChange={(e) => setCats((x) => ({ ...x, [c.id]: { ...x[c.id], t: e.target.value } }))} /></td>
               <td className="r"><input type="number" step="0.5" style={{ width: 90 }} placeholder={String(m)} value={cats[c.id]?.m ?? ''} onChange={(e) => setCats((x) => ({ ...x, [c.id]: { ...x[c.id], m: e.target.value } }))} /></td>
-              <td className="r"><input type="number" step="0.5" style={{ width: 90 }} placeholder={c.inherited_member_discount_bp != null ? String(c.inherited_member_discount_bp / 100) : '—'} value={cats[c.id]?.d ?? ''} onChange={(e) => setCats((x) => ({ ...x, [c.id]: { ...x[c.id], d: e.target.value } }))} /></td>
+              <td className="r"><input type="number" step="0.5" style={{ width: 90 }} placeholder={c.inherited_member_discount_bp != null ? String(c.inherited_member_discount_bp / 100) : data.member_discount_bp !== null ? String(data.member_discount_bp / 100) : '—'} value={cats[c.id]?.d ?? ''} onChange={(e) => setCats((x) => ({ ...x, [c.id]: { ...x[c.id], d: e.target.value } }))} /></td>
             </tr>
           ))}
         </tbody>

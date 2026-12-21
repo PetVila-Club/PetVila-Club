@@ -18,6 +18,7 @@ from rest_framework import parsers
 from rest_framework.decorators import api_view, parser_classes
 from rest_framework.response import Response
 
+from apps.catalog import member_pricing
 from apps.catalog.models import (FOOD_SIZE_LABELS, FOOD_STAGE_LABELS, SKU, Category, CommercialStatus, FoodDetails,
                                  Product, Purpose, SupplyMode, category_options)
 from apps.core.exceptions import DomainError
@@ -83,13 +84,14 @@ def _margin(sku, items, units, show: bool) -> dict | None:
     return out
 
 
-def _sku_dict(s: SKU, *, items=None, units=1.0, show_cost=False) -> dict:
+def _sku_dict(s: SKU, *, items=None, units=1.0, show_cost=False, member_bp: int | None = None) -> dict:
     offer = s.supply_offer()
     level = getattr(s, "stock", None)
     return {
         "id": s.pk, "code": s.code, "variant_name": s.variant_name, "net_weight_g": s.net_weight_g,
         "weight_g": s.weight_g, "length_cm": s.length_cm, "width_cm": s.width_cm, "height_cm": s.height_cm,
         "gtin": s.gtin, "price_cents": s.price_cents, "member_price_cents": s.member_price_cents,
+        "member_price_auto": s.member_price_auto, "member_discount_bp": member_bp,
         "promo_price_cents": s.promo_price_cents, "promo_starts_at": s.promo_starts_at, "promo_ends_at": s.promo_ends_at,
         "promo_active": s.promo_active(), "min_price_cents": s.min_price_cents,
         "cost_cents": s.cost_cents if show_cost else None, "is_active": s.is_active, "supply_mode": s.supply_mode,
@@ -127,12 +129,13 @@ def _product_dict(p: Product, *, full=False, items=None, units=1.0, show_cost=Fa
         "publish_problems": on_demand.publish_problems(p) if not p.is_active else [],
     }
     if full:
+        member_bp = member_pricing.discount_bp(p.category, member_pricing.load_rule())
         out.update({"short_description": p.short_description, "description": p.description,
                     "conservation": p.conservation, "composition": food.composition, "nutrition": food.nutrition,
                     "feeding_guide": food.feeding_guide, "species": food.species,
                     "images": [{"id": i.pk, "url": i.image.url} for i in p.images.all() if i.image],
                     "is_recurring_food": p.is_recurring_food,
-                    "skus": [_sku_dict(s, items=items, units=units, show_cost=show_cost) for s in skus]})
+                    "skus": [_sku_dict(s, items=items, units=units, show_cost=show_cost, member_bp=member_bp) for s in skus]})
     return out
 
 
@@ -364,12 +367,12 @@ SKU_PRICES = ("price_cents", "member_price_cents", "promo_price_cents", "min_pri
 def _apply_sku(sku: SKU, data: dict, user) -> None:
     from decimal import Decimal, InvalidOperation
 
-    if any(k in data for k in SKU_PRICES + ("promo_starts_at", "promo_ends_at")):
+    keys = SKU_PRICES + ("member_price_auto", "promo_starts_at", "promo_ends_at")
+    if any(k in data for k in keys):
         require_role(user, *COMMERCIAL)
         from .serializers import AdminSKUSerializer
 
-        ser = AdminSKUSerializer(sku, data={k: data[k] for k in SKU_PRICES + ("promo_starts_at", "promo_ends_at")
-                                            if k in data}, partial=True)
+        ser = AdminSKUSerializer(sku, data={k: data[k] for k in keys if k in data}, partial=True)
         if not ser.is_valid():
             msgs = [m for v in ser.errors.values() for m in (v if isinstance(v, list) else [v])]
             raise DomainError(" ".join(str(m) for m in msgs))

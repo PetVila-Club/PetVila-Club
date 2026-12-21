@@ -2,6 +2,7 @@ from django.db.models import Sum
 from django.utils.text import slugify
 from rest_framework import serializers
 
+from apps.catalog import member_pricing
 from apps.catalog.models import SKU, Product
 from apps.inventory.models import StockLevel
 
@@ -221,10 +222,12 @@ class AdminSKUSerializer(serializers.ModelSerializer):
     recommended_data = serializers.SerializerMethodField()
     sellable = serializers.SerializerMethodField()
     promo_active = serializers.SerializerMethodField()
+    member_discount_bp = serializers.SerializerMethodField()
 
     class Meta:
         model = SKU
         fields = ["id", "product", "code", "variant_name", "unit_description", "price_cents", "member_price_cents",
+                  "member_price_auto", "member_discount_bp",
                   "cost_cents", "promo_price_cents", "promo_starts_at", "promo_ends_at", "min_price_cents", "promo_active",
                   "weight_g", "net_weight_g", "length_cm", "width_cm", "height_cm", "suitable_sizes",
                   "attributes_complete", "requires_refrigeration", "tracks_lots", "ncm", "icms_origin", "is_active",
@@ -274,10 +277,38 @@ class AdminSKUSerializer(serializers.ModelSerializer):
     def get_promo_active(self, obj):
         return obj.promo_active()
 
+    def _member_rule(self):
+        # Uma leitura por resposta: a lista de produtos serializa centenas de SKUs.
+        if "member_rule" not in self.context:
+            self.context["member_rule"] = member_pricing.load_rule()
+        return self.context["member_rule"]
+
+    def get_member_discount_bp(self, obj):
+        """Desconto fixo de membro da categoria do produto; None com a regra desligada."""
+        return member_pricing.discount_bp(obj.product.category, self._member_rule())
+
+    def _apply_member_rule(self, attrs, values) -> None:
+        """Regra ligada: o preço de membro automático sai da conta. Desligada: valor digitado tira o SKU da regra."""
+        rule = member_pricing.load_rule()
+        product = attrs.get("product") or getattr(self.instance, "product", None)
+        if not rule.enabled:
+            typed = attrs.get("member_price_cents")
+            if "member_price_cents" in attrs and typed != getattr(self.instance, "member_price_cents", None):
+                attrs["member_price_auto"] = not typed
+            return
+        if product is None or not attrs.get("member_price_auto", getattr(self.instance, "member_price_auto", True)):
+            return
+        member, _ = member_pricing.member_price(
+            price_cents=values["price_cents"], min_price_cents=values["min_price_cents"],
+            cost_cents=attrs.get("cost_cents", getattr(self.instance, "cost_cents", 0)),
+            bp=member_pricing.discount_bp(product.category, rule) or 0, recurring=product.is_recurring_food, rule=rule)
+        attrs["member_price_cents"] = values["member_price_cents"] = member
+
     def validate(self, attrs):
         from .product_pricing import DATE_KEYS, PRICE_KEYS, validate_prices
 
         values = {k: attrs.get(k, getattr(self.instance, k, None)) for k in PRICE_KEYS + DATE_KEYS}
+        self._apply_member_rule(attrs, values)
         if not values["price_cents"]:  # SKU ainda sem preço: só as regras de membro e promoção
             if values["promo_price_cents"]:
                 raise serializers.ValidationError("Defina o preço público antes do promocional.")
