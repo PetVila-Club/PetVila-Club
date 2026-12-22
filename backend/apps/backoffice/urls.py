@@ -6,6 +6,7 @@ from apps.marketing import admin_api as marketing
 from apps.marketing import crm_admin
 from apps.notifications import admin_api as emails
 from apps.subscriptions import admin_api as club_admission
+from apps.visits import admin_api as visits
 
 from . import box_split_admin, food_admin, api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
@@ -152,6 +153,7 @@ urlpatterns = [
     path("composition-slots/<int:pk>/", settings_admin.composition_slots, name="admin-composition-slots"),
     path("composition-stock/<int:pk>/", settings_admin.composition_stock, name="admin-composition-stock"),
     path("payments/", billing.payments_list, name="admin-payments"),
+    path("site-funnel/", visits.site_funnel, name="admin-site-funnel"),
     path("sales/", sales.sales_list, name="admin-sales"),
     path("payments/<int:pk>/", billing.payment_detail, name="admin-payment-detail"),
     path("payments/<int:pk>/refund/", billing.payment_refund, name="admin-payment-refund"),

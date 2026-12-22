@@ -617,3 +617,12 @@ img.adm-photo { width: 112px; object-fit: cover; }
 /* Indicação para o box no cadastro do SKU (22/12/2026) */
 .adm-box-profile { display: grid; gap: 0.7rem; margin: 0.8rem 0; padding-top: 0.8rem; border-top: 1px solid var(--a-line); }
 .adm-box-profile h4, .adm-box-profile p { margin: 0; }
+
+/* Visitas e funil */
+.adm-funnel { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.8rem; }
+.adm-funnel li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.2rem 0.75rem; align-items: baseline; font-size: 0.88rem; }
+.adm-funnel__value { font-variant-numeric: tabular-nums; }
+.adm-funnel__track { grid-column: 1 / -1; height: 10px; border-radius: 4px; background: var(--a-surface-2); overflow: hidden; }
+.adm-funnel__track span { display: block; height: 100%; background: var(--s1); border-radius: 0 4px 4px 0; }
+.adm-funnel__rate { grid-column: 1 / -1; font-size: 0.78rem; color: var(--a-ink-3); min-height: 1em; }
+.adm-funnel li:first-child .adm-funnel__rate { display: none; }

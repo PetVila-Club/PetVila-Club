@@ -10,6 +10,7 @@ import Alerts from './pages/Alerts';
 import Audit from './pages/Audit';
 import Boards from './pages/Boards';
 import ShortcutIcons from './pages/ShortcutIcons';
+import SiteFunnel from './pages/SiteFunnel';
 import Banners, { BANNER_SECTIONS } from './pages/Banners';
 import Campaigns from './pages/Campaigns';
 import Centers from './pages/Centers';
@@ -65,6 +66,7 @@ const SECTIONS: Record<string, SectionTab[]> = {
   ],
   home: [
     { path: '', label: 'Resumo', element: <Dashboard /> },
+    { path: 'funil', label: 'Visitas e funil', element: <SiteFunnel />, show: (me) => me.can.marketing_view },
     { path: 'alertas', label: 'Alertas', element: <Alerts /> },
   ],
   expedicao: [
@@ -261,7 +263,7 @@ export default function AdminApp() {
                   {g.group && <span className="adm-side__label">{g.group}</span>}
                   {items.map((it) => (
                     <NavLink key={it.to} to={it.to} end={it.to === '/admin'}
-                      className={({ isActive }) => `adm-side__link${isActive || (it.to === '/admin' && location.pathname === '/admin/alertas') ? ' active' : ''}`}>
+                      className={({ isActive }) => `adm-side__link${isActive || (it.to === '/admin' && ['/admin/alertas', '/admin/funil'].includes(location.pathname)) ? ' active' : ''}`}>
                       <span aria-hidden="true" className="adm-side__icon">{it.icon}</span>{it.label}
                     </NavLink>
                   ))}
@@ -287,6 +289,7 @@ export default function AdminApp() {
           <main className="adm-content">
             <Routes>
               <Route index element={<Section base="/admin" tabs={SECTIONS.home} active="" />} />
+              <Route path="funil" element={<Section base="/admin" tabs={SECTIONS.home} active="funil" />} />
               <Route path="alertas" element={<Section base="/admin" tabs={SECTIONS.home} active="alertas" />} />
               <Route path="pedidos" element={<Boards kind="orders" />} />
               <Route path="curadoria" element={<Boards kind="curation" />} />

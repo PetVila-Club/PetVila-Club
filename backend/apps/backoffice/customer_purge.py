@@ -203,7 +203,9 @@ def _delete_leads(user) -> None:
     from django.db.models import Q
 
     from apps.marketing.models import Lead
+    from apps.visits.services import forget_user
 
+    forget_user(user)
     Lead.objects.filter(Q(user=user) | Q(email=(user.email or "").strip().lower())).delete()
 
 

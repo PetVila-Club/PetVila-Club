@@ -83,6 +83,8 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                "fornecedor. Somado ao prazo do fornecedor e do frete só na primeira entrega."),
     "on_demand_confirmation_days": (7, "Rações sob demanda: dias sem nova confirmação de disponibilidade do fornecedor "
                                        "até a ração aparecer como \"confirmar de novo\" no painel (não bloqueia a venda)."),
+    "site_metrics_enabled": (True, "Medição do site: registra visitas, passos do funil e carrinhos (Visão geral › "
+                                   "Visitas e funil). Desligar não muda nada para o cliente."),
     "originals_enabled": (False, "PetVila Originals: exibir, vender e usar na curadoria. Desligado até haver produto "
                                  "próprio disponível; o cadastro dos Originals é preservado."),
 }

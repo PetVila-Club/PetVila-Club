@@ -56,6 +56,12 @@ class Command(BaseCommand):
             advantage = record_snapshots()
         except Exception:  # noqa: BLE001 — o retrato da vantagem é só histórico; não para a rotina
             advantage = 0
+        try:
+            from apps.visits.services import purge_old
+
+            purge_old()
+        except Exception as exc:  # noqa: BLE001 — a medição do site nunca para a rotina
+            self.stderr.write(f"visitas antigas não removidas: {exc}")
         self.stdout.write(
             f"cobranças conciliadas={reconciled['checked']} pagas={reconciled['paid']} falhas={reconciled['failed']} "
             f"estornos do Asaas registrados={refunds['refunds']} (de {refunds['checked']} pagas conferidas) "
