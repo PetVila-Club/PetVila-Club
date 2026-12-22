@@ -55,10 +55,9 @@ def check_compatibility(sku: SKU, profile: dict) -> Compat:
     hit = sorted(contains & set(profile.get("restrictions") or []))
     if hit:
         return Compat("blocked", "contém " + ", ".join(hit) + " (restrição declarada)")
-    if not sku.attributes_complete:
-        return Compat("unknown", "informação de compatibilidade incompleta: exige revisão")
-    if not sku.suitable_sizes:
-        return Compat("unknown", "porte adequado não informado: exige revisão")
+    missing = sku.missing_box_data()
+    if missing:
+        return Compat("unknown", "cadastro incompleto, falta " + " e ".join(missing))
     size = profile.get("size")
     if not size:
         return Compat("unknown", "porte do cão não informado")
@@ -86,11 +85,13 @@ def _evaluate(candidates: list[SKU], profile: dict, history_dog: set[int], histo
     for sku in sorted(candidates, key=lambda s: s.code):
         compat = check_compatibility(sku, profile)
         if compat.status != "ok":
-            rejected.append({"sku": sku.code, "reason": compat.reason, "kind": compat.status})
+            rejected.append({"sku": sku.code, "name": sku.display_name, "reason": compat.reason, "kind": compat.status,
+                             "missing": sku.missing_box_data() if compat.status == "unknown" else []})
             continue
         available = stock.get(sku.pk, 0)
         if available <= 0:
-            rejected.append({"sku": sku.code, "reason": "sem estoque disponível", "kind": "stock"})
+            rejected.append({"sku": sku.code, "name": sku.display_name, "reason": "sem estoque disponível",
+                             "kind": "stock"})
             continue
         matched = sorted({t.code for t in sku.contains.all()} & preferences)
         score = WEIGHTS["preference"] * len(matched)
@@ -140,6 +141,28 @@ def _allocate(evaluated: list[dict], quantity: int, *, prefer_cost: bool) -> tup
     return allocation, remaining
 
 
+def _listed(items: list[str], limit: int = 3) -> str:
+    extra = len(items) - limit
+    return "; ".join(items[:limit]) + (f"; e mais {extra}" if extra > 0 else "")
+
+
+def _why_empty(name: str, rejected: list[dict]) -> list[str]:
+    """Por que os produtos da vaga ficaram de fora, com o nome de cada um e o que falta."""
+    if not rejected:
+        return [f"{name}: nenhum outro produto cadastrado para esta vaga"]
+    out = []
+    incomplete = [f"{r['name']} (falta {' e '.join(r['missing'])})" for r in rejected if r.get("missing")]
+    if incomplete:
+        out.append(f"{name}: completar “Indicação para o box” em Produtos e estoque: {_listed(incomplete)}")
+    no_stock = [r["name"] for r in rejected if r["kind"] == "stock"]
+    if no_stock:
+        out.append(f"{name}: sem estoque: {_listed(no_stock)}")
+    others = [f"{r['name']} ({r['reason']})" for r in rejected if r["kind"] != "stock" and not r.get("missing")]
+    if others:
+        out.append(f"{name}: não serve para este cão ou box: {_listed(others)}")
+    return out
+
+
 def _slot_result(line, evaluated, rejected, history_dog, *, prefer_cost=False) -> dict:
     allocation, remaining = _allocate(evaluated, line.quantity, prefer_cost=prefer_cost)
     name = line.display_name
@@ -149,8 +172,8 @@ def _slot_result(line, evaluated, rejected, history_dog, *, prefer_cost=False) -
     chosen = [e for e in evaluated if e["sku"].pk in allocation]
     if chosen and all(e["sku"].pk in history_dog for e in chosen) and line.quantity > 0:
         review.append(f"{name}: só há SKU repetido para este cão; aprovar ou substituir")
-    if any(r["kind"] == "unknown" for r in rejected) and remaining > 0:
-        review.append(f"{name}: há SKU com informação incompleta; completar cadastro")
+    if remaining > 0:
+        review.extend(_why_empty(name, rejected))
     costs = {e["sku"].pk: e["sku"].cost_cents for e in evaluated}
     return {
         "category": line.key,

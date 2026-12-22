@@ -613,3 +613,7 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-table--click tbody tr { cursor: pointer; }
 .adm-table--click tbody tr:hover { background: var(--a-hover, rgba(0, 0, 0, .03)); }
 .adm .adm-row select.adm-cat-filter { min-width: 14rem; max-width: 320px; }
+
+/* Indicação para o box no cadastro do SKU (22/12/2026) */
+.adm-box-profile { display: grid; gap: 0.7rem; margin: 0.8rem 0; padding-top: 0.8rem; border-top: 1px solid var(--a-line); }
+.adm-box-profile h4, .adm-box-profile p { margin: 0; }

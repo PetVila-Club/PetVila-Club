@@ -19,7 +19,13 @@ const PURPOSE_HINT: Record<string, string> = {
   internal: 'Uso interno: não aparece na loja nem nos boxes.',
 };
 
-type Filter = 'all' | 'active' | 'low' | 'blocked' | 'inactive';
+type Filter = 'all' | 'active' | 'low' | 'blocked' | 'box' | 'inactive';
+
+const BOX_PURPOSES = ['store_box', 'box', 'members'];
+
+/** SKU de categoria de box que a curadoria ainda não pode usar: falta porte ou conferência. */
+const boxIncomplete = (p: AdminProduct, s: AdminSKU, boxCats: Set<number>) => p.is_active && s.is_active && boxCats.has(p.category)
+  && BOX_PURPOSES.includes(s.purpose || 'store_box') && (s.missing_box_data?.length ?? 0) > 0;
 
 /** Categoria única (14/12/2026): um campo só. Ele decide menu da loja, boxes, margem e prefixo do SKU. */
 function CategoryField({ value, options, disabled, onChange }: { value?: number; options: CategoryOption[]; disabled?: boolean; onChange: (id: number) => void }) {
@@ -103,7 +109,11 @@ export default function Products() {
   const { data, error, reload } = useAdminApi<AdminProduct[]>('/admin/products/');
   const [editing, setEditing] = useState<Partial<AdminProduct> | null>(null);
   const [purging, setPurging] = useState<number[] | null>(null);
+  const [boxBulk, setBoxBulk] = useState(false);
   const archived = useMemo(() => (data || []).filter((p) => !p.is_active), [data]);
+
+  const boxCats = useMemo(() => new Set(categories.filter((c) => c.boxes.length > 0).map((c) => c.id)), [categories]);
+  const boxPending = useMemo(() => (data || []).filter((p) => p.skus.some((s) => boxIncomplete(p, s, boxCats))).length, [data, boxCats]);
 
   // Busca + aba, sem a categoria: base das contagens que aparecem ao lado de cada categoria no filtro.
   const matched = useMemo(() => {
@@ -114,9 +124,10 @@ export default function Products() {
       if (filter === 'inactive') return !p.is_active;
       if (filter === 'low') return p.is_active && p.skus.some((s) => s.is_active && s.available <= lowAt);
       if (filter === 'blocked') return p.is_active && p.skus.some((s) => s.is_active && s.missing_sale_data.length > 0);
+      if (filter === 'box') return p.skus.some((s) => boxIncomplete(p, s, boxCats));
       return true;
     });
-  }, [data, q, filter, lowAt]);
+  }, [data, q, filter, lowAt, boxCats]);
 
   const catScope = useMemo(() => (catId ? categoryScope(catId, categories) : null), [catId, categories]);
   const rows = useMemo(() => (catScope ? matched.filter((p) => inCategories(p, catScope)) : matched), [matched, catScope]);
@@ -182,6 +193,7 @@ export default function Products() {
         {catId && <Btn size="sm" variant="ghost" onClick={() => setCat(null)}>Limpar categoria</Btn>}
         <Tabs value={filter} onChange={setFilter} items={[
           { value: 'active', label: 'Ativos' }, { value: 'low', label: 'Estoque baixo' }, { value: 'blocked', label: 'Bloqueados' },
+          { value: 'box', label: `Falta para o box (${boxPending})` },
           { value: 'inactive', label: 'Arquivados' }, { value: 'all', label: 'Todos' }]} />
         {me.can.products_purge && filter === 'inactive' && archived.length > 0 && <>
           <span className="adm-spacer" />
@@ -192,6 +204,7 @@ export default function Products() {
       <BulkBar sel={sel}>
         <Btn size="sm" variant="primary" busy={bulk.busy} onClick={() => setActive(true)}>Ativar</Btn>
         <Btn size="sm" busy={bulk.busy} onClick={() => setActive(false)}>Desativar</Btn>
+        <Btn size="sm" onClick={() => setBoxBulk(true)}>Indicação para o box…</Btn>
       </BulkBar>
 
       <Card className="adm-section" flush>
@@ -212,7 +225,8 @@ export default function Products() {
                       <td className="r" onClick={(e) => canStock && s.is_active && e.stopPropagation()}>
                         {canStock && s.is_active ? <StockCell sku={s} onSaved={reload} /> : <Badge tone={s.available <= 0 ? 'danger' : s.available <= lowAt ? 'warn' : ''}>{s.available}</Badge>}
                       </td>
-                      <td>{!s.is_active ? <Badge>Inativo</Badge> : s.missing_sale_data.length ? <Badge tone="warn">Falta {s.missing_sale_data.join(', ')}</Badge> : s.sellable ? <Badge tone="ok">Vendável</Badge> : <Badge>Sem estoque</Badge>}</td>
+                      <td>{!s.is_active ? <Badge>Inativo</Badge> : s.missing_sale_data.length ? <Badge tone="warn">Falta {s.missing_sale_data.join(', ')}</Badge> : s.sellable ? <Badge tone="ok">Vendável</Badge> : <Badge>Sem estoque</Badge>}
+                        {boxIncomplete(p, s, boxCats) && <div className="adm-cell-sub">box: falta {s.missing_box_data!.join(' e ')}</div>}</td>
                     </> : <td colSpan={7} className="adm-muted">Sem SKU cadastrado</td>}
                   </tr>
                 )))}
@@ -222,6 +236,8 @@ export default function Products() {
         )}
       </Card>
 
+      {boxBulk && <BoxProfileBulk products={(data || []).filter((p) => sel.has(p.id))} tags={lookups?.sku_tags ?? []}
+        onClose={() => setBoxBulk(false)} onDone={() => { setBoxBulk(false); sel.clear(); reload(); }} />}
       <ProductDrawer product={editing} onClose={() => setEditing(null)} onChanged={reload}
         onPurge={me.can.products_purge ? (id) => { setEditing(null); setPurging([id]); } : undefined} />
       <PurgeDrawer open={purging !== null} initial={purging || []} archived={archived} onClose={() => setPurging(null)} onDone={reload} />
@@ -439,7 +455,9 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
       height_cm: s.height_cm, is_active: s.is_active ?? true, sellable_in_store: s.sellable_in_store ?? true, ncm: s.ncm || '',
       icms_origin: s.icms_origin ?? null, promo_price_cents: s.promo_price_cents ?? null, promo_starts_at: s.promo_starts_at || null,
       promo_ends_at: s.promo_ends_at || null, min_price_cents: s.min_price_cents ?? null,
-      gtin: s.gtin || '', cest: s.cest || '', ncm_status: s.ncm_status || '', purpose: s.purpose || 'store_box' };
+      gtin: s.gtin || '', cest: s.cest || '', ncm_status: s.ncm_status || '', purpose: s.purpose || 'store_box',
+      suitable_sizes: s.suitable_sizes || [], suitable_bite: s.suitable_bite || [], suitable_life_stages: s.suitable_life_stages || [],
+      contains: s.contains || [], attributes_complete: !!s.attributes_complete };
     const fresh = s.id ? await adminApi.patch<AdminSKU>(`/skus/${s.id}/`, body) : await adminApi.post<AdminSKU>('/skus/', body);
     setS(fresh);
     setSaved(fresh);
@@ -511,6 +529,7 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
         <label className="adm-check"><input type="checkbox" checked={s.is_active ?? true} onChange={(e) => set({ is_active: e.target.checked })} disabled={!canEdit} /> SKU ativo</label>
         <label className="adm-check"><input type="checkbox" checked={s.sellable_in_store ?? true} onChange={(e) => set({ sellable_in_store: e.target.checked })} disabled={!canEdit} /> Vende na loja avulsa</label>
       </div>
+      {BOX_PURPOSES.includes(s.purpose || 'store_box') && <BoxProfile sku={s} tags={lookups?.sku_tags ?? []} disabled={!canEdit} onChange={set} />}
       {s.id > 0 && s.missing_sale_data?.length > 0 && <div className="adm-callout adm-callout--warn">Bloqueado para venda: falta {s.missing_sale_data.join(', ')}.</div>}
       {s.id > 0 && !s.missing_sale_data?.length && (s.recommended_data?.length ?? 0) > 0 && <div className="adm-callout">Pode vender, mas vale completar: {s.recommended_data!.join(', ')}. Sem medidas, o frete usa o pacote padrão.</div>}
       {s.id > 0 && canStock && s.is_active && (
@@ -529,6 +548,75 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
           : <Btn size="sm" variant="ghost" onClick={onDiscard}>Descartar</Btn>)}
       </div>
     </div>
+  );
+}
+
+const SIZES: [string, string][] = [['pequeno', 'Pequeno'], ['medio', 'Médio'], ['grande', 'Grande']];
+const BITES: [string, string][] = [['leve', 'Leve'], ['moderada', 'Moderada'], ['forte', 'Forte (destruidor)']];
+const STAGES: [string, string][] = [['filhote', 'Filhote (até 1 ano)'], ['adulto', 'Adulto'], ['senior', 'Sênior (8 anos ou mais)']];
+
+function CheckGroup({ label, hint, options, value, disabled, onChange }: {
+  label: string; hint: string; options: [string, string][]; value: string[]; disabled: boolean; onChange: (v: string[]) => void;
+}) {
+  return (
+    <div className="adm-box-profile__group" role="group" aria-label={label}>
+      <strong>{label}</strong> <span className="adm-note">{hint}</span>
+      <div className="adm-row" style={{ gap: '0.4rem 1rem', flexWrap: 'wrap', marginTop: '0.3rem' }}>
+        {options.map(([v, text]) => (
+          <label key={v} className="adm-check"><input type="checkbox" checked={value.includes(v)} disabled={disabled}
+            onChange={(e) => onChange(e.target.checked ? [...value, v] : value.filter((x) => x !== v))} /> {text}</label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** O que a curadoria precisa saber para pôr o SKU num box. Sem porte e sem a conferência, ela não usa o produto. */
+function BoxProfile({ sku, tags, disabled, many, onChange }: {
+  many?: boolean; sku: Pick<AdminSKU, 'suitable_sizes' | 'suitable_bite' | 'suitable_life_stages' | 'contains' | 'attributes_complete'>; tags: NonNullable<Lookups['sku_tags']>; disabled: boolean; onChange: (patch: Partial<AdminSKU>) => void;
+}) {
+  const sizes = sku.suitable_sizes || [];
+  return (
+    <section className="adm-box-profile">
+      <h4>Indicação para o box</h4>
+      <p className="adm-note">A curadoria só usa este produto nos boxes com o porte marcado e a conferência feita.</p>
+      <CheckGroup label="Portes" hint="Obrigatório. Marque todos os que podem usar." options={SIZES} value={sizes} disabled={disabled}
+        onChange={(v) => onChange({ suitable_sizes: v, ...(v.length ? {} : { attributes_complete: false }) })} />
+      <CheckGroup label="Mordida" hint="Vazio = qualquer." options={BITES} value={sku.suitable_bite || []} disabled={disabled} onChange={(v) => onChange({ suitable_bite: v })} />
+      <CheckGroup label="Fase de vida" hint="Vazio = qualquer." options={STAGES} value={sku.suitable_life_stages || []} disabled={disabled} onChange={(v) => onChange({ suitable_life_stages: v })} />
+      {tags.length > 0
+        ? <CheckGroup label="Contém" hint="Ingredientes e materiais. É o que tira o produto do box de um cão com restrição." options={tags.map((t) => [t.code, t.name])}
+            value={sku.contains || []} disabled={disabled} onChange={(v) => onChange({ contains: v })} />
+        : <p className="adm-note">Nenhum ingrediente ou material cadastrado. Crie em Configurações › Categorias e atributos › Atributos.</p>}
+      <label className="adm-check"><input type="checkbox" checked={!!sku.attributes_complete} disabled={disabled || sizes.length === 0}
+        onChange={(e) => onChange({ attributes_complete: e.target.checked })} /> Conferi o porte, os ingredientes e os materiais {many ? 'de todos os produtos da lista' : 'deste produto'}</label>
+    </section>
+  );
+}
+
+/** Mesma indicação para vários produtos parecidos. Os ingredientes marcados somam aos que cada produto já tem. */
+function BoxProfileBulk({ products, tags, onClose, onDone }: {
+  products: AdminProduct[]; tags: NonNullable<Lookups['sku_tags']>; onClose: () => void; onDone: () => void;
+}) {
+  const [v, setV] = useState<Partial<AdminSKU>>({ suitable_sizes: [], suitable_bite: [], suitable_life_stages: [], contains: [], attributes_complete: false });
+  const bulk = useBulk();
+  const skus = products.flatMap((p) => p.skus.filter((s) => s.is_active && BOX_PURPOSES.includes(s.purpose || 'store_box')).map((s) => ({ p, s })));
+  const save = async () => {
+    await bulk.run(skus.map(({ s }) => s.id), (id) => {
+      const own = skus.find((x) => x.s.id === id)!.s.contains || [];
+      return adminApi.patch(`/skus/${id}/`, { ...v, contains: [...new Set([...own, ...(v.contains || [])])] });
+    }, 'Indicação para o box salva');
+    onDone();
+  };
+  return (
+    <Drawer open wide title={`Indicação para o box · ${products.length} produto(s)`} onClose={onClose} footer={<>
+      <span className="adm-spacer" /><Btn onClick={onClose}>Cancelar</Btn>
+      <Btn variant="primary" busy={bulk.busy} disabled={!skus.length || !v.suitable_sizes?.length} onClick={save}>Salvar em {skus.length} SKU(s)</Btn></>}>
+      <div className="adm-callout adm-callout--warn">Vale igual para todos os produtos abaixo, no lugar do porte, da mordida e da fase que eles tinham. Junte só produtos parecidos: um ingrediente que ficar sem marcar pode levar o produto a um cão com restrição.</div>
+      <ul>{skus.map(({ p, s }) => <li key={s.id}>{p.name}{s.variant_name && ` · ${s.variant_name}`}{(s.contains?.length ?? 0) > 0 && <span className="adm-note"> já contém: {s.contains!.map((c) => tags.find((t) => t.code === c)?.name ?? c).join(', ')}</span>}</li>)}</ul>
+      {skus.length === 0 && <p className="adm-muted">Nenhum SKU ativo que possa entrar em box na seleção.</p>}
+      <BoxProfile many sku={v as AdminSKU} tags={tags} disabled={false} onChange={(patch) => setV((cur) => ({ ...cur, ...patch }))} />
+    </Drawer>
   );
 }
 
