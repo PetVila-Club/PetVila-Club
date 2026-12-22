@@ -42,6 +42,9 @@ class FiscalDocument(TimeStampedModel):
     xml_url = models.URLField("XML", max_length=500, blank=True)
     issued_at = models.DateTimeField("emitida em", null=True, blank=True)
     attempts = models.PositiveIntegerField("tentativas de emissão", default=0)
+    # Só para box e ração recorrente em que a cobrança não diz o meio com segurança: a equipe confere e registra aqui.
+    payment_form_override = models.CharField("meio de pagamento conferido", max_length=2, blank=True)
+    payment_form_note = models.CharField("como o meio foi conferido", max_length=255, blank=True)
 
     class Meta:
         verbose_name = "documento fiscal"

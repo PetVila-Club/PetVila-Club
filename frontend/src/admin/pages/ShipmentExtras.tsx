@@ -119,12 +119,18 @@ interface FiscalDoc {
   updated_by: string | null; updated_at: string; can_edit: boolean; statuses: { value: string; label: string }[];
 }
 
+interface FiscalPayment {
+  form: string; label: string; source: string; problem: string; can_override: boolean; note: string;
+  options: { value: string; label: string }[];
+}
+
 export interface FiscalRow {
   id: number; type: string; number: string; series: string; status: string; status_label: string; rejection_reason: string;
   access_key: string; file_url: string; xml_url: string; amount_cents: number; procedure: string; is_test: boolean;
   has_danfe_label: boolean;
   danfe_print: { status: string; status_label: string; error: string; printed_at: string | null } | null;
   provider_ref: string; provider_environment: string; provider_message: string; issued_at: string | null;
+  payment: FiscalPayment | null;
   emitter: { configured: boolean; environment: string }; can_issue: boolean; problems: string[]; notices?: string[];
 }
 
@@ -155,6 +161,7 @@ export function FiscalEditor({ doc, canEdit, canIssue, canPrint, onChange }: {
       {canIssue && doc.can_issue && (doc.notices?.length ?? 0) > 0 && <div className="adm-callout">Antes de emitir, confira: <ul>{doc.notices!.map((p) => <li key={p}>{p}</li>)}</ul></div>}
       {canIssue && doc.can_issue && doc.problems.length > 0 && <div className="adm-callout adm-callout--warn">Para emitir a NF-e, falta: <ul>{doc.problems.map((p) => <li key={p}>{p}</li>)}</ul></div>}
       {canIssue && !doc.emitter.configured && doc.status === 'pending' && <p className="adm-muted" style={{ margin: 0 }}>Emissão automática ainda não configurada (Configurações › Integrações › Nota fiscal). Por enquanto, registre a nota à mão.</p>}
+      {doc.payment && <CyclePaymentInfo doc={doc} payment={doc.payment} canEdit={canEdit} onChange={onChange} />}
       {doc.danfe_print && <p style={{ margin: 0 }}>DANFE simplificada: <Badge tone={doc.danfe_print.status === 'printed' ? 'ok' : doc.danfe_print.status === 'failed' ? 'danger' : 'warn'}>{doc.danfe_print.status_label}</Badge>
         {doc.danfe_print.printed_at && <span className="adm-muted"> · {dateTime(doc.danfe_print.printed_at)}</span>}
         {doc.danfe_print.error && <span className="adm-muted"> · {doc.danfe_print.error}</span>}</p>}
@@ -178,6 +185,31 @@ export function FiscalEditor({ doc, canEdit, canIssue, canPrint, onChange }: {
         {canEdit && <button type="button" className="adm-link" onClick={() => setOpen(!open)}>{open ? 'Fechar registro manual' : 'Registrar à mão'}</button>}
       </div>
       {open && <FiscalForm id={doc.id} onSaved={async () => { setOpen(false); await onChange(); }} />}
+    </div>
+  );
+}
+
+/** Meio de pagamento da nota de box ou ração recorrente: vem da cobrança confirmada do ciclo. Sem certeza, a equipe registra. */
+function CyclePaymentInfo({ doc, payment, canEdit, onChange }: {
+  doc: FiscalRow; payment: FiscalPayment; canEdit: boolean; onChange: () => Promise<void>;
+}) {
+  const { busy, run } = useAction();
+  const [form, setForm] = useState('');
+  const [note, setNote] = useState('');
+  if (!payment.problem) {
+    return <p className="adm-muted" style={{ margin: 0 }}>Pagamento na nota: {payment.label}
+      {payment.source === 'manual' ? ` (conferido pela equipe: ${payment.note})` : ' (cobrança confirmada deste ciclo)'}</p>;
+  }
+  if (!canEdit || !payment.can_override) return null;
+  return (
+    <div className="adm-form">
+      <Field label="Meio de pagamento conferido"><select value={form} onChange={(e) => setForm(e.target.value)}>
+        <option value="">Escolha…</option>{payment.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></Field>
+      <Field label="Como foi conferido" hint="Ex.: comprovante no Asaas, cobrança pay_123."><input value={note} maxLength={255} onChange={(e) => setNote(e.target.value)} /></Field>
+      <div><Btn busy={busy} disabled={!form || note.trim().length < 10} onClick={() => run(async () => {
+        await adminApi.post(`/fiscal/${doc.id}/payment_form/`, { form, note });
+        await onChange();
+      }, 'Meio de pagamento registrado na nota')}>Registrar meio</Btn></div>
     </div>
   );
 }
