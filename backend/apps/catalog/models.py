@@ -530,6 +530,15 @@ class SKU(TimeStampedModel):
             missing.append("cadeia de refrigeração não homologada")
         return missing
 
+    def missing_box_data(self) -> list[str]:
+        """O que falta para a curadoria poder usar o SKU num box (informação desconhecida não é compatível)."""
+        missing = []
+        if not self.suitable_sizes:
+            missing.append("porte")
+        if not self.attributes_complete:
+            missing.append("conferência")
+        return missing
+
     def recommended_data(self) -> list[str]:
         """Dados que faltam mas não bloqueiam a venda."""
         missing = []

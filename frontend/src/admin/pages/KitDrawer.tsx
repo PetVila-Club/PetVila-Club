@@ -63,7 +63,7 @@ export default function KitDrawer({ id, onClose, onChange }: { id: number; onClo
           <section>
             <h3>{data.plan} <Badge tone={statusTone(data.status)}>{data.status_label}</Badge></h3>
             <p>{data.customer} · custo do kit {fmt.money(data.cost_cents)}{data.max_cost_cents ? ` de até ${fmt.money(data.max_cost_cents)}` : ''}</p>
-            {data.review_reasons.length > 0 && <div className="adm-callout adm-callout--warn">Revisão: {data.review_reasons.join(' · ')}</div>}
+            {data.review_reasons.length > 0 && <div className="adm-callout adm-callout--warn"><strong>Revisão</strong>{data.review_reasons.map((r) => <div key={r}>{r}</div>)}</div>}
             {!data.can_swap && <p className="adm-muted">Kit já expedido: para mudar o conteúdo, registre uma ocorrência com reenvio na expedição.</p>}
           </section>
           <section className="adm-grid">

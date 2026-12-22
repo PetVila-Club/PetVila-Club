@@ -11,7 +11,7 @@ from rest_framework.decorators import action, api_view
 from rest_framework.response import Response
 
 from apps.catalog import member_pricing
-from apps.catalog.models import SKU, Product, category_options
+from apps.catalog.models import SKU, Product, Tag, category_options
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, has_role, low_stock_threshold, require_role
 from apps.catalog.store_tree import FOOD_SECTIONS
@@ -333,6 +333,9 @@ def lookups(request):
         "coupon_kinds": [{"value": v, "label": label} for v, label in Coupon.Kind.choices],
         # Configurações › Estoque baixo: a lista de Produtos e o Resumo usam o mesmo número.
         "low_stock_threshold": low_stock_threshold(),
+        # Ingredientes, materiais e características para a "Indicação para o box" do SKU.
+        "sku_tags": [{"code": t.code, "name": t.name, "kind": t.kind, "kind_label": t.get_kind_display()}
+                     for t in Tag.objects.exclude(kind="health").order_by("kind", "name")],
         # Desconto fixo de membro (None = desligado): SKU novo já nasce com o preço de membro calculado.
         "member_discount_bp": member_pricing.load_rule().bp,
     })
@@ -488,7 +491,8 @@ class ProductAdminViewSet(RoleViewSetMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = (Product.objects.select_related("category__parent")
-              .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product")), "images",
+              .prefetch_related(Prefetch("skus", queryset=SKU.objects.select_related("stock", "product")
+                                       .prefetch_related("contains")), "images",
                                 "extra_categories")
               .order_by("name"))
         q = self.request.query_params.get("q")
@@ -584,12 +588,22 @@ class SKUAdminViewSet(RoleViewSetMixin, mixins.CreateModelMixin, mixins.UpdateMo
         before = {k: getattr(serializer.instance, k) for k in ("price_cents", "member_price_cents", "cost_cents",
                                                                 "promo_price_cents", "promo_starts_at", "promo_ends_at",
                                                                 "min_price_cents")}
+        box_before = self._box_profile(serializer.instance)
         sku = serializer.save()
+        box_after = self._box_profile(sku)
+        if box_after != box_before:
+            audit(self.request.user, "sku_box_profile_changed", sku, changes={"before": box_before, "after": box_after})
         diff = {k: [str(v) if v is not None and not isinstance(v, int) else v,
                     str(getattr(sku, k)) if getattr(sku, k) is not None and not isinstance(getattr(sku, k), int) else getattr(sku, k)]
                 for k, v in before.items() if getattr(sku, k) != v}
         if diff:
             audit(self.request.user, "sku_price_changed", sku, changes=diff)
+
+    @staticmethod
+    def _box_profile(sku) -> dict:
+        return {"suitable_sizes": sku.suitable_sizes, "suitable_bite": sku.suitable_bite,
+                "suitable_life_stages": sku.suitable_life_stages, "attributes_complete": sku.attributes_complete,
+                "contains": sorted(sku.contains.values_list("code", flat=True))}
 
     def destroy(self, request, *args, **kwargs):
         return Response(catalog.remove_sku(self.get_object(), request.user))

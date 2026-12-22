@@ -134,7 +134,7 @@ export default function Boards({ kind }: { kind: Kind }) {
           <div className="adm-tile__meta">
             <span className={over ? 'adm-neg' : ''}>custo {fmt.money(k.cost_cents)}{k.max_cost_cents ? ` / teto ${fmt.money(k.max_cost_cents)}` : ''}</span>
           </div>
-          {k.review_reasons?.length > 0 && <div className="adm-callout adm-callout--warn" style={{ fontSize: '0.78rem', padding: '0.4rem 0.55rem' }}>{k.review_reasons.join(' · ')}</div>}
+          {k.review_reasons?.length > 0 && <div className="adm-callout adm-callout--warn" style={{ fontSize: '0.78rem', padding: '0.4rem 0.55rem' }}>{k.review_reasons.map((r) => <div key={r} style={{ marginBottom: '0.35rem' }}>{r}</div>)}</div>}
           {canAct && (
             <div className="adm-tile__actions">
               {(k.status === 'suggested' || k.status === 'needs_review') && (
@@ -152,7 +152,7 @@ export default function Boards({ kind }: { kind: Kind }) {
                   if (note) act(`/kits/${k.id}/reject/`, { note }, 'Kit rejeitado');
                 }}>Rejeitar</Btn>
               )}
-              {k.status === 'rejected' && <Btn size="sm" busy={busy} onClick={() => act(`/kits/${k.id}/regenerate/`, {}, 'Nova sugestão gerada')}>Gerar nova sugestão</Btn>}
+              {(k.status === 'rejected' || k.status === 'needs_review') && <Btn size="sm" busy={busy} onClick={() => act(`/kits/${k.id}/regenerate/`, {}, 'Nova sugestão gerada')}>Gerar nova sugestão</Btn>}
               <Btn size="sm" variant="ghost" onClick={() => setSelected(k.id)}>Ver e trocar itens</Btn>
               {archiveBtn(k)}
               {canPurge && <Btn size="sm" variant="ghost" onClick={() => setDeleting(k.id)}>Excluir…</Btn>}
