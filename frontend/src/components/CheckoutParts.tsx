@@ -265,14 +265,14 @@ export function FreightRows({ label = 'Frete', service, priceCents, quotedCents,
     <>
       <div className="summary__row">
         <span>{label}{service ? ` (${service})` : ''}</span>
-        <span>
+        <span className="freight-value">
           {priceCents < quoted && <><s className="muted" aria-label={`De ${money(quoted)}`}>{money(quoted)}</s>{' '}</>}
           {priceCents > 0 ? money(priceCents) : <strong className="freight-free">Grátis{note ? ` (${note})` : ''}</strong>}
         </span>
       </div>
       {etaDays ? (
         <div className="summary__row small muted">
-          <span>{etaLabel}</span><span>até {etaDays} {etaDays === 1 ? 'dia útil' : 'dias úteis'} após o pagamento</span>
+          <span>{etaLabel}</span><span className="freight-value">até {etaDays} {etaDays === 1 ? 'dia útil' : 'dias úteis'} após o pagamento</span>
         </div>
       ) : null}
     </>
