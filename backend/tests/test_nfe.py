@@ -20,6 +20,8 @@ from .test_subscription_flow import contract, pay_first_cycle
 
 KEY = "35261212345678000195550010000000221923094166"
 
+DANFE_PDF = b"%PDF-1.4\n% danfe simplificada\n"
+
 
 class FakeFocus:
     def __init__(self):
@@ -41,6 +43,10 @@ class FakeFocus:
                     "caminho_danfe": "/arquivos/x/danfe.pdf", "caminho_xml_nota_fiscal": "/arquivos/x/nfe.xml",
                     "mensagem_sefaz": "Autorizado o uso da NF-e"}
         return {"ref": ref, "status": self.result}
+
+    def danfe_label(self, ref):
+        self.calls.append(("danfe_label", ref))
+        return DANFE_PDF
 
     def cancel(self, ref, reason):
         self.calls.append(("cancel", ref, reason))
@@ -153,6 +159,63 @@ def test_production_note_releases_label_and_cancel(auth, api, tutor, staff, focu
     assert fin.post(f"/api/v1/admin/fiscal/{doc.pk}/cancel/", {"reason": "curto"}, format="json").status_code == 400
     resp = fin.post(f"/api/v1/admin/fiscal/{doc.pk}/cancel/", {"reason": "Pedido cancelado pelo cliente"}, format="json")
     assert resp.status_code == 200 and resp.json()["status"] == "canceled"
+
+
+def test_danfe_label_download_and_manual_print(auth, api, tutor, staff, focus, settings):
+    settings.FOCUS_NFE_ENV = "producao"
+    shipment, _ = _store_shipment(auth, api, tutor, staff)
+    doc = FiscalDocument.objects.get(shipment=shipment)
+    fin, op = auth(staff["financeiro"]), auth(staff["operacao"])
+    url = f"/api/v1/admin/fiscal/{doc.pk}"
+    assert fin.get(f"{url}/danfe-simplificada/").status_code == 400  # ainda sem nota
+    assert op.post(f"{url}/print_danfe/", {}, format="json").status_code == 400
+
+    # nota registrada à mão não tem DANFE simplificada na Focus
+    FiscalDocument.objects.filter(pk=doc.pk).update(status="authorized", number="9")
+    assert fin.get(f"{url}/").json()["has_danfe_label"] is False
+    FiscalDocument.objects.filter(pk=doc.pk).update(status="pending", number="")
+
+    focus.result = "autorizado"
+    fin.post(f"{url}/issue/", {}, format="json")
+    assert fin.post(f"{url}/sync/", {}, format="json").json()["has_danfe_label"] is True
+    pdf = fin.get(f"{url}/danfe-simplificada/")
+    assert pdf.status_code == 200 and pdf["Content-Type"] == "application/pdf" and pdf.content == DANFE_PDF
+    assert "danfe-simplificada-22.pdf" in pdf["Content-Disposition"]
+    assert auth(staff["atendimento"]).get(f"{url}/danfe-simplificada/").status_code == 403
+
+    assert fin.post(f"{url}/print_danfe/", {}, format="json").status_code == 403  # impressão: gestor e operação
+    assert op.post(f"{url}/print_danfe/", {}, format="json").json()["danfe_print"]["status"] == "pending"
+    op.post(f"{url}/print_danfe/", {}, format="json")
+    job = shipment.print_jobs.get()  # pedir de novo não duplica
+
+    # nota cancelada com a DANFE na fila: não imprime
+    fin.post(f"{url}/cancel/", {"reason": "Pedido cancelado pelo cliente"}, format="json")
+    assert op.post(f"/api/v1/admin/label-printing/jobs/{job.pk}/claim/", {}, format="json").status_code == 400
+    job.refresh_from_db()
+    assert job.status == "failed" and OperationalAlert.objects.filter(title__startswith="DANFE simplificada de").exists()
+
+
+def test_danfe_label_client_request(monkeypatch, settings):
+    settings.FOCUS_NFE_BASE_URL = "https://api.focusnfe.com.br"
+    seen = {}
+
+    class Response:
+        status_code = 200
+        content = DANFE_PDF
+
+        def json(self):
+            return {"codigo": "nao_encontrado", "mensagem": "Nota não encontrada"}
+
+    def get(url, **kwargs):
+        seen.update(url=url, **kwargs)
+        return Response()
+
+    monkeypatch.setattr(focusnfe.requests, "get", get)
+    assert focusnfe.Client("tok").danfe_label("pv7") == DANFE_PDF
+    assert seen["url"] == "https://api.focusnfe.com.br/v2/nfe/pv7/danfe_etiqueta.pdf" and seen["auth"] == ("tok", "")
+    Response.status_code = 404
+    with pytest.raises(focusnfe.FocusNFeError, match="Nota não encontrada"):
+        focusnfe.Client("tok").danfe_label("pv7")
 
 
 def test_rejection_raises_alert_and_reissue_reuses_ref(auth, api, tutor, staff, focus):

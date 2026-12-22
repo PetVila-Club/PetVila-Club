@@ -5,12 +5,12 @@ import { choosePrinter, connect, printTest, setEnabled, station, useStation, typ
 import { Badge, Btn, Card, EmptyState, ErrorBox, Field, Loading, PageHeader, useAction } from '../ui';
 
 type Job = {
-  id: number; shipment_id: number; shipment_number: string; status: string; status_label: string; source: string;
+  id: number; shipment_id: number; shipment_number: string; kind: 'label' | 'danfe'; kind_label: string; status: string; status_label: string; source: string;
   source_label: string; attempts: number; printer: string; error: string; created_at: string; printed_at: string | null;
   carrier: string; tracking_code: string; recipient: string;
 };
 type Overview = {
-  settings: { auto_buy_on_invoice: boolean; auto_print: boolean; file_format: 'pdf' | 'zpl' };
+  settings: { auto_buy_on_invoice: boolean; auto_print: boolean; auto_print_danfe: boolean; file_format: 'pdf' | 'zpl' };
   formats: { value: string; label: string }[];
   certificate: { ready: boolean; source: string; fingerprint: string; expires_at: string | null; created_at: string | null; error?: string };
   melhorenvio_connected: boolean; melhorenvio_env: string; pending: number; jobs: Job[]; can_edit: boolean;
@@ -64,7 +64,7 @@ export default function LabelPrinter() {
   const [statusText, statusTone] = STATUS_TEXT[st.status];
 
   return <div className="adm-printer-page">
-    <PageHeader title="Impressora de etiquetas" subtitle="A etiqueta 10x15 sai sozinha na térmica assim que a NF-e é autorizada e a etiqueta do Melhor Envio é comprada." />
+    <PageHeader title="Impressora de etiquetas" subtitle="A etiqueta 10x15 sai sozinha na térmica assim que a NF-e é autorizada e a etiqueta do Melhor Envio é comprada, com a DANFE simplificada em seguida." />
     <div className="adm-grid adm-grid--2">
       <Card title="Este computador" subtitle="O computador que fica ligado à impressora, com o QZ Tray instalado"
         actions={<Badge tone={st.enabled ? statusTone : ''}>{st.enabled ? statusText : 'Não imprime'}</Badge>}>
@@ -97,7 +97,11 @@ export default function LabelPrinter() {
         <label className="adm-check"><input type="checkbox" checked={cfg.auto_print} disabled={!data.can_edit}
           onChange={(e) => save({ auto_print: e.target.checked }, e.target.checked ? 'Impressão automática ligada' : 'Impressão automática desligada')} />
           Mandar para a impressora assim que a etiqueta for comprada</label>
-        <Field label="Formato do arquivo" hint="PDF funciona com qualquer térmica que tenha driver. ZPL só para térmicas compatíveis com Zebra.">
+        <label className="adm-check"><input type="checkbox" checked={cfg.auto_print && cfg.auto_print_danfe} disabled={!data.can_edit || !cfg.auto_print}
+          onChange={(e) => save({ auto_print_danfe: e.target.checked }, e.target.checked ? 'DANFE automática ligada' : 'DANFE automática desligada')} />
+          Imprimir a DANFE simplificada logo depois da etiqueta</label>
+        <p className="adm-muted">Sai em uma segunda etiqueta, para acompanhar o pacote. Só para NF-e real emitida pela Focus.</p>
+        <Field label="Formato da etiqueta" hint="A DANFE é sempre PDF. PDF funciona com qualquer térmica que tenha driver. ZPL só para térmicas compatíveis com Zebra.">
           <select value={cfg.file_format} disabled={!data.can_edit} onChange={(e) => save({ file_format: e.target.value as 'pdf' | 'zpl' }, 'Formato salvo')}>
             {data.formats.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
           </select>
@@ -128,12 +132,13 @@ export default function LabelPrinter() {
       </Card>
     </div>
 
-    <Card title="Fila de impressão" subtitle={data.pending ? `${data.pending} etiqueta(s) esperando a impressora` : 'Nada esperando'} flush>
+    <Card title="Fila de impressão" subtitle={data.pending ? `${data.pending} impressão(ões) esperando a impressora` : 'Nada esperando'} flush>
       {!data.jobs.length ? <EmptyState title="Nenhuma etiqueta impressa ainda">As etiquetas aparecem aqui quando são compradas ou quando alguém clica em Imprimir na térmica.</EmptyState> :
         <div className="adm-table-wrap"><table className="adm-table"><thead><tr>
-          <th>Envio</th><th>Destinatário</th><th>Transportadora</th><th>Situação</th><th>Pedida</th><th>Impressa</th><th></th>
+          <th>Envio</th><th>Documento</th><th>Destinatário</th><th>Transportadora</th><th>Situação</th><th>Pedida</th><th>Impressa</th><th></th>
         </tr></thead><tbody>{data.jobs.map((j) => <tr key={j.id}>
           <td><strong>{j.shipment_number}</strong>{j.tracking_code && <div className="adm-muted">{j.tracking_code}</div>}</td>
+          <td>{j.kind_label}</td>
           <td>{j.recipient}</td>
           <td>{j.carrier || '—'}</td>
           <td><Badge tone={JOB_TONE[j.status]}>{j.status_label}</Badge>{j.error && <div className="adm-muted" style={{ maxWidth: '22rem' }}>{j.error}</div>}</td>
@@ -141,7 +146,7 @@ export default function LabelPrinter() {
           <td>{j.printed_at ? dateTime(j.printed_at) : '—'}{j.printer && <div className="adm-muted">{j.printer}</div>}</td>
           <td><div className="adm-row">
             {(j.status === 'printed' || j.status === 'failed' || j.status === 'canceled') &&
-              <Btn size="sm" busy={busy} onClick={() => jobAct(j, 'reprint', 'Etiqueta de volta na fila')}>Reimprimir</Btn>}
+              <Btn size="sm" busy={busy} onClick={() => jobAct(j, 'reprint', `${j.kind_label} de volta na fila`)}>Reimprimir</Btn>}
             {(j.status === 'pending' || j.status === 'failed') &&
               <Btn size="sm" variant="ghost" busy={busy} onClick={() => jobAct(j, 'cancel', 'Tirada da fila')}>Tirar da fila</Btn>}
           </div></td>

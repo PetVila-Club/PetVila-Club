@@ -199,6 +199,8 @@ class LabelPrintSettings(models.Model):
     auto_buy_on_invoice = models.BooleanField(
         "comprar a etiqueta sozinha quando a NF-e for autorizada", default=False)
     auto_print = models.BooleanField("imprimir sozinha quando a etiqueta for comprada", default=True)
+    auto_print_danfe = models.BooleanField(
+        "imprimir a DANFE simplificada logo depois da etiqueta", default=True)
     file_format = models.CharField("formato do arquivo", max_length=5, choices=FileFormat.choices,
                                    default=FileFormat.PDF)
     certificate_pem = models.TextField("certificado (público)", blank=True)
@@ -220,7 +222,7 @@ class LabelPrintSettings(models.Model):
 
 
 class LabelPrintJob(TimeStampedModel):
-    """Etiqueta na fila da impressora térmica. O /admin aberto no computador da expedição busca e imprime."""
+    """Etiqueta de envio ou DANFE simplificada na fila da impressora térmica. O /admin aberto no computador da expedição busca e imprime."""
 
     class Status(models.TextChoices):
         PENDING = "pending", "Na fila"
@@ -233,7 +235,12 @@ class LabelPrintJob(TimeStampedModel):
         AUTO = "auto", "Automática"
         MANUAL = "manual", "Pedida no /admin"
 
+    class Kind(models.TextChoices):
+        LABEL = "label", "Etiqueta de envio"
+        DANFE = "danfe", "DANFE simplificada"
+
     shipment = models.ForeignKey(Shipment, on_delete=models.CASCADE, related_name="print_jobs")
+    kind = models.CharField("documento", max_length=8, choices=Kind.choices, default=Kind.LABEL)
     status = models.CharField("situação", max_length=12, choices=Status.choices, default=Status.PENDING,
                               db_index=True)
     source = models.CharField("origem", max_length=8, choices=Source.choices, default=Source.MANUAL)

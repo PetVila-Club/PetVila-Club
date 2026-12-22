@@ -1,7 +1,7 @@
 /** Ocorrências, reenvio, devolução e documento fiscal de um envio (antes só no /painel/). */
 import { useState } from 'react';
 import { dateTime } from '../../lib/format';
-import { adminApi, useAdminApi } from '../api';
+import { adminApi, downloadAdminFile, useAdminApi } from '../api';
 import { Badge, Btn, Field, fmt, Loading, MoneyInput, useAction } from '../ui';
 
 export interface IncidentRow {
@@ -122,6 +122,8 @@ interface FiscalDoc {
 export interface FiscalRow {
   id: number; type: string; number: string; series: string; status: string; status_label: string; rejection_reason: string;
   access_key: string; file_url: string; xml_url: string; amount_cents: number; procedure: string; is_test: boolean;
+  has_danfe_label: boolean;
+  danfe_print: { status: string; status_label: string; error: string; printed_at: string | null } | null;
   provider_ref: string; provider_environment: string; provider_message: string; issued_at: string | null;
   emitter: { configured: boolean; environment: string }; can_issue: boolean; problems: string[]; notices?: string[];
 }
@@ -131,8 +133,8 @@ const STATUS_TONE: Record<string, 'ok' | 'warn' | 'danger' | 'info' | undefined>
 };
 
 /** Documento fiscal da expedição: emitir NF-e pela Focus NFe, acompanhar, baixar DANFE/XML, cancelar ou registrar à mão. */
-export function FiscalEditor({ doc, canEdit, canIssue, onChange }: {
-  doc: FiscalRow; canEdit: boolean; canIssue: boolean; onChange: () => Promise<void>;
+export function FiscalEditor({ doc, canEdit, canIssue, canPrint, onChange }: {
+  doc: FiscalRow; canEdit: boolean; canIssue: boolean; canPrint: boolean; onChange: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const { busy, run } = useAction();
@@ -153,12 +155,21 @@ export function FiscalEditor({ doc, canEdit, canIssue, onChange }: {
       {canIssue && doc.can_issue && (doc.notices?.length ?? 0) > 0 && <div className="adm-callout">Antes de emitir, confira: <ul>{doc.notices!.map((p) => <li key={p}>{p}</li>)}</ul></div>}
       {canIssue && doc.can_issue && doc.problems.length > 0 && <div className="adm-callout adm-callout--warn">Para emitir a NF-e, falta: <ul>{doc.problems.map((p) => <li key={p}>{p}</li>)}</ul></div>}
       {canIssue && !doc.emitter.configured && doc.status === 'pending' && <p className="adm-muted" style={{ margin: 0 }}>Emissão automática ainda não configurada (Configurações › Integrações › Nota fiscal). Por enquanto, registre a nota à mão.</p>}
+      {doc.danfe_print && <p style={{ margin: 0 }}>DANFE simplificada: <Badge tone={doc.danfe_print.status === 'printed' ? 'ok' : doc.danfe_print.status === 'failed' ? 'danger' : 'warn'}>{doc.danfe_print.status_label}</Badge>
+        {doc.danfe_print.printed_at && <span className="adm-muted"> · {dateTime(doc.danfe_print.printed_at)}</span>}
+        {doc.danfe_print.error && <span className="adm-muted"> · {doc.danfe_print.error}</span>}</p>}
       <div className="adm-row">
         {canIssue && doc.can_issue && <Btn variant="primary" busy={busy} disabled={doc.problems.length > 0} onClick={() =>
           window.confirm(production ? 'Emitir a NF-e real desta expedição? Ela vai para a SEFAZ e tem valor fiscal.' : 'Emitir NF-e de teste (homologação, sem valor fiscal)?')
           && act('issue', {}, 'NF-e enviada para a SEFAZ')}>{doc.status === 'rejected' ? 'Corrigi, emitir de novo' : production ? 'Emitir NF-e' : 'Emitir NF-e de teste'}</Btn>}
         {doc.provider_ref && ['processing', 'authorized', 'rejected'].includes(doc.status) && <Btn busy={busy} onClick={() => act('sync', {}, 'Situação atualizada')}>Atualizar</Btn>}
         {doc.file_url && <a className="adm-btn" href={doc.file_url} target="_blank" rel="noreferrer">DANFE (PDF) ↗</a>}
+        {doc.has_danfe_label && <Btn busy={busy} onClick={() => run(() => downloadAdminFile(`/fiscal/${doc.id}/danfe-simplificada/`, 'danfe-simplificada.pdf'))}>Baixar DANFE simplificada</Btn>}
+        {doc.has_danfe_label && canPrint && <Btn busy={busy} onClick={() => run(async () => {
+          await adminApi.post(`/fiscal/${doc.id}/print_danfe/`, {});
+          window.dispatchEvent(new Event('pv:print-queue'));
+          await onChange();
+        }, 'DANFE simplificada enviada para a fila da impressora')}>{doc.danfe_print?.status === 'printed' ? 'Reimprimir DANFE na térmica' : 'Imprimir DANFE na térmica'}</Btn>}
         {doc.xml_url && <a className="adm-btn adm-btn--ghost" href={doc.xml_url} target="_blank" rel="noreferrer">XML ↗</a>}
         {canEdit && doc.provider_ref && doc.status === 'authorized' && <Btn variant="danger" busy={busy} onClick={() => {
           const reason = window.prompt('Motivo do cancelamento da NF-e (15 a 255 caracteres; vai para a SEFAZ)');

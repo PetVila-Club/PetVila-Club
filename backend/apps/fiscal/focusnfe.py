@@ -91,6 +91,22 @@ class Client:
     def get(self, ref: str) -> dict:
         return self._request("GET", f"/nfe/{ref}", params={"completa": 0})
 
+    def danfe_label(self, ref: str) -> bytes:
+        """PDF da DANFE Simplificada (modelo etiqueta) de uma NF-e autorizada."""
+        try:
+            response = requests.get(f"{base_url()}/v2/nfe/{ref}/danfe_etiqueta.pdf", auth=(self.token, ""),
+                                    timeout=settings.FOCUS_NFE_TIMEOUT_SECONDS)
+        except requests.RequestException as exc:
+            raise FocusNFeError(f"Falha de comunicação com a Focus NFe: {exc.__class__.__name__}") from exc
+        if response.status_code != 200:
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = {}
+            raise FocusNFeError(_error_message(payload, response.status_code), status=response.status_code,
+                                payload=payload)
+        return response.content
+
     def cancel(self, ref: str, reason: str) -> dict:
         return self._request("DELETE", f"/nfe/{ref}", json={"justificativa": reason})
 

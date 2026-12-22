@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from django.conf import settings
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
@@ -116,6 +117,19 @@ def fiscal_register_webhook(request):
     return Response({"ok": True, "already": bool(existing)})
 
 
+@api_view(["GET"])
+def fiscal_danfe_label(request, pk: int):
+    """PDF da DANFE Simplificada (modelo etiqueta), buscado na Focus NFe com o token do servidor."""
+    from apps.fiscal import services
+    from apps.fiscal.models import FiscalDocument
+
+    require_role(request.user, *READ_ROLES)
+    doc = get_object_or_404(FiscalDocument, pk=pk)
+    response = HttpResponse(services.danfe_label(doc), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="danfe-simplificada-{doc.number or doc.pk}.pdf"'
+    return response
+
+
 @api_view(["POST"])
 def fiscal_action(request, pk: int, verb: str):
     from apps.fiscal import services
@@ -127,6 +141,13 @@ def fiscal_action(request, pk: int, verb: str):
     elif verb == "sync":
         require_role(request.user, *READ_ROLES)
         services.sync(doc)
+    elif verb == "print_danfe":
+        from apps.logistics import printing
+        from apps.logistics.models import LabelPrintJob
+
+        require_role(request.user, Roles.GESTOR, Roles.OPERACAO)
+        printing.enqueue(doc.shipment, source=LabelPrintJob.Source.MANUAL, actor=request.user,
+                         kind=LabelPrintJob.Kind.DANFE)
     elif verb == "cancel":
         services.cancel(doc, actor=request.user, reason=request.data.get("reason") or "")
     else:

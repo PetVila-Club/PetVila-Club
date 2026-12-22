@@ -19,7 +19,8 @@ CONFIG_ROLES = (Roles.GESTOR,)
 
 def job_row(job) -> dict:
     s = job.shipment
-    return {"id": job.pk, "shipment_id": s.pk, "shipment_number": s.number, "status": job.status,
+    return {"id": job.pk, "shipment_id": s.pk, "shipment_number": s.number, "kind": job.kind,
+            "kind_label": job.get_kind_display(), "status": job.status,
             "status_label": job.get_status_display(), "source": job.source, "source_label": job.get_source_display(),
             "attempts": job.attempts, "printer": job.printer, "error": job.error, "created_at": job.created_at,
             "printed_at": job.printed_at, "carrier": " ".join(x for x in (s.carrier, s.service) if x),
@@ -27,8 +28,8 @@ def job_row(job) -> dict:
             "recipient": (s.shipping_address or {}).get("recipient") or s.user.full_name or s.user.email}
 
 
-def last_job(shipment) -> dict | None:
-    job = shipment.print_jobs.order_by("-created_at").first()
+def last_job(shipment, kind: str = "label") -> dict | None:
+    job = shipment.print_jobs.filter(kind=kind).order_by("-created_at").first()
     return {"id": job.pk, "status": job.status, "status_label": job.get_status_display(), "error": job.error,
             "printed_at": job.printed_at, "created_at": job.created_at} if job else None
 
@@ -36,6 +37,7 @@ def last_job(shipment) -> dict | None:
 class SettingsInput(serializers.Serializer):
     auto_buy_on_invoice = serializers.BooleanField(required=False)
     auto_print = serializers.BooleanField(required=False)
+    auto_print_danfe = serializers.BooleanField(required=False)
     file_format = serializers.ChoiceField(choices=["pdf", "zpl"], required=False)
 
 
@@ -58,7 +60,7 @@ def overview(request):
     jobs = LabelPrintJob.objects.select_related("shipment__user").order_by("-created_at")[:40]
     return Response({
         "settings": {"auto_buy_on_invoice": cfg.auto_buy_on_invoice, "auto_print": cfg.auto_print,
-                     "file_format": cfg.file_format},
+                     "auto_print_danfe": cfg.auto_print_danfe, "file_format": cfg.file_format},
         "formats": [{"value": v, "label": label} for v, label in LabelPrintSettings.FileFormat.choices],
         "certificate": printing.certificate_info(),
         "melhorenvio_connected": me.is_connected(),

@@ -13,7 +13,7 @@ from apps.fiscal.models import FiscalDocument, FiscalSettings
 from apps.logistics.models import LabelPrintJob, LabelPrintSettings, Shipment
 
 from .test_melhorenvio import _paid_checked_shipment, fake_me  # noqa: F401 (fixture)
-from .test_nfe import KEY, FakeFocus
+from .test_nfe import DANFE_PDF, KEY, FakeFocus
 
 PDF = b"%PDF-1.4\n% etiqueta 10x15\n"
 
@@ -110,7 +110,8 @@ def test_settings_only_for_gestor(auth, staff, db):
     assert operator.patch("/api/v1/admin/label-printing/", {"auto_print": False}, format="json").status_code == 403
     data = gestor.patch("/api/v1/admin/label-printing/", {"auto_buy_on_invoice": True, "file_format": "zpl"},
                         format="json").json()
-    assert data["settings"] == {"auto_buy_on_invoice": True, "auto_print": True, "file_format": "zpl"}
+    assert data["settings"] == {"auto_buy_on_invoice": True, "auto_print": True, "auto_print_danfe": True,
+                                "file_format": "zpl"}
     assert gestor.patch("/api/v1/admin/label-printing/", {"file_format": "png"}, format="json").status_code == 400
 
 
@@ -142,8 +143,22 @@ def test_invoice_authorized_buys_and_queues_label(auth, api, tutor, staff, print
     assert shipment.label_registered_at and shipment.label_commercial is True
     cart = next(c[1] for c in printer_me.calls if c[0] == "cart")
     assert cart["options"]["invoice"] == {"key": KEY}
-    job = LabelPrintJob.objects.get(shipment=shipment)
-    assert job.source == "auto" and job.status == "pending"
+    jobs = operator.get("/api/v1/admin/label-printing/queue/").json()["jobs"]
+    assert [(j["kind"], j["source"]) for j in jobs] == [("label", "auto"), ("danfe", "auto")]  # DANFE logo depois
+
+    # a DANFE simplificada vem da Focus em PDF, mesmo com a etiqueta em ZPL
+    LabelPrintSettings.objects.update(file_format="zpl")
+    url = f"/api/v1/admin/label-printing/jobs/{jobs[1]['id']}"
+    claimed = operator.post(f"{url}/claim/", {}, format="json").json()
+    ref = FiscalDocument.objects.get(pk=doc.pk).provider_ref
+    assert claimed["format"] == "pdf" and base64.b64decode(claimed["data"]) == DANFE_PDF
+    assert ("danfe_label", ref) in focus.calls and printer_me.files == []
+    assert operator.post(f"{url}/done/", {}, format="json").json()["status"] == "printed"
+    row = operator.get(f"{base}/").json()
+    assert row["fiscal_documents"][0]["danfe_print"]["status"] == "printed"
+    assert row["label"]["last_print"]["status"] == "pending"  # a etiqueta continua na fila
+    again = operator.post(f"{url}/reprint/", {}, format="json").json()
+    assert again["kind"] == "danfe" and again["status"] == "pending"
 
     # um segundo aviso da mesma nota não compra outra etiqueta
     with django_capture_on_commit_callbacks(execute=True):

@@ -120,6 +120,7 @@ urlpatterns = [
     path("incidents/", fulfillment.incidents_list, name="admin-incidents"),
     path("incidents/<int:pk>/<str:verb>/", fulfillment.incident_action, name="admin-incident-action"),
     path("fiscal/<int:pk>/", fulfillment.fiscal_detail, name="admin-fiscal-detail"),
+    path("fiscal/<int:pk>/danfe-simplificada/", fiscal_admin.fiscal_danfe_label, name="admin-fiscal-danfe-label"),
     path("fiscal/<int:pk>/<str:verb>/", fiscal_admin.fiscal_action, name="admin-fiscal-action"),
     path("kits/<int:pk>/", fulfillment.kit_detail, name="admin-kit-detail"),
     path("kit-lines/<int:pk>/swap/", fulfillment.kit_line_swap, name="admin-kit-line-swap"),

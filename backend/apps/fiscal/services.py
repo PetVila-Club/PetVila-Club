@@ -334,6 +334,32 @@ def apply_status(doc: FiscalDocument, data: dict) -> FiscalDocument:
     return doc
 
 
+def has_danfe_label(doc: FiscalDocument) -> bool:
+    """A DANFE Simplificada só existe para NF-e autorizada emitida pela Focus, no ambiente do token atual."""
+    return bool(doc.status == FiscalDocument.Status.AUTHORIZED and doc.provider_ref and focusnfe.configured()
+                and doc.provider_environment == focusnfe.environment())
+
+
+def danfe_label_document(shipment) -> FiscalDocument | None:
+    """A nota do envio que tem DANFE Simplificada para imprimir (a mais recente)."""
+    docs = shipment.fiscal_documents.filter(status=FiscalDocument.Status.AUTHORIZED).order_by("-pk")
+    return next((doc for doc in docs if has_danfe_label(doc)), None)
+
+
+def danfe_label(doc: FiscalDocument) -> bytes:
+    """PDF da DANFE Simplificada (modelo etiqueta), gerado pela Focus NFe a partir da nota já autorizada."""
+    if not has_danfe_label(doc):
+        raise DomainError("A DANFE simplificada só existe para NF-e autorizada e emitida pela Focus NFe.")
+    try:
+        content = focusnfe.get_client().danfe_label(doc.provider_ref)
+    except focusnfe.FocusNFeError as exc:
+        raise DomainError(f"A Focus NFe não entregou a DANFE simplificada: {exc.message}", status_code=502) from exc
+    if not content.lstrip().startswith(b"%PDF"):
+        raise DomainError("A Focus NFe não devolveu um PDF para a DANFE simplificada. Tente de novo em instantes.",
+                          status_code=502)
+    return content
+
+
 def auto_issue(shipment_id: int) -> None:
     """Chamado depois da conferência sem divergência, se a emissão automática estiver ligada."""
     if not focusnfe.configured() or not FiscalSettings.load().auto_issue:
