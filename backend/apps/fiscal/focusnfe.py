@@ -91,6 +91,17 @@ class Client:
     def get(self, ref: str) -> dict:
         return self._request("GET", f"/nfe/{ref}", params={"completa": 0})
 
+    def download(self, url: str) -> bytes:
+        """Arquivo da nota (XML) no endereço informado pela Focus. O token só vai para o domínio da própria API."""
+        auth = (self.token, "") if url.startswith(base_url() + "/") else None
+        try:
+            response = requests.get(url, auth=auth, timeout=settings.FOCUS_NFE_TIMEOUT_SECONDS)
+        except requests.RequestException as exc:
+            raise FocusNFeError(f"Falha de comunicação com a Focus NFe: {exc.__class__.__name__}") from exc
+        if response.status_code != 200:
+            raise FocusNFeError(f"HTTP {response.status_code} ao baixar o arquivo", status=response.status_code)
+        return response.content
+
     def danfe_label(self, ref: str) -> bytes:
         """PDF da DANFE Simplificada (modelo etiqueta) de uma NF-e autorizada."""
         try:
