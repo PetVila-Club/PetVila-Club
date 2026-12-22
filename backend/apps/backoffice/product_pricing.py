@@ -2,7 +2,8 @@
 
 Lê preços e custos que já estão no SKU e os custos da Estrutura de custos (operação Loja ou Todas). Só calcula.
 Preço muda por dois caminhos, ambos auditados: o cadastro do produto (como sempre) ou uma proposta de preço
-publicada pelo gestor. Nenhum preço muda sozinho.
+publicada pelo gestor. Exceção: com o desconto fixo de membro ligado (apps/catalog/member_pricing.py), o preço de membro acompanha
+o público sozinho.
 
 Proteção contra prejuízo (PDR Precificação estratégica, fase 1, 21/12/2026): nenhum preço (público, de membro,
 promocional ou o recorrente da ração) entra abaixo do custo de aquisição. A única exceção é uma proposta marcada
@@ -20,6 +21,7 @@ from django.db.models import Count, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from apps.catalog import member_pricing
 from apps.catalog.models import STORE_PURPOSES
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, get_setting, has_role, require_role
@@ -241,8 +243,10 @@ def _alerts(sku, points: list[dict], targets: dict, breakdowns: dict[str, dict],
 
 
 
-def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "CREDIT_CARD", box_plans: list[str] | None = None,
+def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "CREDIT_CARD",
+            box_plans: list[str] | None = None, rule: member_pricing.Rule | None = None,
             shipping_ctx: dict | None = None) -> dict:
+    rule = rule or member_pricing.load_rule()
     targets = targets_for(sku, defaults)
     points = price_points(sku)
     breakdowns = {p["key"]: unit_breakdown(price_cents=p["price_cents"], cost_cents=sku.cost_cents, items=items,
@@ -270,6 +274,9 @@ def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "
         "cost_cents": sku.cost_cents, "price_cents": sku.price_cents, "member_price_cents": sku.member_price_cents,
         "promo_price_cents": sku.promo_price_cents, "promo_starts_at": sku.promo_starts_at, "promo_ends_at": sku.promo_ends_at,
         "promo_active": promo_active, "min_price_cents": sku.min_price_cents,
+        "member_price_auto": sku.member_price_auto,
+        "member_discount_bp": member_pricing.discount_bp(product.category, rule),
+        "member_limited_by": member_pricing.for_sku(sku, rule)[1] if rule.enabled and sku.member_price_auto else "",
         # Sem custo não há margem: nada de margem artificialmente alta.
         "margins": {k: ({"gross": b["gross_margin"], "contribution": b["contribution_margin"],
                          "contribution_cents": b["contribution_cents"]} if has_cost else
@@ -342,8 +349,9 @@ def list_rows(params) -> dict:
 
     in_boxes = sku_box_plans()
     shipping_ctx = member_shipping.context(items, rule_id=_rule_id(params))
+    rule = member_pricing.load_rule()
     rows = [sku_row(s, items=items, units=units, defaults=defaults, payment_method=method, box_plans=in_boxes.get(s.pk),
-                    shipping_ctx=shipping_ctx)
+                    rule=rule, shipping_ctx=shipping_ctx)
             for s in qs.order_by("product__category__parent__sort", "product__category__sort", "product__name", "code")]
     if params.get("box") == "1":
         rows = [r for r in rows if r["box"]]
@@ -380,10 +388,12 @@ def list_rows(params) -> dict:
                "member_shipping_loss": sum(_shipping_loss(r) for r in rows)}
     return {"targets": {k: v for k, v in defaults.items() if k != "originals_target_bp"}, "items_per_order": units,
             "items_per_order_note": units_note, "categories": cats, "brands": brands, "suppliers": suppliers,
-            "summary": summary, "rows": rows, "member_shipping": shipping_ctx}
+            "member_discount_bp": rule.bp, "summary": summary, "rows": rows,
+            "member_shipping": shipping_ctx}
 
 
-def _clean_values(sku, data: dict) -> dict:
+def _clean_values(sku, data: dict, cost_cents: int | None = None) -> dict:
+    """Preços pedidos para o SKU. Com o desconto fixo de membro ligado, o de membro sai da conta e não do pedido."""
     values = {k: getattr(sku, k) for k in PRICE_KEYS + DATE_KEYS}
     for k in PRICE_KEYS:
         if k in data:
@@ -403,13 +413,18 @@ def _clean_values(sku, data: dict) -> dict:
             values[k] = (v if hasattr(v, "isoformat") else parse_datetime(v)) if v else None
             if v and values[k] is None:
                 raise DomainError("Data da promoção inválida.")
+    rule = member_pricing.load_rule()
+    if rule.enabled and sku.member_price_auto:
+        values["member_price_cents"], _ = member_pricing.for_sku(
+            sku, rule, price_cents=values["price_cents"], min_price_cents=values["min_price_cents"],
+            cost_cents=sku.cost_cents if cost_cents is None else cost_cents)
     return values
 
 
 def simulate(sku, data: dict) -> dict:
     """Simula preços novos de um SKU (nada é salvo)."""
-    values = _clean_values(sku, data)
     cost = int(data.get("cost_cents") or sku.cost_cents)
+    values = _clean_values(sku, data, cost)
     units = _positive(data["items_per_order"], "Produtos por pedido") if data.get("items_per_order") else items_per_order()[0]
     method = data.get("payment_method") or "CREDIT_CARD"
     items = _items()
@@ -502,12 +517,12 @@ def _jsonable(values: dict) -> dict:
 
 def create_proposal(sku, data: dict, user) -> PriceProposal:
     require_role(user, Roles.GESTOR, Roles.FINANCEIRO)
-    values = _clean_values(sku, data)
+    cost = int(data.get("cost_cents") or sku.cost_cents or 0)
+    values = _clean_values(sku, data, cost)
     current = _jsonable({k: getattr(sku, k) for k in PRICE_KEYS + DATE_KEYS})
     proposed = _jsonable(values)
     if proposed == current:
         raise DomainError("A proposta é igual aos preços atuais.")
-    cost = int(data.get("cost_cents") or sku.cost_cents or 0)
     changed = changed_keys({k: getattr(sku, k) for k in PRICE_KEYS + DATE_KEYS}, values)
     recurring = sku.product.is_recurring_food
     loss = below_cost(values, cost, changed=changed, recurring=recurring)
@@ -589,18 +604,24 @@ def _publish(p: PriceProposal, user) -> None:
 
     sku = SKU.objects.select_for_update().get(pk=p.sku_id)
     live = _jsonable({k: getattr(sku, k) for k in PRICE_KEYS + DATE_KEYS})
-    if live != p.current:
+    auto = sku.member_price_auto and member_pricing.load_rule().enabled
+    # Preço de membro automático não conta como mudança: ele é recalculado agora, com o desconto em vigor.
+    if any(live[k] != p.current.get(k) for k in live if not (auto and k == "member_price_cents")):
         raise DomainError("Os preços do produto mudaram depois da proposta. Crie uma proposta nova.")
     values = _clean_values(sku, p.proposed)
-    errors = validate_prices(values, sku.cost_cents, changed=changed_keys(p.current, p.proposed),
+    errors = validate_prices(values, sku.cost_cents, changed=changed_keys(live, _jsonable(values)),
                              allow_loss=p.allows_loss, recurring=sku.product.is_recurring_food)
     if errors:
         raise DomainError(" ".join(errors))
     for k, v in values.items():
         setattr(sku, k, v)
-    sku.save(update_fields=[*values.keys(), "updated_at"])
+    if not auto and live["member_price_cents"] != values["member_price_cents"] and not (p.analysis or {}).get(
+            "purchase_invoice"):
+        sku.member_price_auto = not values["member_price_cents"]  # escolhido à mão: fica fora do desconto fixo
+    sku.save(update_fields=[*values.keys(), "member_price_auto", "updated_at"])
+    new = _jsonable(values)
     audit(user, "sku_price_changed", sku, reason=f"Proposta de preço #{p.pk}",
-          changes={**{k: [p.current.get(k), p.proposed.get(k)] for k in p.proposed if p.current.get(k) != p.proposed.get(k)},
+          changes={**{k: [live[k], new[k]] for k in new if live[k] != new[k]},
                    **({"abaixo_do_custo": {"custo": sku.cost_cents, "justificativa": p.loss_reason[:500]}}
                       if p.allows_loss else {})})
     _activate_from_purchase(p, sku, user)
@@ -693,6 +714,8 @@ def save_targets(data: dict, user) -> dict:
         if d is not None and d > 9000:
             raise DomainError(f"{cat.name}: o desconto de membro vai até 90%.")
         if (t, m, d) != (cat.margin_target_bp, cat.margin_min_bp, cat.member_discount_bp):
+            if d != cat.member_discount_bp and member_pricing.load_rule().enabled:
+                require_role(user, Roles.GESTOR)  # com o desconto fixo ligado, isto muda preço na loja
             changes[f"categoria {cat.name}"] = {"de": [cat.margin_target_bp, cat.margin_min_bp, cat.member_discount_bp],
                                                 "para": [t, m, d]}
             cat.margin_target_bp, cat.margin_min_bp, cat.member_discount_bp = t, m, d

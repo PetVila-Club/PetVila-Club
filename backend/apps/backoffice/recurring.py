@@ -5,9 +5,12 @@ A ração vira pedido recorrente mensal no carrinho da loja. O desconto é um pa
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from apps.catalog.member_pricing import apply_to, for_sku, load_rule
 from apps.catalog.models import SKU
 from apps.core.exceptions import DomainError
 from apps.core.models import OperationalSetting
@@ -64,10 +67,13 @@ def below_cost_rows(rate: float, stack: bool) -> list[dict]:
     from apps.orders.pricing import lowest_recurring_price
 
     out = []
-    for sku in (SKU.objects.select_related("product")
+    rule = replace(load_rule(), recurring_rate=rate, recurring_stack=stack)
+    for sku in (SKU.objects.select_related("product__category__parent")
                 .filter(is_active=True, product__is_active=True, product__is_recurring_food=True,
                         price_cents__isnull=False, cost_cents__gt=0)):
-        low = lowest_recurring_price(sku.price_cents, sku.member_price_cents, rate=rate, stack=stack)
+        # Preço de membro automático encolhe junto para não furar o custo; o digitado à mão, não.
+        member = for_sku(sku, rule)[0] if rule.enabled and sku.member_price_auto else sku.member_price_cents
+        low = lowest_recurring_price(sku.price_cents, member, rate=rate, stack=stack)
         if low is not None and low < sku.cost_cents:
             out.append({"sku_id": sku.pk, "name": sku.display_name, "recurring_cents": low, "cost_cents": sku.cost_cents})
     return out
@@ -115,4 +121,5 @@ def recurring_food(request):
             audit(request.user, "setting_changed", _save(STACK_KEY, stack), changes={"value": stack})
         if not changes:
             raise DomainError("Nada para salvar.")
+        apply_to(SKU.objects.filter(product__is_recurring_food=True), request.user, "Desconto de recorrência mudou")
     return Response(_payload(request))

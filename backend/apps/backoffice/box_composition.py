@@ -45,11 +45,11 @@ def matrix(after_variable_cents: int | None, economy_pct: float | None, *, floor
 
 
 def rule_modality(plan, store_value_cents: int | None, commitment_months: int | None = None) -> dict:
-    """Modalidade da conta (padrão Anual, a de maior desconto) com o preço pela regra e o publicado hoje."""
+    """Modalidade da conta (padrão: a à venda com mais desconto) com o preço pela regra e o publicado hoje."""
     from . import box_price_rule
 
     rule = box_price_rule.config()
-    months = int(commitment_months or 12)
+    months = int(commitment_months or box_price_rule.default_months(plan, rule))
     key = str(months) if str(months) in box_price_rule.MODALITIES else "12"
     disc = rule["discount_bp"][key]
     offer = plan.current_offer()
@@ -152,7 +152,9 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
     matriz e alertas. `stock` é o retrato de box_stock.composition_stock (gravado ou simulado)."""
     from apps.core.services import get_setting
 
-    months = int(commitment_months or 12)
+    from . import box_price_rule
+
+    months = int(commitment_months or box_price_rule.default_months(plan))
     bands = box_advantage.modality_bands(plan, months)
     values = box_advantage.composition_values(plan, stock=stock)
     ids = [int(k) for ls in stock.get("lines", []) for k in (ls.get("planned") or {})]
@@ -195,9 +197,21 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
             "planned_units": ls.get("planned_units") or 0,
         })
 
+    def by_modality(cost, public):
+        """Uma linha por modalidade à venda, cada uma no preço pela regra e com a meta dela."""
+        rows = []
+        for m in box_price_rule.sold_months(plan):
+            mod = rule_modality(plan, public, m)
+            ev = evaluate(plan, price_cents=mod["price_cents"], cost_cents=cost, store_value_cents=public, months=m,
+                          breakdown_kw=breakdown_kw)
+            rows.append({**mod, "economy": ev["economy"], "saving_cents": ev["saving_cents"],
+                         "economy_target_bp": ev["economy_target_bp"], "after_variable_cents": ev["after_variable_cents"],
+                         "after_variable_margin": ev["after_variable_margin"], "status": ev["status"]})
+        return rows
+
     def view(cost, public, member, promo, method_note):
         mod = rule_modality(plan, public, months)
-        return {"cost_cents": cost, "store_value_cents": public, "member_value_cents": member,
+        return {"by_modality": by_modality(cost, public), "cost_cents": cost, "store_value_cents": public, "member_value_cents": member,
                 "promo_value_cents": promo, "method": method_note, "modality": mod,
                 "evaluation": evaluate(plan, price_cents=mod["price_cents"], cost_cents=cost, store_value_cents=public,
                                        months=months, breakdown_kw=breakdown_kw),
@@ -256,8 +270,6 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
     if values["partial"].get("public"):
         alerts.append({"level": "info", "text": "Valor na loja parcial: há produto exclusivo ou sem preço na loja em "
                                                 + ", ".join(values["partial"]["public"]) + "."})
-    from . import box_price_rule
-
     rule = box_price_rule.config()
     expensive = box_price_rule.expensive_products(stock, rule)
     if expensive:
@@ -275,7 +287,9 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
     return {
         "plan": {"id": plan.pk, "name": plan.name},
         "rule_price": rule_view,
-        "modality": current["modality"], "bands": bands, "min_contribution_cents": rule["min_contribution_cents"],
+        "modality": current["modality"], "bands": bands,
+        "sold_modalities": [{"commitment_months": m, "label": box_price_rule.LABELS[str(m)]}
+                            for m in box_price_rule.sold_months(plan)], "min_contribution_cents": rule["min_contribution_cents"],
         "budget": budget, "lines": lines, "estimated": estimated, "planned": planned,
         "current_view": "planned" if planned else "estimated", "status": status, "alerts": alerts,
         "exclusive_box_products": values["exclusive_box_products"],

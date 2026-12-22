@@ -632,7 +632,7 @@ function RuleCard({ r, onOffer }: { r: PlanPriceRule; onOffer: (prices: Record<n
             <thead><tr><th>Modalidade</th><th className="r">Desconto sobre a loja</th><th className="r">Preço sugerido</th><th className="r">Abaixo da loja</th>
               <th className="r">Sobra por caixa</th><th className="r">Publicado hoje</th></tr></thead>
             <tbody>
-              {r.modalities.map((m) => (
+              {r.modalities.filter((m) => m.on_sale !== false).map((m) => (
                 <tr key={m.commitment_months}>
                   <td>{m.label}</td>
                   <td className="r adm-cell-sub">{m.discount_bp ? fmt.pct(m.discount_bp / 10000, 0) : '—'}</td>
@@ -644,6 +644,11 @@ function RuleCard({ r, onOffer }: { r: PlanPriceRule; onOffer: (prices: Record<n
               ))}
             </tbody>
           </table>
+          {r.modalities.some((m) => m.on_sale === false) && (
+            <div className="adm-cell-sub" style={{ marginTop: '0.3rem' }}>
+              Fora de venda, sem entrar na conta: {r.modalities.filter((m) => m.on_sale === false).map((m) => m.label).join(', ')}. Liga em Boxes e preços › Na loja.
+            </div>
+          )}
         </div>
       )}
       {r.alerts.filter((a) => a.level !== 'warn' || r.closes !== false).map((a) => (

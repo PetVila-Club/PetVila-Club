@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type CategoryOption, type Lookups, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
 import { Badge, BulkBar, Btn, Card, ConfirmDelete, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
+import { currentMemberPrice, MemberPriceField } from '../memberPrice';
 
 /** Frequências da ração recorrente (dias). 14 = quinzenal no Asaas (cobra a cada 14 dias). */
 const FOOD_FREQS: [number, string][] = [[14, 'Quinzenal (a cada 14 dias)'], [30, 'Todo mês'], [60, 'A cada 60 dias']];
@@ -422,22 +423,27 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
 }) {
   const [s, setS] = useState<AdminSKU>(sku);
   const [stockQty, setStockQty] = useState(sku.id ? String(sku.available ?? 0) : '');
-  const lowAt = lowStockAt(useAdmin().lookups);
+  const [saved, setSaved] = useState<AdminSKU>(sku);
+  const { lookups } = useAdmin();
+  const lowAt = lowStockAt(lookups);
   const { busy, run } = useAction();
   const set = (patch: Partial<AdminSKU>) => setS((cur) => ({ ...cur, ...patch }));
   const margin = s.price_cents ? (s.price_cents - s.cost_cents) / s.price_cents : null;
-  const memberMargin = s.member_price_cents ? (s.member_price_cents - s.cost_cents) / s.member_price_cents : null;
+  const memberBp = s.id ? s.member_discount_bp : lookups?.member_discount_bp;
+  const memberPrice = currentMemberPrice(s, s.id ? saved : undefined, memberBp);
+  const memberMargin = memberPrice ? (memberPrice - s.cost_cents) / memberPrice : null;
 
   const save = () => run(async () => {
     const body = { product: s.product, code: s.code, variant_name: s.variant_name, unit_description: s.unit_description, price_cents: s.price_cents,
-      member_price_cents: s.member_price_cents, cost_cents: s.cost_cents, weight_g: s.weight_g, length_cm: s.length_cm, width_cm: s.width_cm,
+      member_price_cents: s.member_price_cents, member_price_auto: s.member_price_auto ?? true, cost_cents: s.cost_cents, weight_g: s.weight_g, length_cm: s.length_cm, width_cm: s.width_cm,
       height_cm: s.height_cm, is_active: s.is_active ?? true, sellable_in_store: s.sellable_in_store ?? true, ncm: s.ncm || '',
       icms_origin: s.icms_origin ?? null, promo_price_cents: s.promo_price_cents ?? null, promo_starts_at: s.promo_starts_at || null,
       promo_ends_at: s.promo_ends_at || null, min_price_cents: s.min_price_cents ?? null,
       gtin: s.gtin || '', cest: s.cest || '', ncm_status: s.ncm_status || '', purpose: s.purpose || 'store_box' };
-    const saved = s.id ? await adminApi.patch<AdminSKU>(`/skus/${s.id}/`, body) : await adminApi.post<AdminSKU>('/skus/', body);
-    setS(saved);
-    onSaved(saved);
+    const fresh = s.id ? await adminApi.patch<AdminSKU>(`/skus/${s.id}/`, body) : await adminApi.post<AdminSKU>('/skus/', body);
+    setS(fresh);
+    setSaved(fresh);
+    onSaved(fresh);
   }, 'SKU salvo');
 
   const setStock = () => run(async () => {
@@ -461,7 +467,7 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
         <Field label="Código SKU"><input value={s.code} onChange={(e) => set({ code: e.target.value })} disabled={!canEdit} /></Field>
         <Field label="Variante"><input value={s.variant_name} onChange={(e) => set({ variant_name: e.target.value })} placeholder="300 g, tamanho M" disabled={!canEdit} /></Field>
         <Field label="Preço"><MoneyInput value={s.price_cents} onChange={(v) => set({ price_cents: v })} disabled={!canEdit} /></Field>
-        <Field label="Preço de membro"><MoneyInput value={s.member_price_cents} onChange={(v) => set({ member_price_cents: v })} disabled={!canEdit} /></Field>
+        <MemberPriceField value={s} saved={s.id ? saved : undefined} discountBp={memberBp} onChange={set} disabled={!canEdit} />
         <Field label="Preço promocional" hint={s.promo_active ? 'Promoção valendo agora na loja.' : 'Vale só no período abaixo. Não entra na ração recorrente.'}>
           <MoneyInput value={s.promo_price_cents ?? null} onChange={(v) => set({ promo_price_cents: v })} disabled={!canEdit} /></Field>
         <Field label="Promoção de / até" hint="Vazio = sem limite.">

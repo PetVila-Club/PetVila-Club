@@ -139,6 +139,8 @@ export interface Lookups {
   coupon_kinds: Option[];
   /** Configurações › Estoque baixo: SKU com até esta quantidade disponível aparece como estoque baixo. */
   low_stock_threshold?: number;
+  /** Desconto fixo de membro da loja, em pontos-base. null = desligado (preço de membro digitado). */
+  member_discount_bp?: number | null;
 }
 
 export interface Revenue { club: number; food: number; store: number }
@@ -316,6 +318,8 @@ export interface AdminSKU {
   member_margin: number | null; missing_sale_data: string[]; recommended_data?: string[]; sellable: boolean;
   promo_price_cents?: number | null; promo_starts_at?: string | null; promo_ends_at?: string | null; min_price_cents?: number | null;
   promo_active?: boolean;
+  /** true = preço de membro calculado pelo desconto fixo; member_discount_bp = desconto da categoria (null = desligado). */
+  member_price_auto?: boolean; member_discount_bp?: number | null;
   gtin?: string; cest?: string; ncm_status?: string; purpose?: string; last_cost_cents?: number;
 }
 export interface AdminProduct {
@@ -377,6 +381,12 @@ export interface CompositionView {
   cost_cents: number | null; store_value_cents: number | null; member_value_cents: number | null; promo_value_cents: number | null;
   method: string; evaluation: CompositionEvaluation; price_range: CompositionPriceRange;
   ranges?: Record<'cost' | 'public' | 'member' | 'promo', AdvantageRange | null>; worst?: CompositionEvaluation;
+  by_modality?: CompositionModalityRow[];
+}
+export interface CompositionModalityRow {
+  commitment_months: number; label: string; discount_bp: number; price_cents: number | null; published_cents: number | null;
+  economy: number | null; saving_cents: number | null; economy_target_bp: number; after_variable_cents: number | null;
+  after_variable_margin: number | null; status: CompositionStatus;
 }
 export interface CompositionPanelLine {
   line_id: number; label: string; quantity: number; method: 'weighted' | 'simple'; method_label: string;
@@ -387,6 +397,7 @@ export interface CompositionPanel {
   plan: { id: number; name: string };
   modality: { commitment_months: number; label: string; discount_bp: number; price_cents: number | null; published_cents: number | null } | null;
   bands: AdvantageBands & { source?: string }; min_contribution_cents: number;
+  sold_modalities?: { commitment_months: number; label: string }[];
   budget: {
     total_cents: number | null; lines_total_cents: number | null; used_cents: number | null; used_pct: number | null;
     available_cents: number | null; within: boolean | null; lines_over: string[]; lines_without_budget: string[];
@@ -742,6 +753,7 @@ export type ProductPricingRow = {
   supplier: string; is_active: boolean; cost_cents: number; price_cents: number | null; member_price_cents: number | null;
   promo_price_cents: number | null; promo_starts_at: string | null; promo_ends_at: string | null; promo_active: boolean;
   min_price_cents: number | null;
+  member_price_auto: boolean; member_discount_bp: number | null; member_limited_by: string;
   margins: Record<string, { gross: number | null; contribution: number | null; contribution_cents: number | null }>;
   target_bp: number; min_bp: number; target_source: string; suggested_price_cents: number | null;
   floor_price_cents: number | null; alerts: { level: 'danger' | 'warn' | 'info'; text: string }[];
@@ -758,11 +770,21 @@ export type ProductPricingList = {
   targets: { target_bp: number; min_bp: number }; items_per_order: number; items_per_order_note: string;
   categories: { id: number; name: string; margin_target_bp: number | null; margin_min_bp: number | null; skus: number;
     member_discount_bp?: number | null; inherited_member_discount_bp?: number | null }[];
+  /** Desconto fixo de membro em vigor (null = desligado). */
+  member_discount_bp: number | null;
   brands: string[]; suppliers: string[];
   summary: { skus: number; danger: number; warn: number; promo: number; without_cost: number; pending: number; in_boxes?: number; below_cost?: number;
     member_shipping_loss: number };
   member_shipping: MemberShippingContext;
   rows: ProductPricingRow[];
+};
+export type MemberDiscountData = {
+  current_bp: number | null; bp: number; can_edit: boolean; changed: number | null;
+  boxes: { discounts: { label: string; bp: number }[]; average_bp: number };
+  categories: { name: string; bp: number }[];
+  summary: { skus: number; manual: number; changes: number; limited: number; below_min_margin: number; goes_up: number; without_cost: number };
+  rows: { id: number; code: string; name: string; is_active: boolean; price_cents: number; before_cents: number | null; after_cents: number | null;
+    manual: boolean; discount_bp: number; limited_by: string; without_cost: boolean; below_min_margin: boolean; changes: boolean; goes_up: boolean }[];
 };
 export type ProductSimulation = {
   sku: { id: number; code: string; name: string; cost_cents: number };
@@ -879,7 +901,7 @@ export interface PriceRule {
 }
 export interface PlanPriceRuleModality {
   commitment_months: number; label: string; discount_bp: number; suggested_cents: number; current_cents: number | null;
-  store_discount: number; after_variable_cents: number; after_variable_margin: number | null; below_floor: boolean;
+  store_discount: number; after_variable_cents: number; after_variable_margin: number | null; below_floor: boolean; on_sale?: boolean;
 }
 export interface PlanPriceRule {
   rule: PriceRule; store_value_cents: number | null; product_cost_cents: number | null;

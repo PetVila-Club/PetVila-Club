@@ -56,6 +56,7 @@ urlpatterns = [
     path("pricing/plans/<int:pk>/month/", views.pricing_plan_month, name="admin-pricing-plan-month"),
     path("pricing/products/", views.pricing_products, name="admin-pricing-products"),
     path("pricing/products/<int:pk>/simulate/", views.pricing_product_simulate, name="admin-pricing-product-simulate"),
+    path("pricing/member-discount/", views.member_discount_rule, name="admin-member-discount"),
     path("pricing/proposals/", views.price_proposals, name="admin-price-proposals"),
     path("pricing/proposals/bulk/", views.price_proposals_bulk, name="admin-price-proposals-bulk"),
     path("pricing/proposals/<int:pk>/<str:verb>/", views.price_proposal_action, name="admin-price-proposal-action"),

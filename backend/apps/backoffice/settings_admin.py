@@ -18,6 +18,7 @@ from rest_framework.response import Response
 from apps.catalog.models import SKU, Category, Tag, category_options
 from apps.plans.models import Plan
 from apps.core.exceptions import DomainError
+from apps.catalog.member_pricing import SETTING_KEY as MEMBER_DISCOUNT_KEY
 from apps.core.models import AuditLog, OperationalAlert, OperationalSetting
 from apps.core.services import DEFAULT_SETTINGS, Roles, audit, get_setting, has_role, require_role
 
@@ -36,7 +37,8 @@ def _name(user) -> str:
 def settings_list(request):
     require_role(request.user, *Roles.ALL)
     stored = {s.key: s for s in OperationalSetting.objects.all()}
-    keys = list(DEFAULT_SETTINGS) + [k for k in stored if k not in DEFAULT_SETTINGS]
+    # O desconto fixo de membro tem tela própria: mudar por aqui não refaria os preços.
+    keys = list(DEFAULT_SETTINGS) + [k for k in stored if k not in DEFAULT_SETTINGS and k != MEMBER_DISCOUNT_KEY]
     rows = []
     for key in keys:
         default, description = DEFAULT_SETTINGS.get(key, (None, ""))
@@ -56,6 +58,8 @@ def setting_detail(request, key: str):
     value = request.data["value"]
     default = DEFAULT_SETTINGS.get(key, (None, ""))[0]
     current = OperationalSetting.objects.filter(key=key).first()
+    if key == MEMBER_DISCOUNT_KEY:
+        raise DomainError("Mude o desconto de membro em Financeiro › Preço dos produtos.")
     if default is None and current is None:
         raise DomainError("Parâmetro desconhecido.")
     ref = default if default is not None else current.value

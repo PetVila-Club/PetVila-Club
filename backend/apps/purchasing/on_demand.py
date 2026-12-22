@@ -87,6 +87,9 @@ def sync_sku_cost(sku: SKU) -> None:
     if sku.cost_cents != offer.effective_cost_cents or sku.last_cost_cents != offer.cost_cents:
         SKU.objects.filter(pk=sku.pk).update(cost_cents=offer.effective_cost_cents, last_cost_cents=offer.cost_cents,
                                              updated_at=timezone.now())
+        from apps.catalog.member_pricing import apply_to
+
+        apply_to(SKU.objects.filter(pk=sku.pk), reason="Custo do fornecedor mudou")
 
 
 @transaction.atomic
