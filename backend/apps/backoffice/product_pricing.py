@@ -20,10 +20,11 @@ from django.db.models import Count, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from apps.catalog.models import STORE_PURPOSES
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, get_setting, has_role, require_role
 
-from . import fincalc
+from . import fincalc, member_shipping
 from .models import CostItem, PriceProposal, month_start
 
 STORE_OPS = ("all", "store")
@@ -240,7 +241,8 @@ def _alerts(sku, points: list[dict], targets: dict, breakdowns: dict[str, dict],
 
 
 
-def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "CREDIT_CARD", box_plans: list[str] | None = None) -> dict:
+def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "CREDIT_CARD", box_plans: list[str] | None = None,
+            shipping_ctx: dict | None = None) -> dict:
     targets = targets_for(sku, defaults)
     points = price_points(sku)
     breakdowns = {p["key"]: unit_breakdown(price_cents=p["price_cents"], cost_cents=sku.cost_cents, items=items,
@@ -255,6 +257,12 @@ def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "
     if not has_cost:
         level = "nodata"
     product = sku.product
+    member_free = None
+    if shipping_ctx and sku.price_cents and sku.purpose in STORE_PURPOSES:
+        from apps.orders.pricing import unit_price
+
+        member_free = member_shipping.margin(price_cents=unit_price(sku, True), cost_cents=sku.cost_cents, ctx=shipping_ctx,
+                                             items=items, units=units, min_bp=targets["min_bp"], payment_method=payment_method)
     return {
         "id": sku.pk, "code": sku.code, "name": sku.display_name, "product_id": product.pk,
         "category": product.category.path, "category_id": product.category_id, "brand": product.brand,
@@ -266,6 +274,8 @@ def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "
         "margins": {k: ({"gross": b["gross_margin"], "contribution": b["contribution_margin"],
                          "contribution_cents": b["contribution_cents"]} if has_cost else
                         {"gross": None, "contribution": None, "contribution_cents": None}) for k, b in breakdowns.items()},
+        # Assinante comprando avulso com o frete grátis das regras de Configurações › Frete.
+        "member_shipping": member_free,
         "target_bp": targets["target_bp"], "min_bp": targets["min_bp"], "target_source": targets["source"],
         "suggested_price_cents": price_for(probe, targets["target_bp"]) if has_cost else None,
         "floor_price_cents": price_for(probe, targets["min_bp"]) if has_cost else None,
@@ -279,6 +289,27 @@ def sku_row(sku, *, items, units: float, defaults: dict, payment_method: str = "
                                   if p.status in (PriceProposal.Status.DRAFT, PriceProposal.Status.IN_REVIEW,
                                                   PriceProposal.Status.APPROVED)), None),
     }
+
+
+def _positive(raw, label: str) -> float:
+    try:
+        value = float(str(raw).replace(",", "."))
+    except ValueError as exc:
+        raise DomainError(f"{label}: valor inválido.") from exc
+    if not 1 <= value <= 100:
+        raise DomainError(f"{label}: use um número de 1 a 100.")
+    return value
+
+
+def _rule_id(params) -> int | None:
+    raw = str(params.get("shipping_rule") or "")
+    return int(raw) if raw.isdigit() else None
+
+
+def _shipping_loss(row: dict) -> bool:
+    """O assinante com frete grátis, no pedido médio, dá prejuízo neste produto."""
+    m = row["member_shipping"]
+    return bool(m and m["average"]["contribution_cents"] < 0)
 
 
 def list_rows(params) -> dict:
@@ -303,12 +334,16 @@ def list_rows(params) -> dict:
         qs = qs.filter(Q(product__name__icontains=params["q"]) | Q(code__icontains=params["q"]))
     items = _items()
     units, units_note = items_per_order()
+    if params.get("items_per_order"):  # "e se cada pedido levar N produtos?"
+        units, units_note = _positive(params["items_per_order"], "Produtos por pedido"), "simulação"
     defaults = store_targets()
     method = params.get("payment_method") or "CREDIT_CARD"
     from .box_value import sku_box_plans
 
     in_boxes = sku_box_plans()
-    rows = [sku_row(s, items=items, units=units, defaults=defaults, payment_method=method, box_plans=in_boxes.get(s.pk))
+    shipping_ctx = member_shipping.context(items, rule_id=_rule_id(params))
+    rows = [sku_row(s, items=items, units=units, defaults=defaults, payment_method=method, box_plans=in_boxes.get(s.pk),
+                    shipping_ctx=shipping_ctx)
             for s in qs.order_by("product__category__parent__sort", "product__category__sort", "product__name", "code")]
     if params.get("box") == "1":
         rows = [r for r in rows if r["box"]]
@@ -318,6 +353,8 @@ def list_rows(params) -> dict:
         rows = [r for r in rows if r["level"] == "nodata"]
     elif params.get("level") == "below_cost":
         rows = [r for r in rows if r["below_cost"]]
+    elif params.get("level") == "member_shipping_loss":
+        rows = [r for r in rows if _shipping_loss(r)]
     from apps.catalog.models import Category, Product, category_options
 
     by_id = {c.pk: c for c in Category.objects.select_related("parent").prefetch_related("children")}
@@ -339,10 +376,11 @@ def list_rows(params) -> dict:
                "without_cost": sum(not r["cost_cents"] for r in rows),
                "below_cost": sum(bool(r["below_cost"]) for r in rows),
                "pending": PriceProposal.objects.filter(status__in=["draft", "in_review", "approved"]).count(),
-               "in_boxes": sum(bool(r["box"]) for r in rows)}
+               "in_boxes": sum(bool(r["box"]) for r in rows),
+               "member_shipping_loss": sum(_shipping_loss(r) for r in rows)}
     return {"targets": {k: v for k, v in defaults.items() if k != "originals_target_bp"}, "items_per_order": units,
             "items_per_order_note": units_note, "categories": cats, "brands": brands, "suppliers": suppliers,
-            "summary": summary, "rows": rows}
+            "summary": summary, "rows": rows, "member_shipping": shipping_ctx}
 
 
 def _clean_values(sku, data: dict) -> dict:
@@ -372,7 +410,7 @@ def simulate(sku, data: dict) -> dict:
     """Simula preços novos de um SKU (nada é salvo)."""
     values = _clean_values(sku, data)
     cost = int(data.get("cost_cents") or sku.cost_cents)
-    units = float(data.get("items_per_order") or items_per_order()[0])
+    units = _positive(data["items_per_order"], "Produtos por pedido") if data.get("items_per_order") else items_per_order()[0]
     method = data.get("payment_method") or "CREDIT_CARD"
     items = _items()
     targets = targets_for(sku)
@@ -384,6 +422,8 @@ def simulate(sku, data: dict) -> dict:
         out.append({**p, "breakdown": b})
     probe = out[0]["breakdown"] if out else unit_breakdown(price_cents=10000, cost_cents=cost, items=items,
                                                             payment_method=method, per_order_units=units)
+    shipping_ctx, member_free = _simulate_member_shipping(values, data, cost=cost, units=units, items=items, method=method,
+                                                          min_bp=targets["min_bp"], purpose=sku.purpose)
     current = {p["key"]: p["price_cents"] for p in price_points(sku)}
     live = {k: getattr(sku, k) for k in PRICE_KEYS + DATE_KEYS}
     changed = changed_keys(live, values)
@@ -399,7 +439,7 @@ def simulate(sku, data: dict) -> dict:
     loss = below_cost(values, cost, changed=changed, recurring=recurring)
     return {"sku": {"id": sku.pk, "code": sku.code, "name": sku.display_name, "cost_cents": sku.cost_cents},
             "values": _jsonable(values), "current": current, "cost_cents": cost, "items_per_order": units,
-            "boxes": simulate_boxes(sku, values),
+            "boxes": simulate_boxes(sku, values), "member_shipping": shipping_ctx, "member_shipping_points": member_free,
             "targets": targets, "points": out,
             "errors": validate_prices(values, cost, changed=changed, allow_loss=allow_loss, recurring=recurring),
             "warnings": ([NO_COST] if not cost else []) + price_warnings(values, floor),
@@ -407,6 +447,35 @@ def simulate(sku, data: dict) -> dict:
             "allow_loss": allow_loss and bool(loss),
             "suggested_price_cents": price_for(probe, targets["target_bp"]) if cost else None,
             "floor_price_cents": floor}
+
+
+def _simulate_member_shipping(values: dict, data: dict, *, cost: int, units: float, items, method: str, min_bp: int,
+                              purpose: str) -> tuple[dict, list[dict]]:
+    """Margem do assinante com frete grátis nos preços simulados; `shipping_cents` troca o frete do pedido."""
+    raw = data.get("shipping_cents")
+    try:
+        shipping = None if raw in (None, "") else int(raw)
+    except (TypeError, ValueError) as exc:
+        raise DomainError("Frete inválido.") from exc
+    if shipping is not None and shipping < 0:
+        raise DomainError("O frete não pode ser negativo.")
+    ctx = member_shipping.context(items, shipping, _rule_id(data))
+    price, member, promo = (values.get(k) for k in PRICE_KEYS[:3])
+    if not price or purpose not in STORE_PURPOSES:
+        return ctx, []
+    has_member = bool(member and member < price and get_setting("subscriber_price_enabled"))
+    base = member if has_member else price
+    points = [{"key": "member", "label": "Preço de membro" if has_member else "Preço público (sem preço de membro)",
+               "price_cents": base}]
+    if promo and promo < base:
+        points.append({"key": "promo", "label": "Preço promocional", "price_cents": promo})
+    out = []
+    for p in points:
+        m = member_shipping.margin(price_cents=p["price_cents"], cost_cents=cost, ctx=ctx, items=items, units=units,
+                                   min_bp=min_bp, payment_method=method)
+        if m:
+            out.append({**p, **m})
+    return ctx, out
 
 
 def simulate_boxes(sku, values: dict) -> list[dict]:
