@@ -15,12 +15,14 @@ import { JoinVila } from '../components/JoinVila';
 import { statusFor, useClubStatus } from '../lib/club';
 import { CURADORIA, HOW_IT_WORKS } from './club-content';
 import './home.css';
+import { useMemberPricing } from '../lib/memberPricing';
 import './unified.css';
 
 /** /club: página do Club (planos, como funciona, curadoria, valores, FAQ) com o CTA pelo estado real das vagas. */
 export default function Plans() {
   const { data, loading, error } = useApi<Plan[]>('/plans/');
   const advantage = useClubAdvantage();
+  const memberPricing = useMemberPricing();
   const clubStatus = useClubStatus();
   const [params] = useSearchParams();
   const location = useLocation();
@@ -43,7 +45,7 @@ export default function Plans() {
     <CampaignPromoNote />
     <SectionBanners section="club" fallback={
     <PageHero tone="terra" label="Club PetVila" title="Escolha o box" emphasis="do seu cão." art="boxes">
-      <p>São três boxes, cada um com um propósito: brincar, a rotina ou cuidar. Todo mês chega um box montado a partir do perfil do seu cão, com frete grátis. Enquanto a assinatura estiver ativa, você paga preço de membro nos produtos marcados da loja.</p>
+      <p>São três boxes, cada um com um propósito: brincar, a rotina ou cuidar. Todo mês chega um box montado a partir do perfil do seu cão, com frete grátis.{memberPricing && ' Enquanto a assinatura estiver ativa, você paga preço de membro nos produtos marcados da loja.'}</p>
     </PageHero>} />
     <div className="wrap page plans">
       {closed && status && status.message && (
@@ -52,7 +54,7 @@ export default function Plans() {
       {loading && <Spinner />}
       {error && <Alert tone="error">{error.message}</Alert>}
       {data && <div className="grid grid--3">{data.map((p) => <PlanCard key={p.code} plan={p} />)}</div>}
-      {advantage && <ClubCalculator data={advantage} />}
+      {advantage && memberPricing && <ClubCalculator data={advantage} />}
       {data && data.some((p) => p.offer) && <PriceTable plans={data} />}
       <p className="small muted" style={{ marginTop: '1.5rem' }}>A curadoria respeita as restrições declaradas de cada cão, mas não substitui orientação veterinária.</p>
     </div>

@@ -253,11 +253,17 @@ def public_payload(cfg: dict | None = None) -> dict:
     }
 
 
+def _cache_key(member_price: bool) -> str:
+    return f"{CACHE_KEY}:{int(member_price)}"
+
+
 def cached_public_payload() -> dict:
-    data = cache.get(CACHE_KEY)
+    # A chave do preço de membro entra na chave do cache: ligar ou desligar vale na hora, em todos os processos.
+    key = _cache_key(bool(get_setting("subscriber_price_enabled")))
+    data = cache.get(key)
     if data is None:
         data = public_payload()
-        cache.set(CACHE_KEY, data, CACHE_SECONDS)
+        cache.set(key, data, CACHE_SECONDS)
     return data
 
 
@@ -267,7 +273,8 @@ def cached_public_payload() -> dict:
 def public_club_advantage(request):
     data = cached_public_payload()
     if not data["enabled"]:
-        return Response({"enabled": False})
+        # a loja usa este aviso mesmo sem a calculadora, para não anunciar preço de membro desligado
+        return Response({"enabled": False, "member_price_enabled": data["member_price_enabled"]})
     return Response(data)
 
 
@@ -276,7 +283,7 @@ def public_club_advantage(request):
 def _warnings(payload: dict, ship: dict) -> list[str]:
     out = []
     if not payload["member_price_enabled"]:
-        out.append("O preço de membro está desligado em Configurações: a calculadora mostra economia zero na loja.")
+        out.append("O preço de membro está desligado em Configurações: a calculadora não aparece na loja.")
     without = [d["name"] for d in payload["departments"] if not d["skus_with_member_price"]]
     if without:
         out.append("Sem nenhum produto com preço de membro: " + ", ".join(without)
@@ -353,5 +360,5 @@ def admin_club_advantage(request):
         obj, _ = OperationalSetting.objects.update_or_create(
             key=SETTING_KEY, defaults={"value": new, "description": "Calculadora e vantagem do Club na loja"})
         audit(request.user, "setting_changed", obj, changes={"value": new})
-        cache.delete(CACHE_KEY)
+        cache.delete_many([_cache_key(True), _cache_key(False)])
     return Response(_admin_payload(request))

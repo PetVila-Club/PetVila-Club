@@ -6,16 +6,22 @@ import { freqShort } from '../lib/foodFrequency';
 import { useApi } from '../lib/useApi';
 import { BoxArt } from './Brand';
 import { useClubAdvantage } from './ClubCalculator';
+import { useMemberPricing } from '../lib/memberPricing';
 import './club.css';
 
 const BENEFITS = [
   { title: 'Um kit por mês, para cada cão', copy: 'Montado a partir do perfil e das restrições que você cadastra.' },
   { title: 'Preço de membro na loja', copy: 'Produto a produto, enquanto a assinatura estiver ativa.' },
 ];
+const BENEFITS_NO_MEMBER_PRICE = [
+  BENEFITS[0],
+  { title: 'Frete grátis no box', copy: 'O box chega em casa todo mês, sem pagar a entrega.' },
+];
 
 /** Faixa de benefícios do Club, usada entre as linhas de produtos. */
 export function ClubBand() {
   const { user } = useAuth();
+  const memberPricing = useMemberPricing();
   const plans = useApi<Plan[]>('/plans/');
   if (user?.is_member) return null;
 
@@ -23,15 +29,15 @@ export function ClubBand() {
     <section className="club-band dark" aria-labelledby="club-band-title">
       <div className="club-band__text">
         <div className="club-band__art" aria-hidden="true"><BoxArt sizes="9rem" /></div>
-        <h2 id="club-band-title">Faça parte do Club e pague preço de membro.</h2>
+        <h2 id="club-band-title">{memberPricing ? 'Faça parte do Club e pague preço de membro.' : 'Faça parte do Club e receba um box todo mês.'}</h2>
         <ul className="club-band__list">
-          {BENEFITS.map((b) => (
+          {(memberPricing ? BENEFITS : BENEFITS_NO_MEMBER_PRICE).map((b) => (
             <li key={b.title}><strong>{b.title}</strong><span>{b.copy}</span></li>
           ))}
         </ul>
         <div className="btn-row">
           <Link to="/club" className="btn btn--brand">Conhecer os boxes</Link>
-          <Link to="/club#calculadora" className="ccalc-teaser" style={{ color: 'inherit' }}>Calcular minha economia ↗</Link>
+          {memberPricing && <Link to="/club#calculadora" className="ccalc-teaser" style={{ color: 'inherit' }}>Calcular minha economia ↗</Link>}
         </div>
       </div>
       <div className="club-band__plans">
@@ -50,11 +56,21 @@ export function ClubBand() {
 /** Caixa compacta na página de produto: quanto o membro paga e como virar membro. */
 export function ClubNote({ listCents, memberCents, promo = false }: { listCents: number | null; memberCents: number | null; promo?: boolean }) {
   const { user } = useAuth();
+  const memberPricing = useMemberPricing();
   const adv = useClubAdvantage();
   const calc = adv?.show_in_product ? <Link to="/club#calculadora">Calcular quanto economizo no mês</Link> : null;
   if (user?.is_member) {
+    if (!memberPricing) return null;
     if (promo) return null; // a promoção ficou abaixo do preço de membro: é ela que está valendo
     return memberCents ? <p className="club-note club-note--on">Você é membro: o preço de membro já está aplicado.</p> : null;
+  }
+  if (!memberPricing) {
+    return (
+      <div className="club-note">
+        <p><strong>No Club</strong>, seu cão recebe todo mês um box montado para ele, com frete grátis{adv?.shipping.per_order_cents ? ' também nas compras da loja' : ''}.</p>
+        <Link to="/club">Conhecer o Club</Link>
+      </div>
+    );
   }
   if (!memberCents || listCents === null || memberCents >= listCents) {
     return (
@@ -86,6 +102,13 @@ const HOOK: Record<string, string> = {
   brinquedos: 'Brincadeira nova todo mês e preço de membro na loja.',
   acessorios: 'Passeio, rotina e um kit do Club todo mês.',
 };
+/** As mesmas chamadas com o preço de membro desligado no /admin: só o box, sem prometer desconto. */
+const HOOK_NO_MEMBER_PRICE: Record<string, string> = {
+  ...HOOK,
+  alimentos: 'Quem cuida do que o cão come vai gostar do box do Club.',
+  'higiene-e-cuidado': 'Cuidado com o seu cão, todo mês, no box do Club.',
+  brinquedos: 'Brincadeira nova todo mês, no box do Club.',
+};
 
 /**
  * Oferta do Club no carrinho e no checkout para quem ainda não é assinante: escolhe o plano pelo que está
@@ -96,6 +119,7 @@ const HOOK: Record<string, string> = {
  */
 export function ClubCartOffer({ quote, food, compact = false }: { quote?: Quote | null; food?: FoodQuote | null; compact?: boolean }) {
   const { user } = useAuth();
+  const memberPricing = useMemberPricing();
   const offer = quote?.club_offer ?? food?.club_offer ?? null;
   if (user?.is_member || quote?.member_pricing || quote?.subscriber || food?.subscriber || food?.member_pricing || !offer) return null;
   const now = quote ? quote.subtotal_cents - quote.discount_cents : 0;
@@ -103,9 +127,11 @@ export function ClubCartOffer({ quote, food, compact = false }: { quote?: Quote 
   const foodSavings = food?.club_savings_cents ?? 0;
   const cheaper = (quote?.lines || []).filter((l) => l.member_unit_price_cents < l.unit_price_cents);
   const foodCheaper = (food?.lines || []).filter((l) => (l.member_unit_price_cents ?? l.unit_price_cents) < l.unit_price_cents);
+  const hooks = memberPricing ? HOOK : HOOK_NO_MEMBER_PRICE;
   const hook = foodSavings > 0
     ? 'Com o Club, a sua ração todo mês sai ainda mais barata.'
-    : (offer.department_slug && HOOK[offer.department_slug]) || 'Faça parte do Club e pague preço de membro.';
+    : (offer.department_slug && hooks[offer.department_slug])
+      || (memberPricing ? 'Faça parte do Club e pague preço de membro.' : 'Faça parte do Club e receba um box todo mês.');
   const rate = Math.round((food?.discount_rate ?? 0) * 100);
   const freight = quote?.club_advantage?.shipping_cents ?? 0;
 
@@ -118,7 +144,7 @@ export function ClubCartOffer({ quote, food, compact = false }: { quote?: Quote 
           ? <>Só a recorrência já dá {rate}% de desconto. Assinando o <strong>{offer.plan_name}</strong>, seu cão recebe um kit por mês montado
             pelo perfil dele e a ração passa a sair com <strong>preço de membro e o desconto de recorrência por cima</strong>.</>
           : <>Você está levando <strong>{offer.top_item}</strong>. Assinando o <strong>{offer.plan_name}</strong>, seu cão recebe um kit
-            por mês montado pelo perfil dele e você paga preço de membro na loja, a partir deste pedido.</>}
+            por mês montado pelo perfil dele{memberPricing ? ' e você paga preço de membro na loja, a partir deste pedido' : ', com frete grátis'}.</>}
       </p>
       {food && foodSavings > 0 && (
         <div className="club-offer__deal club-offer__funnel">
@@ -152,7 +178,7 @@ export function ClubCartOffer({ quote, food, compact = false }: { quote?: Quote 
         <Link to={`/assinar/${offer.plan_code}?carrinho=1`} className="btn btn--brand">
           {food ? 'Assinar o Club e levar a ração' : savings > 0 ? `Assinar e levar por ${money(quote?.member_merchandise_cents)}` : `Assinar o ${offer.plan_name}`}
         </Link>
-        <span className="small">{offer.plan_name}: a partir de {money(offer.from_price_cents)} por mês, por cão, com frete grátis. <Link to="/club">Comparar planos</Link> · <Link to="/club#calculadora">Calcular a economia no mês</Link></span>
+        <span className="small">{offer.plan_name}: a partir de {money(offer.from_price_cents)} por mês, por cão, com frete grátis. <Link to="/club">Comparar planos</Link>{memberPricing && <> · <Link to="/club#calculadora">Calcular a economia no mês</Link></>}</span>
       </div>
     </section>
   );

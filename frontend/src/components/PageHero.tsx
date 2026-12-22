@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { BoxArt, DogArt } from './Brand';
+import { useMemberPricing } from '../lib/memberPricing';
 import { CategoryArt } from './CategoryArt';
 
 type Tone = 'patinha' | 'terra' | 'chamego';
@@ -52,5 +53,6 @@ function HeroArt({ art }: { art: Exclude<Art, null> }) {
 
 /** Faixa terra com os três benefícios, a mesma que fica abaixo do banner da home. */
 export function VilaPerks() {
-  return <div className="vila-perks"><div className="wrap"><span>✳ Curadoria com olhar humano</span><span>♡ Preço de membro no Club</span><span>↗ Pedidos na Minha Vila</span></div></div>;
+  const memberPricing = useMemberPricing();
+  return <div className="vila-perks"><div className="wrap"><span>✳ Curadoria com olhar humano</span><span>♡ {memberPricing ? 'Preço de membro no Club' : 'Um box por mês no Club'}</span><span>↗ Pedidos na Minha Vila</span></div></div>;
 }

@@ -12,6 +12,7 @@ import { CampaignInvite } from './CampaignInvite';
 import { SearchBox } from './SearchBox';
 import { usePromoMenu } from '../lib/promoMenu';
 import { usePageMeta } from '../lib/pageMeta';
+import { useMemberPricing } from '../lib/memberPricing';
 import './layout.css';
 
 /** Painel que abre ao passar o mouse (ou focar) num departamento: subcategorias e alguns produtos. */
@@ -51,6 +52,7 @@ function MegaPanel({ department, products, onPick }: { department: Department; p
 }
 
 export function Layout() {
+  const memberPricing = useMemberPricing();
   const { user } = useAuth();
   const { count } = useCart();
   const [open, setOpen] = useState(false);
@@ -105,9 +107,11 @@ export function Layout() {
               {[0, 1, 2, 3].map((repeat) => (
                 <p key={repeat} aria-hidden={duplicate || repeat > 0 || undefined}>
                   {user?.is_member ? (
-                    <>Você é membro do Club: o preço de membro já aparece nos produtos.</>
+                    memberPricing ? <>Você é membro do Club: o preço de membro já aparece nos produtos.</>
+                      : <>Você é membro do Club: todo mês tem box novo para o seu cão, com frete grátis.</>
                   ) : (
-                    <>Membros do Club pagam <strong>preço de membro</strong> em produtos da loja. <Link to="/club" tabIndex={duplicate || repeat > 0 ? -1 : undefined}>Conheça o Club</Link></>
+                    <>{memberPricing ? <>Membros do Club pagam <strong>preço de membro</strong> em produtos da loja.</>
+                      : <>Club PetVila: todo mês, <strong>um box para o seu cão</strong>, com frete grátis.</>} <Link to="/club" tabIndex={duplicate || repeat > 0 ? -1 : undefined}>Conheça o Club</Link></>
                   )}
                 </p>
               ))}

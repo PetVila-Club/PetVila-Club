@@ -10,6 +10,7 @@ import { useAuth } from '../lib/auth';
 import { findSection } from '../lib/departments';
 import { useApi } from '../lib/useApi';
 import { EMPTY_FOOD, FoodFilters, matchesFood, type FoodFilter } from '../components/FoodFilters';
+import { useMemberPricing } from '../lib/memberPricing';
 import './store.css';
 
 type Sort = 'relevance' | 'price-asc' | 'price-desc' | 'member';
@@ -20,8 +21,12 @@ export default function Store() {
   const section = params.get('section') || (params.get('food') === '1' ? 'alimentos' : '');
   const q = params.get('q') || '';
   const { user } = useAuth();
-  const [sort, setSort] = useState<Sort>('relevance');
-  const [onlyMember, setOnlyMember] = useState(false);
+  const memberPricing = useMemberPricing();
+  const [chosenSort, setSort] = useState<Sort>('relevance');
+  const [memberFilter, setOnlyMember] = useState(false);
+  // Preço de membro desligado no /admin: o filtro e a ordem por ele somem e deixam de valer.
+  const onlyMember = memberPricing && memberFilter;
+  const sort = !memberPricing && chosenSort === 'member' ? 'relevance' : chosenSort;
   const query = new URLSearchParams();
   if (section) query.set('section', section);
   if (q) query.set('q', q);
@@ -98,7 +103,9 @@ export default function Store() {
     <div className="wrap shop">
       {!user?.is_member && (
         <Link to="/club" className="shop__club">
-          <span><strong>Preço de membro:</strong> quem assina o Club paga menos nos produtos marcados.</span>
+          {memberPricing
+            ? <span><strong>Preço de membro:</strong> quem assina o Club paga menos nos produtos marcados.</span>
+            : <span><strong>Club PetVila:</strong> todo mês, um box montado para o seu cão, com frete grátis.</span>}
           <span className="shop__club-cta">Conhecer o Club</span>
         </Link>
       )}
@@ -121,10 +128,12 @@ export default function Store() {
               </li>
             ))}
           </ul>
-          <label className="check shop__member">
-            <input type="checkbox" checked={onlyMember} onChange={(e) => setOnlyMember(e.target.checked)} />
-            Só produtos com preço de membro
-          </label>
+          {memberPricing && (
+            <label className="check shop__member">
+              <input type="checkbox" checked={onlyMember} onChange={(e) => setOnlyMember(e.target.checked)} />
+              Só produtos com preço de membro
+            </label>
+          )}
           {showFood && <FoodFilters products={foodProducts} value={food} onChange={setFood} />}
         </aside>
 
@@ -135,7 +144,7 @@ export default function Store() {
               <span>Ordenar por</span>
               <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
                 <option value="relevance">Destaques</option>
-                <option value="member">Preço de membro primeiro</option>
+                {memberPricing && <option value="member">Preço de membro primeiro</option>}
                 <option value="price-asc">Menor preço</option>
                 <option value="price-desc">Maior preço</option>
               </select>

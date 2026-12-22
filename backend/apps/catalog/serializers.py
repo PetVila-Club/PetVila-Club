@@ -124,7 +124,10 @@ class SKUSerializer(serializers.ModelSerializer):
         return None if obj.exclusive == "box" else obj.price_cents
 
     def get_member_price_cents(self, obj) -> int | None:
-        return None if obj.exclusive == "box" else obj.member_price_cents
+        """None também com o preço de membro desligado em Configurações: a loja não anuncia o que não vai cobrar."""
+        if obj.exclusive == "box" or obj.member_price_cents is None or not get_setting("subscriber_price_enabled"):
+            return None
+        return obj.member_price_cents
 
     def get_promo_active(self, obj) -> bool:
         return obj.promo_active()

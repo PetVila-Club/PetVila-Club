@@ -14,6 +14,7 @@ import { HOME_HERO_DEFAULT, type HomeHero } from '../lib/homeHero';
 import { useApi } from '../lib/useApi';
 import { HOW_IT_WORKS } from './club-content';
 import './home.css';
+import { useMemberPricing } from '../lib/memberPricing';
 import './unified.css';
 
 /**
@@ -53,6 +54,7 @@ function HomeTop() {
 }
 
 export default function Home() {
+  const memberPricing = useMemberPricing();
   const status = useClubStatus();
   const plans = useApi<Plan[]>('/plans/');
   const products = useApi<ProductSummary[]>('/catalog/products/');
@@ -68,7 +70,7 @@ export default function Home() {
           <div className="uh-path__art" aria-hidden="true"><BoxArt sizes="10rem" /></div>
           <p className="vila-label">Club PetVila</p>
           <h2>Assinatura de boxes com curadoria</h2>
-          <p>Três boxes, cada um com um propósito. Todo mês chega um box montado a partir do perfil do seu cão, com frete grátis. Membros pagam preço de membro em produtos da Store.</p>
+          <p>Três boxes, cada um com um propósito. Todo mês chega um box montado a partir do perfil do seu cão, com frete grátis.{memberPricing && ' Membros pagam preço de membro em produtos da Store.'}</p>
           <Link to="/club" className="btn vila-button">{clubLabel} <span aria-hidden="true">↗</span></Link>
         </article>
         <article className="uh-path uh-path--store">

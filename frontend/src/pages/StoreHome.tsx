@@ -6,19 +6,24 @@ import { CategoryArt } from '../components/CategoryArt';
 import { ProductRow } from '../components/Cards';
 import { ClubBand } from '../components/Club';
 import { CommunityArt } from '../components/CommunityCarousel';
+import { VilaPerks } from '../components/PageHero';
 import { Alert, Spinner } from '../components/common';
 import { departmentOf, hueFor, inDepartment } from '../lib/departments';
+import { useMemberPricing } from '../lib/memberPricing';
 import { useApi } from '../lib/useApi';
 import './home.css';
 
-const QUESTIONS = [
-  ['Preciso ser membro para comprar na loja?', 'A loja é para todo mundo. Quem tem uma assinatura ativa do Club também encontra preços de membro nos produtos elegíveis.'],
+const questions = (memberPricing: boolean) => [
+  ['Preciso ser membro para comprar na loja?', memberPricing
+    ? 'A loja é para todo mundo. Quem tem uma assinatura ativa do Club também encontra preços de membro nos produtos elegíveis.'
+    : 'A loja é para todo mundo, membro do Club ou não. Você compra só o que precisa, quando precisa.'],
   ['Como funciona o Club PetVila?', 'Você escolhe seu box e cadastra o perfil do seu cão. A cada ciclo pago, a curadoria monta o kit a partir desse perfil e das restrições cadastradas.'],
   ['Onde acompanho meu pedido?', 'Na Minha Vila você acompanha seus pedidos, entregas e solicitações de atendimento em um só lugar.'],
   ['Como escolho os produtos para o meu cão?', 'Confira as informações de tamanho, composição e indicação na página de cada produto. Se precisar de ajuda, fale com o nosso atendimento.'],
 ];
 
 export default function StoreHome() {
+  const memberPricing = useMemberPricing();
   const products = useApi<ProductSummary[]>('/catalog/products/');
   const departments = useApi<Department[]>('/catalog/departments/');
   const all = products.data || [];
@@ -36,7 +41,7 @@ export default function StoreHome() {
   return (
     <div className="vila-home">
       <CampaignCarousel />
-      <div className="vila-perks"><div className="wrap"><span>✳ Curadoria com olhar humano</span><span>♡ Preço de membro no Club</span><span>↗ Pedidos na Minha Vila</span></div></div>
+      <VilaPerks />
 
       {departments.data && departments.data.length > 0 && (
         <section className="wrap vila-categories" aria-labelledby="categories-title">
@@ -71,7 +76,7 @@ export default function StoreHome() {
 
       <section className="wrap vila-faq" aria-labelledby="faq-title">
         <div><p className="vila-label">Pode chegar, a gente ajuda</p><h2 id="faq-title">Ficou com<br />alguma dúvida?</h2><p>Da primeira escolha ao pedido na sua casa, tem uma Vila por aqui.</p><Link to="/ajuda" className="btn vila-button">Falar com a PetVila ↗</Link></div>
-        <div className="vila-faq__list">{QUESTIONS.map(([question, answer]) => <details key={question}><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p></details>)}</div>
+        <div className="vila-faq__list">{questions(memberPricing).map(([question, answer]) => <details key={question}><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p></details>)}</div>
       </section>
       <section className="vila-closing"><div className="wrap"><p className="vila-label">PetVila Club</p><h2>Cuidado que faz<br />parte da <span>rotina.</span></h2><Link to="/club" className="btn vila-button">Vem fazer parte da Vila ↗</Link><div aria-hidden="true" className="vila-closing__dog"><DogArt /></div></div></section>
     </div>
