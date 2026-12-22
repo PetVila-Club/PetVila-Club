@@ -983,6 +983,7 @@ def kit_action(request, pk: int, verb: str):
 def board_shipping(request):
     require_role(request.user, *OPS)
     from apps.logistics.models import Shipment
+    from apps.logistics.services import UNSHIPPED, box_payment, is_box
 
     since = timezone.now() - timezone.timedelta(days=30)
     if _archived(request):
@@ -990,7 +991,7 @@ def board_shipping(request):
     else:
         qs = Shipment.objects.filter(Q(created_at__gte=since) | ~Q(status__in=["delivered", "canceled"]),
                                      archived_at__isnull=True)
-    qs = (qs.select_related("user", "order", "cycle").prefetch_related("lines").order_by("created_at")[:400])
+    qs = (qs.select_related("user", "order", "cycle").prefetch_related("lines", "cycle__payments").order_by("created_at")[:400])
     return Response([
         {"id": s.pk, "number": s.number, "kind": s.kind, "kind_label": s.get_kind_display(), "status": s.status,
          "status_label": s.get_status_display(), "customer": _customer(s.user),
@@ -1000,6 +1001,7 @@ def board_shipping(request):
          "shipped_at": s.shipped_at, "archived": s.archived_at is not None,
          "ship_on": s.cycle.ship_on if s.cycle else None,
          "expected_delivery_on": s.cycle.expected_delivery_on if s.cycle else None,
+         "box_refunded": is_box(s) and s.status in UNSHIPPED and box_payment(s.cycle)["full"],
          "can_archive": board_cleanup.can_archive(s)}
         for s in qs
     ])
@@ -1046,6 +1048,8 @@ def shipment_action(request, pk: int, verb: str):
         from apps.logistics import labels
 
         labels.sync_label(shipment, actor=request.user)
+    elif verb == "cancel":
+        services.cancel_box_shipment(shipment, actor=request.user, reason=request.data.get("reason") or "")
     elif verb == "ship":
         services.ship(shipment, actor=request.user)
     elif verb == "deliver":

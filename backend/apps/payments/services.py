@@ -468,6 +468,7 @@ def _record_provider_refund(payment: Payment, value_cents: int, description: str
         payment.refunded_cents = min(payment.value_cents, payment.refunded_cents + value_cents)
         payment.save(update_fields=["refunded_cents", "updated_at"])
         audit(None, "refund_from_provider", refund, reason=refund.reason, changes={"value_cents": value_cents})
+        _alert_refunded_box(payment)
     return refund
 
 
@@ -540,7 +541,35 @@ def _on_overdue(payment: Payment) -> None:
         on_cycle_overdue(payment)
 
 
+def _alert_refunded_box(payment: Payment) -> None:
+    """Estorno (daqui ou do Asaas) de um box que ainda não saiu: avisa a operação antes que ele seja enviado."""
+    from apps.logistics.models import Shipment
+    from apps.logistics.services import UNSHIPPED, box_alert_key, box_payment
+    from apps.subscriptions.models import Cycle
+
+    if not payment.cycle_id or payment.purpose != Payment.Purpose.SUBSCRIPTION:
+        return
+    cycle = Cycle.objects.select_related("subscription").get(pk=payment.cycle_id)
+    waiting = (Cycle.Status.PAID, Cycle.Status.CURATION, Cycle.Status.APPROVED, Cycle.Status.RESERVED, Cycle.Status.PICKING)
+    if cycle.subscription.kind != "kit" or cycle.status not in waiting:
+        return
+    shipment = Shipment.objects.filter(cycle=cycle, resend_of=None).first()
+    if shipment is not None and shipment.status not in UNSHIPPED:
+        return
+    full = box_payment(cycle)["full"]
+    if shipment is not None:
+        todo = (f"O envio está bloqueado. Abra Expedição, card {shipment.number}, e use Cancelar expedição." if full
+                else f"Confira se o box ainda deve sair (Expedição, card {shipment.number}).")
+    else:
+        todo = "O box ainda está na Curadoria. " + ("Rejeite o kit para ele não seguir." if full else "Confira se ele deve seguir.")
+    raise_alert(OperationalAlert.Kind.LOGISTICS,
+                f"Box {cycle.code} {'estornado' if full else 'com estorno parcial'} e ainda não enviado",
+                detail=todo + " O estorno não cancela a assinatura.", obj=shipment or cycle,
+                dedupe_key=box_alert_key(cycle.pk, full))
+
+
 def _on_refunded(payment: Payment) -> None:
+    _alert_refunded_box(payment)
     if payment.order_id:
         from apps.orders.models import Order
 
@@ -601,5 +630,6 @@ def request_refund(payment: Payment, value_cents: int, *, actor, reason: str, ke
         locked.save(update_fields=["refunded_cents", "updated_at"])
         refund.status = Refund.Status.DONE
         refund.save(update_fields=["status", "updated_at"])
+        _alert_refunded_box(locked)
     audit(actor, "refund_executed", refund, reason=reason, changes={"value_cents": value_cents})
     return refund

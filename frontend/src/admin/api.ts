@@ -447,7 +447,7 @@ export interface ShipmentCard {
   id: number; number: string; kind: string; kind_label: string; status: string; status_label: string; customer: string;
   reference: string; items: number; carrier: string; tracking_code: string; city: string;
   divergences: { sku: string; expected: number; counted: number; kind: string }[]; created_at: string;
-  shipped_at: string | null;
+  shipped_at: string | null; box_refunded: boolean;
   archived: boolean; can_archive: boolean;
   ship_on?: string | null; expected_delivery_on?: string | null;
 }

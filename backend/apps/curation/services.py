@@ -49,6 +49,8 @@ def generate_kit(cycle: Cycle, *, actor=None, regenerate: bool = False) -> Cycle
     existing = CycleKit.objects.filter(cycle=cycle).first()
     if existing and not regenerate:
         return existing
+    if cycle.status == Cycle.Status.CANCELED:
+        raise DomainError("Este ciclo foi cancelado e não gera novo kit.", code="cycle_canceled")
     if existing and existing.status in (CycleKit.Status.APPROVED, CycleKit.Status.CLOSED):
         raise DomainError("Kit já aprovado ou fechado não é reprocessado automaticamente.")
 
@@ -389,6 +391,11 @@ def close_kit(kit: CycleKit, *, actor) -> CycleKit:
             return kit
         if kit.status != CycleKit.Status.APPROVED:
             raise DomainError("Só kits aprovados pela curadoria podem ser fechados para separação.", code="kit_not_approved")
+        from apps.logistics.services import box_payment
+
+        if box_payment(kit.cycle)["full"]:
+            raise DomainError("O pagamento deste box foi estornado por completo. Rejeite o kit em vez de fechar.",
+                              code="box_refunded")
         try:
             for line in kit.active_lines.select_related("sku"):
                 stock.reserve(line.sku, line.quantity, key=line.reserve_key, reference=kit, actor=actor,
