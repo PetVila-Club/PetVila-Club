@@ -59,7 +59,7 @@ def line_stock(line, *, chosen: list[int] | None = None, planned: dict | None = 
             "cost_cents": sku.cost_cents, "price_cents": sku.price_cents, "weight_g": sku.weight_g,
             "member_price_cents": sku.member_price_cents, "purpose": sku.purpose,
             "chosen": sku.pk in chosen,
-            "profile_ready": bool(sku.attributes_complete and sku.suitable_sizes),
+            "profile_ready": not sku.missing_box_data(),
         })
     rows.sort(key=lambda r: (not r["chosen"], r["available"] <= 0, r["name"]))
     in_stock = [r for r in rows if r["available"] > 0]

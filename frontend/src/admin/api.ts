@@ -139,6 +139,8 @@ export interface Lookups {
   coupon_kinds: Option[];
   /** Configurações › Estoque baixo: SKU com até esta quantidade disponível aparece como estoque baixo. */
   low_stock_threshold?: number;
+  /** Ingredientes, materiais e características (Configurações › Atributos), para a Indicação para o box. */
+  sku_tags?: { code: string; name: string; kind: string; kind_label: string }[];
   /** Desconto fixo de membro da loja, em pontos-base. null = desligado (preço de membro digitado). */
   member_discount_bp?: number | null;
 }
@@ -313,6 +315,9 @@ export interface AdminSKU {
   id: number; product: number; code: string; variant_name: string; unit_description: string; price_cents: number | null;
   member_price_cents: number | null; cost_cents: number; weight_g: number | null; net_weight_g: number | null;
   length_cm: string | null; width_cm: string | null; height_cm: string | null; suitable_sizes: string[];
+  suitable_bite?: string[]; suitable_life_stages?: string[]; contains?: string[];
+  /** O que falta para a curadoria poder usar o SKU nos boxes (porte, conferência). */
+  missing_box_data?: string[];
   attributes_complete: boolean; requires_refrigeration: boolean; tracks_lots: boolean; ncm: string; icms_origin: number | null; is_active: boolean;
   sellable_in_store: boolean; available: number; physical: number; reserved: number; margin: number | null;
   member_margin: number | null; missing_sale_data: string[]; recommended_data?: string[]; sellable: boolean;

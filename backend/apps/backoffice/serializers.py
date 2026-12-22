@@ -3,7 +3,7 @@ from django.utils.text import slugify
 from rest_framework import serializers
 
 from apps.catalog import member_pricing
-from apps.catalog.models import SKU, Product
+from apps.catalog.models import SKU, BiteIntensity, DogSize, LifeStage, Product, Tag
 from apps.inventory.models import StockLevel
 
 from .coupons import club_uses_qs, describe, uses_of
@@ -213,6 +213,13 @@ class ScenarioSerializer(serializers.ModelSerializer):
 
 
 class AdminSKUSerializer(serializers.ModelSerializer):
+    # Indicação para o box: a curadoria só usa SKU com porte marcado e ingredientes/materiais conferidos.
+    suitable_sizes = serializers.ListField(child=serializers.ChoiceField(choices=DogSize.choices), required=False)
+    suitable_bite = serializers.ListField(child=serializers.ChoiceField(choices=BiteIntensity.choices), required=False)
+    suitable_life_stages = serializers.ListField(child=serializers.ChoiceField(choices=LifeStage.choices), required=False)
+    contains = serializers.SlugRelatedField(slug_field="code", queryset=Tag.objects.exclude(kind="health"), many=True,
+                                            required=False)
+    missing_box_data = serializers.SerializerMethodField()
     available = serializers.SerializerMethodField()
     physical = serializers.SerializerMethodField()
     reserved = serializers.SerializerMethodField()
@@ -230,6 +237,7 @@ class AdminSKUSerializer(serializers.ModelSerializer):
                   "member_price_auto", "member_discount_bp",
                   "cost_cents", "promo_price_cents", "promo_starts_at", "promo_ends_at", "min_price_cents", "promo_active",
                   "weight_g", "net_weight_g", "length_cm", "width_cm", "height_cm", "suitable_sizes",
+                  "suitable_bite", "suitable_life_stages", "contains", "missing_box_data",
                   "attributes_complete", "requires_refrigeration", "tracks_lots", "ncm", "icms_origin", "is_active",
                   "gtin", "cest", "ncm_status", "purpose", "last_cost_cents",
                   "sellable_in_store", "available", "physical", "reserved", "margin", "member_margin", "missing_sale_data", "recommended_data", "sellable"]
@@ -268,6 +276,9 @@ class AdminSKUSerializer(serializers.ModelSerializer):
     def get_missing_sale_data(self, obj):
         return obj.missing_sale_data()
 
+    def get_missing_box_data(self, obj):
+        return obj.missing_box_data()
+
     def get_recommended_data(self, obj):
         return obj.recommended_data()
 
@@ -305,6 +316,8 @@ class AdminSKUSerializer(serializers.ModelSerializer):
         attrs["member_price_cents"] = values["member_price_cents"] = member
 
     def validate(self, attrs):
+        if attrs.get("attributes_complete") and not attrs.get("suitable_sizes", getattr(self.instance, "suitable_sizes", None)):
+            raise serializers.ValidationError("Indicação para o box: marque ao menos um porte antes de confirmar a conferência.")
         from .product_pricing import DATE_KEYS, PRICE_KEYS, validate_prices
 
         values = {k: attrs.get(k, getattr(self.instance, k, None)) for k in PRICE_KEYS + DATE_KEYS}
