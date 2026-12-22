@@ -73,6 +73,7 @@ def me(request):
                          "customers_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO,
                                                     Roles.OPERACAO, Roles.CURADOR),
                          "support_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO),
+                         "whatsapp_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO),
                          "reviews_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.CURADOR),
                          "stock_view": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR, Roles.FINANCEIRO),
                          "incidents_view": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO),

@@ -6,6 +6,7 @@ from apps.marketing import admin_api as marketing
 from apps.marketing import crm_admin
 from apps.notifications import admin_api as emails
 from apps.subscriptions import admin_api as club_admission
+from apps.whatsapp import admin_api as whatsapp
 
 from . import food_admin, api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
@@ -44,6 +45,12 @@ urlpatterns = [
     path("crm/waitlist/<int:pk>/<str:verb>/", crm_admin.waitlist_action, name="admin-crm-waitlist-action"),
     path("crm/summary/", crm_admin.summary, name="admin-crm-summary"),
     path("crm/export/", crm_admin.export, name="admin-crm-export"),
+    path("whatsapp/", whatsapp.overview, name="admin-whatsapp"),
+    path("whatsapp/conversations/", whatsapp.conversations, name="admin-whatsapp-conversations"),
+    path("whatsapp/conversations/<int:pk>/", whatsapp.conversation, name="admin-whatsapp-conversation"),
+    path("whatsapp/conversations/<int:pk>/<str:verb>/", whatsapp.conversation_action,
+         name="admin-whatsapp-conversation-action"),
+    path("whatsapp/welcome/<int:contact_id>/", whatsapp.welcome, name="admin-whatsapp-welcome"),
     path("club-admission/slots/", club_admission.club_admission_slots, name="admin-club-admission-slots"),
     path("club-admission/slots/<int:pk>/<str:verb>/", club_admission.club_admission_slot_action,
          name="admin-club-admission-slot-action"),

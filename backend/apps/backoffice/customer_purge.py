@@ -205,6 +205,12 @@ def _delete_leads(user) -> None:
     from apps.marketing.models import Lead
 
     Lead.objects.filter(Q(user=user) | Q(email=(user.email or "").strip().lower())).delete()
+    if user.phone:
+        from apps.whatsapp.models import Conversation
+        from apps.whatsapp.services import local_phone
+
+        digits = "".join(ch for ch in user.phone if ch.isdigit())
+        Conversation.objects.filter(phone=local_phone(digits if len(digits) > 11 else "55" + digits)).delete()
 
 
 def _is_anonymized(user) -> bool:

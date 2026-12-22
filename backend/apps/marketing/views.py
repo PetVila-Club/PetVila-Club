@@ -186,4 +186,7 @@ def crm_signup(request):
         campaign=campaign, utm=v.get("utm") or {},
         heard_from=v.get("heard_from", ""), heard_from_detail=v.get("heard_from_detail", ""),
     )
+    from apps.whatsapp.services import welcome_new_signup
+
+    welcome_new_signup(result["contact"])
     return Response({"ok": True, "waitlist": result["waitlist"]}, status=201)

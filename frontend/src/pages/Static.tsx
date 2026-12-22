@@ -72,6 +72,7 @@ export function Privacy() {
       <p>Executar a assinatura e as compras, montar a curadoria de cada cão, emitir cobranças e documentos fiscais, entregar, prestar atendimento e cumprir obrigações legais. Comunicações de marketing só com o seu consentimento, que pode ser alterado a qualquer momento em Minha Vila &gt; Meus dados, sem afetar o serviço.</p>
       <h2>Com quem compartilhamos</h2>
       <p>Provedor de pagamento, transportadoras, emissor fiscal e serviços de hospedagem, apenas no necessário para cada finalidade.</p>
+      <p>Se você conversar com a gente pelo WhatsApp, as mensagens passam pela Meta (WhatsApp) e ficam guardadas para o atendimento. As primeiras respostas podem ser escritas por um assistente virtual, que usa a tecnologia da Anthropic; você pode pedir para falar com uma pessoa a qualquer momento.</p>
       <h2>Seus direitos</h2>
       <p>Acesso, correção, portabilidade, exclusão e revogação de consentimento, solicitados em Minha Vila &gt; Atendimento, com protocolo e resposta rastreável, ou pelo e-mail <MailLink to={contacts.email('atendimento')} />. Registros sujeitos a retenção legal (por exemplo, fiscais) são preservados pelo prazo exigido, e a resposta explica o tratamento aplicado.</p>
       <p className="small muted">Pet Vila Club LTDA · CNPJ 69.194.320/0001-26 · <MailLink to={contacts.email('contato')} /></p>

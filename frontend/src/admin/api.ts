@@ -119,7 +119,7 @@ export interface AdminMe {
   email: string;
   roles: string[];
   is_superuser: boolean;
-  can: { finance: boolean; catalog_edit: boolean; products_purge?: boolean; test_purge?: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean; customers_view?: boolean; support_view?: boolean; reviews_view?: boolean; stock_view?: boolean; incidents_view?: boolean; label_print?: boolean; purchasing_view?: boolean; purchasing_import?: boolean; purchasing_receive?: boolean; costs_central?: boolean; payables?: boolean };
+  can: { finance: boolean; catalog_edit: boolean; products_purge?: boolean; test_purge?: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean; customers_view?: boolean; support_view?: boolean; whatsapp_view?: boolean; reviews_view?: boolean; stock_view?: boolean; incidents_view?: boolean; label_print?: boolean; purchasing_view?: boolean; purchasing_import?: boolean; purchasing_receive?: boolean; costs_central?: boolean; payables?: boolean };
 }
 
 export interface Option { value: string; label: string }
