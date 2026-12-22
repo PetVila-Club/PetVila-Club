@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError, newIdempotencyKey } from '../api/client';
 import type { Address, FoodQuote, Order, Quote, Subscription } from '../api/types';
-import { AddressPicker, BillingPicker, CpfGate, GuestIdentity, ShippingOptions } from '../components/CheckoutParts';
+import { AddressPicker, BillingPicker, CpfGate, FreightRows, GuestIdentity, ShippingOptions } from '../components/CheckoutParts';
 import { ClubCartOffer, ClubGain } from '../components/Club';
 import { Alert, Empty, Spinner } from '../components/common';
 import { freqText, pct, perText } from '../components/Recurring';
@@ -187,7 +187,8 @@ export default function Checkout() {
                           </li>
                         ))}
                       </ul>
-                      <div className="summary__row"><span>Frete{g.zone ? ` (${g.zone})` : ''}</span><span>{g.shipping_cents ? money(g.shipping_cents) : 'Grátis'}</span></div>
+                      <FreightRows service={g.zone} priceCents={g.shipping_cents} quotedCents={g.shipping_quoted_cents}
+                        etaDays={g.first_eta_days ?? g.eta_days} etaLabel="Prazo da 1ª entrega" />
                       <div className="summary__row summary__row--total"><span>{perText(g.frequency_days)}</span><span>{money(g.total_per_delivery_cents)}</span></div>
                     </div>
                   ))}
@@ -218,7 +219,11 @@ export default function Checkout() {
                   <ShippingOptions options={quote.shipping_options!} value={quote.shipping_service_id ?? null}
                     onChange={setService} />
                 )}
-                <div className="summary__row"><span>Frete{quote.zone ? ` (${quote.zone})` : ''}</span><span>{quote.free_shipping_rule ? <>{(quote.shipping_quoted_cents ?? 0) > 0 && <s className="muted">{money(quote.shipping_quoted_cents ?? 0)}</s>} Grátis</> : quote.coupon?.valid && quote.coupon.shipping_discount_cents > 0 ? 'Grátis (cupom)' : money(quote.shipping_cents)}</span></div>
+                {address && (
+                  <FreightRows service={quote.zone} priceCents={quote.shipping_cents}
+                    quotedCents={quote.shipping_quoted_cents} etaDays={quote.eta_days}
+                    note={quote.coupon?.valid && quote.coupon.shipping_discount_cents > 0 ? 'cupom' : undefined} />
+                )}
                 <form className="coupon-row" onSubmit={(e) => { e.preventDefault(); setCoupon(couponInput.trim().toUpperCase()); }}>
                   <input aria-label="Cupom de desconto" placeholder="Cupom de desconto" value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value.toUpperCase())} />
@@ -228,7 +233,6 @@ export default function Checkout() {
                 </form>
                 {quote.coupon && !quote.coupon.valid && <p className="small" style={{ color: 'var(--danger)' }}>{quote.coupon.error}</p>}
                 {quote.coupon?.valid && <p className="small muted">{quote.coupon.description}</p>}
-                {quote.eta_days && <div className="summary__row small muted"><span>Prazo estimado</span><span>{quote.eta_days} dias úteis após a confirmação</span></div>}
                 <div className="summary__row summary__row--total"><span>Total</span><span>{money(quote.total_cents)}</span></div>
                 {creditCents > 0 && (
                   <>

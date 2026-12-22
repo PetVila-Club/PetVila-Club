@@ -114,6 +114,13 @@ export interface FoodQuoteLine {
 export interface FoodGroup {
   frequency_days: number; label: string; sku_ids: number[]; merchandise_cents: number; shipping_cents: number;
   total_per_delivery_cents: number; shipping_quoted_cents: number | null; free_shipping_rule: string; zone: string | null; eta_days: number | null;
+  /** Prazo da 1ª entrega em dias úteis: separação (e fornecedor, se houver) + transportadora. */
+  first_eta_days?: number | null;
+}
+/** Frete no checkout da assinatura: o box sai grátis (cotação só para mostrar riscada); a ração é cobrada. */
+export interface SubscriptionShipping {
+  box: { quoted_cents: number | null; service: string; eta_days: number };
+  food: { quoted_cents: number; shipping_cents: number; service: string; eta_days: number | null; problem: string } | null;
 }
 export interface FoodQuote {
   groups?: FoodGroup[];

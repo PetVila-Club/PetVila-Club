@@ -363,6 +363,39 @@ def delivery_days_view(request):
     return Response(data)
 
 
+@api_view(["POST"])
+@authentication_classes([OptionalJWTAuthentication])
+@permission_classes([permissions.AllowAny])
+def subscription_shipping_view(request):
+    """Frete e prazo no checkout da assinatura: {plan, cep, food?: {sku_id, quantity}}.
+
+    O box é grátis e devolve a cotação para aparecer riscada; a ração devolve o frete que será cobrado.
+    """
+    from apps.catalog.models import SKU
+    from apps.orders.delivery import cep_digits
+    from apps.plans.models import Plan
+
+    from .box_shipping import box_shipping, food_shipping
+
+    plan = Plan.objects.filter(code=request.data.get("plan") or "", is_active=True).first()
+    cep = cep_digits(str(request.data.get("cep") or ""))
+    if plan is None or len(cep) != 8:
+        return Response({"detail": "Informe o plano e o CEP."}, status=400)
+    food = request.data.get("food")
+    food_data = None
+    if isinstance(food, dict):
+        try:
+            sku_id, quantity = int(food.get("sku_id") or 0), int(food.get("quantity") or 1)
+        except (TypeError, ValueError):
+            sku_id, quantity = 0, 0
+        sku = SKU.objects.select_related("product").filter(pk=sku_id, is_active=True,
+                                                           product__is_recurring_food=True).first()
+        # Ração que saiu do ar não derruba o frete do box: volta sem o bloco dela.
+        if sku is not None and sku.price_cents and 1 <= quantity <= 10:
+            food_data = food_shipping(cep, sku, quantity)
+    return Response({"box": box_shipping(cep, plan), "food": food_data})
+
+
 @api_view(["GET"])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])

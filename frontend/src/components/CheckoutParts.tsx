@@ -251,3 +251,30 @@ export function ShippingOptions({ options, value, onChange }: {
     </fieldset>
   );
 }
+
+/**
+ * Frete no resumo: quando sai grátis, mostra riscado quanto custaria (cotação real para o CEP) e, sempre que
+ * houver, o prazo em dias úteis. Sem cotação, fica só "Grátis": nunca riscamos um valor inventado.
+ */
+export function FreightRows({ label = 'Frete', service, priceCents, quotedCents, etaDays, etaLabel = 'Prazo de entrega', note }: {
+  label?: string; service?: string | null; priceCents: number; quotedCents?: number | null;
+  etaDays?: number | null; etaLabel?: string; note?: string;
+}) {
+  const quoted = quotedCents ?? 0;
+  return (
+    <>
+      <div className="summary__row">
+        <span>{label}{service ? ` (${service})` : ''}</span>
+        <span>
+          {priceCents < quoted && <><s className="muted" aria-label={`De ${money(quoted)}`}>{money(quoted)}</s>{' '}</>}
+          {priceCents > 0 ? money(priceCents) : <strong className="freight-free">Grátis{note ? ` (${note})` : ''}</strong>}
+        </span>
+      </div>
+      {etaDays ? (
+        <div className="summary__row small muted">
+          <span>{etaLabel}</span><span>até {etaDays} {etaDays === 1 ? 'dia útil' : 'dias úteis'} após o pagamento</span>
+        </div>
+      ) : null}
+    </>
+  );
+}
