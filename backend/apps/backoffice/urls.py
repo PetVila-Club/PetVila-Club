@@ -7,7 +7,7 @@ from apps.marketing import crm_admin
 from apps.notifications import admin_api as emails
 from apps.subscriptions import admin_api as club_admission
 
-from . import food_admin, api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
+from . import box_split_admin, food_admin, api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -122,6 +122,9 @@ urlpatterns = [
     path("incidents/<int:pk>/<str:verb>/", fulfillment.incident_action, name="admin-incident-action"),
     path("fiscal/<int:pk>/", fulfillment.fiscal_detail, name="admin-fiscal-detail"),
     path("fiscal/<int:pk>/danfe-simplificada/", fiscal_admin.fiscal_danfe_label, name="admin-fiscal-danfe-label"),
+    path("fiscal/<int:pk>/rateio/", box_split_admin.fiscal_split_preview, name="admin-fiscal-split-preview"),
+    path("fiscal-box-split/", box_split_admin.fiscal_box_split, name="admin-fiscal-box-split"),
+    path("fiscal-references/", box_split_admin.fiscal_reference, name="admin-fiscal-reference"),
     path("fiscal/<int:pk>/<str:verb>/", fiscal_admin.fiscal_action, name="admin-fiscal-action"),
     path("kits/<int:pk>/", fulfillment.kit_detail, name="admin-kit-detail"),
     path("kit-lines/<int:pk>/remove/", fulfillment.kit_line_remove, name="admin-kit-line-remove"),

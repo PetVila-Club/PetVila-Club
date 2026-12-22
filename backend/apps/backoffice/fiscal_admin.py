@@ -1,4 +1,4 @@
-"""NF-e no /admin: regras fiscais e conexão com a Focus NFe (Integrações) e emitir/atualizar/cancelar na Expedição."""
+"""NF-e no /admin: regras fiscais e conexão com a Focus NFe (Configurações › Fiscal) e emitir/atualizar/cancelar na Expedição."""
 
 from __future__ import annotations
 

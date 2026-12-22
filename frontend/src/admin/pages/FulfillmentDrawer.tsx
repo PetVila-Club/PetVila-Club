@@ -9,7 +9,7 @@ import { FiscalEditor, IncidentsPanel, ReturnForm, type FiscalRow, type Incident
 
 type Customer = { name: string; email: string; phone: string };
 type ShipmentDetail = {
-  id: number; number: string; reference: string; kind_label: string; status: string; status_label: string;
+  id: number; number: string; reference: string; kind: string; kind_label: string; status: string; status_label: string;
   customer: Customer; shipping_address: Record<string, string>; order_id: number | null; resend_of: number | null;
   carrier: string; service: string; tracking_code: string; tracking_url: string; checked_by: string | null;
   created_at: string; shipped_at: string | null; delivered_at: string | null;
@@ -78,7 +78,7 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
     {s.checked_by && <p className="adm-muted">Última conferência: {s.checked_by}</p>}
     <section><h4>Documento fiscal</h4>
       {!s.fiscal_ready && <div className="adm-callout adm-callout--warn">{s.fiscal_reason} A separação pode continuar; o envio aguarda a liberação fiscal.</div>}
-      {s.fiscal_documents.map((d) => <FiscalEditor key={d.id} doc={d} canEdit={s.can_fiscal} canIssue={s.can_issue_fiscal} canPrint={s.can_print} onChange={onChange} />)}
+      {s.fiscal_documents.map((d) => <FiscalEditor key={d.id} doc={d} isBox={s.kind === 'kit'} canEdit={s.can_fiscal} canIssue={s.can_issue_fiscal} canPrint={s.can_print} onChange={onChange} />)}
       {!s.fiscal_ready && !s.can_fiscal && !s.can_issue_fiscal && <p className="adm-muted">O financeiro registra a autorização da nota antes da expedição.</p>}
     </section>
     {s.label.package && <BoxPackageInfo pkg={s.label.package} />}
