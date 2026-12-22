@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  adminApi, type PriceProposalData, type ProductPricingList, type ProductPricingRow, type ProductSimulation, useAdminApi,
+  adminApi, type MemberShippingContext, type PriceProposalData, type ProductPricingList, type ProductPricingRow, type ProductSimulation, useAdminApi,
 } from '../api';
 import { Badge, Btn, Card, Drawer, ErrorBox, Field, fmt, Kpi, Loading, MoneyInput, PageHeader, useAction, useAdmin } from '../ui';
 import { MemberDiscountCard } from './MemberDiscount';
@@ -24,8 +24,31 @@ function Margin({ v, target }: { v: number | null | undefined; target: number })
   return tone ? <Badge tone={tone}>{fmt.pct(v)}</Badge> : <span className="adm-cell-sub">{fmt.pct(v)}</span>;
 }
 
+const FREIGHT_SOURCE = {
+  orders: 'média dos pedidos pagos dos últimos 90 dias', reserve: 'frete de reserva, até haver 5 pedidos pagos',
+  limit: 'o limite da regra, até haver 5 pedidos pagos', simulated: 'simulação',
+};
+const units = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
+
+/** Regra e frete usados na conta do assinante, com aviso quando a regra está desligada. */
+function FreightRules({ ctx }: { ctx: MemberShippingContext }) {
+  return (
+    <>
+      {ctx.rules.map((r) => (
+        <div key={r.id ?? 'sim'} className="adm-cell-sub">
+          {r.name && <><strong>{r.name}</strong> {!r.live && <Badge tone="warn">desligada</Badge>} · </>}
+          frete por pedido: <strong>{fmt.money(r.shipping_cents)}</strong> ({FREIGHT_SOURCE[r.source]})
+          {r.min_merchandise_cents > 0 && <> · pedido a partir de {fmt.money(r.min_merchandise_cents)}</>}
+          {!r.members_only && <> · vale também para quem não assina</>}
+        </div>
+      ))}
+      {ctx.registered_cents > 0 && <div className="adm-cell-sub">Custos já tem {fmt.money(ctx.registered_cents)} de frete por pedido; aqui só entra o que passar disso.</div>}
+    </>
+  );
+}
+
 export default function ProductPricing() {
-  const [filters, setFilters] = useState({ q: '', category: '', brand: '', supplier: '', level: '', inactive: '1', payment_method: 'CREDIT_CARD', box: '' });
+  const [filters, setFilters] = useState({ q: '', category: '', brand: '', supplier: '', level: '', inactive: '1', payment_method: 'CREDIT_CARD', box: '', shipping_rule: '', items_per_order: '' });
   const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v)).toString();
   const { data, error, reload, loading } = useAdminApi<ProductPricingList>(`/admin/pricing/products/?${qs}`);
   const proposals = useAdminApi<PriceProposalData[]>('/admin/pricing/proposals/');
@@ -54,6 +77,32 @@ export default function ProductPricing() {
 
           <ProposalsCard list={proposals.data ?? []} onChanged={refresh} />
 
+          <Card className="adm-section" title="Assinante com frete grátis"
+            subtitle="Quanto sobra quando o assinante compra avulso e a PetVila paga o frete. O frete do pedido é dividido pelos produtos do pedido. Mudar aqui só muda a conta; as regras ficam em Configurações › Frete.">
+            <div className="adm-form">
+              <Field label="Regra de frete grátis" hint="Usada só nesta conta."><select value={filters.shipping_rule} onChange={(e) => set('shipping_rule', e.target.value)}>
+                <option value="">{data.member_shipping.options.some((o) => o.live) ? 'As que estão ligadas' : 'Automática (nenhuma ligada)'}</option>
+                {data.member_shipping.options.map((o) => <option key={o.id} value={o.id}>{o.name}{o.live ? '' : ' (desligada)'}</option>)}
+              </select></Field>
+              <Field label="Produtos por pedido" hint={filters.items_per_order ? 'Simulação: divide também os outros custos por pedido da lista.' : data.items_per_order_note}>
+                <select value={filters.items_per_order} onChange={(e) => set('items_per_order', e.target.value)}>
+                  <option value="">Média real</option>{[1, 2, 3, 4, 5, 6, 8, 10].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select></Field>
+            </div>
+            <div style={{ marginTop: '0.6rem' }}>
+              {data.member_shipping.rules.length ? <>
+                <FreightRules ctx={data.member_shipping} />
+                <div style={{ marginTop: '0.5rem' }}>
+                  {data.summary.member_shipping_loss > 0
+                    ? <><Badge tone="danger">{fmt.num(data.summary.member_shipping_loss)} com prejuízo</Badge> dos {fmt.num(data.summary.skus)} produtos da lista, no pedido médio. <Btn size="sm" variant="ghost" onClick={() => set('level', 'member_shipping_loss')}>Ver só eles</Btn></>
+                    : <Badge tone="ok">Nenhum produto com prejuízo no pedido médio</Badge>}
+                </div></>
+                : <div className="adm-cell-sub">Nenhuma regra de frete grátis vale para o assinante. Escolha uma regra para simular, ou crie em Configurações › Frete.</div>}
+              {data.member_shipping.rules.length > 0 && !data.member_shipping.live && (
+                <div className="adm-callout adm-callout--warn" style={{ marginTop: '0.5rem' }}>Esta regra está desligada: hoje o assinante paga o frete. A conta mostra como fica se você ligar.</div>)}
+            </div>
+          </Card>
+
           <Card className="adm-section" flush title="Produtos"
             subtitle={`Custos por pedido divididos por ${String(data.items_per_order).replace('.', ',')} produto(s) por pedido (${data.items_per_order_note}).`}>
             <div className="adm-row" style={{ padding: '0.8rem 1rem', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -71,6 +120,7 @@ export default function ProductPricing() {
               <select value={filters.level} onChange={(e) => set('level', e.target.value)} aria-label="Situação">
                 <option value="">Todas as situações</option><option value="warn">Abaixo da meta ou crítico</option><option value="danger">Só críticos</option>
                 <option value="below_cost">Preço abaixo do custo</option><option value="nodata">Sem custo cadastrado</option>
+                <option value="member_shipping_loss">Prejuízo com frete grátis</option>
               </select>
               <select value={filters.box} onChange={(e) => set('box', e.target.value)} aria-label="Boxes">
                 <option value="">Todos os produtos</option><option value="1">Produtos dos boxes</option>
@@ -85,7 +135,7 @@ export default function ProductPricing() {
             <div className="adm-table-wrap">
               <table className="adm-table">
                 <thead><tr>
-                  <th>Produto</th><th className="r">Custo</th><th className="r">Público</th><th className="r">Membro</th><th className="r">Promoção</th>
+                  <th>Produto</th><th className="r">Custo</th><th className="r">Público</th><th className="r">Membro</th><th className="r">Membro c/ frete grátis</th><th className="r">Promoção</th>
                   <th className="r">Meta</th><th className="r">Preço p/ meta</th><th>Situação</th><th />
                 </tr></thead>
                 <tbody>
@@ -100,6 +150,11 @@ export default function ProductPricing() {
                       <td className="r">{r.member_price_cents ? <>{fmt.money(r.member_price_cents)}<div><Margin v={r.margins.member?.contribution} target={r.min_bp} /></div></> : <span className="adm-cell-sub">—</span>}
                         {data.member_discount_bp !== null && !r.member_price_auto && <div className="adm-cell-sub">à mão</div>}
                         {!!r.member_limited_by && <div className="adm-cell-sub">desconto limitado</div>}</td>
+                      <td className="r">{r.member_shipping ? <>{fmt.money(r.member_shipping.average.contribution_cents)}
+                        <div><Margin v={r.member_shipping.average.contribution} target={r.min_bp} /></div>
+                        <div className="adm-cell-sub">frete −{fmt.money(r.member_shipping.average.shipping_cents)}</div>
+                        {r.member_shipping.smallest.contribution_cents < r.member_shipping.average.contribution_cents
+                          && <div className="adm-cell-sub">{r.member_shipping.smallest.order_units === 1 ? 'sozinho no pedido' : 'menor pedido'}: {fmt.money(r.member_shipping.smallest.contribution_cents)}</div>}</> : <span className="adm-cell-sub">—</span>}</td>
                       <td className="r">{r.promo_price_cents ? <>{fmt.money(r.promo_price_cents)}<div>{r.promo_active ? <Badge tone="info">valendo</Badge> : <span className="adm-cell-sub">fora do período</span>} <Margin v={r.margins.promo?.contribution} target={r.min_bp} /></div></> : <span className="adm-cell-sub">—</span>}</td>
                       <td className="r">{fmt.pct(r.target_bp / 10000, 0)}<div className="adm-cell-sub">{r.target_source === 'category' ? 'da categoria' : 'padrão'}</div></td>
                       <td className="r">{fmt.money(r.suggested_price_cents)}{r.floor_price_cents && <div className="adm-cell-sub">mín. {fmt.money(r.floor_price_cents)}</div>}</td>
@@ -112,14 +167,14 @@ export default function ProductPricing() {
                       <td className="r"><Btn size="sm" onClick={() => setSim(r)}>Simular</Btn></td>
                     </tr>
                   ))}
-                  {!data.rows.length && <tr><td colSpan={9} className="adm-cell-sub">Nenhum produto com esses filtros.</td></tr>}
+                  {!data.rows.length && <tr><td colSpan={10} className="adm-cell-sub">Nenhum produto com esses filtros.</td></tr>}
                 </tbody>
               </table>
             </div>
           </Card>
         </div>
       )}
-      <SimulateDrawer row={sim} paymentMethod={filters.payment_method} onClose={() => setSim(null)} onSaved={() => { setSim(null); refresh(); }} />
+      <SimulateDrawer row={sim} paymentMethod={filters.payment_method} shippingRule={filters.shipping_rule} itemsPerOrder={filters.items_per_order} onClose={() => setSim(null)} onSaved={() => { setSim(null); refresh(); }} />
       {data && <TargetsDrawer open={targetsOpen} data={data} onClose={() => setTargetsOpen(false)} onSaved={() => { setTargetsOpen(false); reload(); }} />}
     </div>
   );
@@ -212,10 +267,13 @@ function toLocal(iso: string | null | undefined) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function SimulateDrawer({ row, paymentMethod, onClose, onSaved }: { row: ProductPricingRow | null; paymentMethod: string; onClose: () => void; onSaved: () => void }) {
+function SimulateDrawer({ row, paymentMethod, shippingRule, itemsPerOrder, onClose, onSaved }: { row: ProductPricingRow | null; paymentMethod: string;
+  shippingRule: string; itemsPerOrder: string; onClose: () => void; onSaved: () => void }) {
   const { busy, run } = useAction();
   const [vals, setVals] = useState<Vals | null>(null);
   const [cost, setCost] = useState<number | null>(null);
+  const [freight, setFreight] = useState<number | null>(null);
+  const [perOrder, setPerOrder] = useState('');
   const [sim, setSim] = useState<ProductSimulation | null>(null);
   const [reason, setReason] = useState('');
   const [submit, setSubmit] = useState(true);
@@ -227,8 +285,10 @@ function SimulateDrawer({ row, paymentMethod, onClose, onSaved }: { row: Product
     setVals({ price_cents: row.price_cents, member_price_cents: row.member_price_cents, promo_price_cents: row.promo_price_cents,
       min_price_cents: row.min_price_cents, promo_starts_at: row.promo_starts_at, promo_ends_at: row.promo_ends_at });
     setCost(row.cost_cents); setReason(''); setSim(null); setAllowLoss(false); setLossReason('');
+    setFreight(null); setPerOrder(itemsPerOrder);
   }
-  const body = useMemo(() => vals && ({ ...vals, cost_cents: cost, payment_method: paymentMethod, allow_loss: allowLoss }), [vals, cost, paymentMethod, allowLoss]);
+  const body = useMemo(() => vals && ({ ...vals, cost_cents: cost, payment_method: paymentMethod, allow_loss: allowLoss,
+    shipping_rule: shippingRule, shipping_cents: freight, items_per_order: perOrder || null }), [vals, cost, paymentMethod, allowLoss, shippingRule, freight, perOrder]);
   const loss = !!sim?.below_cost?.length;
   useEffect(() => {
     if (!row || !body) return;
@@ -302,6 +362,31 @@ function SimulateDrawer({ row, paymentMethod, onClose, onSaved }: { row: Product
                   </tbody>
                 </table>
               </div>
+              <h4 style={{ margin: '1.1rem 0 0.3rem' }}>Assinante com frete grátis</h4>
+              <div className="adm-form" style={{ marginBottom: '0.6rem' }}>
+                <Field label="Frete do pedido (simulação)" hint="Vazio usa o frete da regra."><MoneyInput value={freight} onChange={setFreight} /></Field>
+                <Field label="Produtos no pedido (simulação)" hint={`Agora: ${units(sim.items_per_order)}. Vale para a simulação toda.`}>
+                  <select value={perOrder} onChange={(e) => setPerOrder(e.target.value)}>
+                    <option value="">Média real</option>{[1, 2, 3, 4, 5, 6, 8, 10].map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select></Field>
+              </div>
+              <FreightRules ctx={sim.member_shipping} />
+              {!sim.member_shipping_points.length ? <p className="adm-note">{sim.cost_cents ? 'Sem regra de frete grátis para o assinante. Digite um frete para simular.' : 'Cadastre o custo para ver a margem.'}</p> : (
+                <div className="adm-table-wrap" style={{ marginTop: '0.5rem' }}>
+                  <table className="adm-table">
+                    <thead><tr><th>Por unidade</th>{sim.member_shipping_points.map((p) => <th key={p.key} className="r">{p.label}</th>)}</tr></thead>
+                    <tbody>
+                      <tr><td>Preço</td>{sim.member_shipping_points.map((p) => <td key={p.key} className="r">{fmt.money(p.price_cents)}</td>)}</tr>
+                      {([['average', 'Sobra no pedido médio'], ['smallest', 'Sobra no menor pedido com frete grátis']] as const).map(([k, label]) => (
+                        <tr key={k} className="is-total"><td>{label}</td>{sim.member_shipping_points.map((p) => (
+                          <td key={p.key} className="r">{fmt.money(p[k].contribution_cents)}<div><Margin v={p[k].contribution} target={sim.targets.min_bp} /></div>
+                            <div className="adm-cell-sub">frete −{fmt.money(p[k].shipping_cents)} · {units(p[k].order_units)} un. no pedido</div></td>))}</tr>
+                      ))}
+                      <tr><td>Menor preço que mantém a margem mínima (pedido médio)</td>{sim.member_shipping_points.map((p) => <td key={p.key} className="r">{fmt.money(p.min_price_cents)}</td>)}</tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
               {sim.points[0]?.breakdown.missing.length > 0 && <p className="adm-note">Custos não cadastrados: {sim.points[0].breakdown.missing.join(', ')}.</p>}
             </>
           )}

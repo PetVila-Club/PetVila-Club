@@ -736,6 +736,18 @@ export type PlanPricingDetail = {
 };
 
 // Precificação de produtos (Financeiro, etapa 4)
+/** Parte do frete grátis do assinante que cabe a uma unidade, e a margem que sobra. */
+export type MemberShippingScenario = { shipping_cents: number; contribution_cents: number; contribution: number | null; order_units: number };
+export type MemberShippingMargin = {
+  price_cents: number; rule: string; order_shipping_cents: number;
+  average: MemberShippingScenario; smallest: MemberShippingScenario; min_price_cents: number | null;
+};
+export type MemberShippingContext = {
+  /** false = nenhuma regra ligada: a conta mostra a regra de membros desligada (ou nada). */
+  live: boolean; registered_cents: number; options: { id: number; name: string; live: boolean }[];
+  rules: { id: number | null; name: string; describe: string; live: boolean; members_only: boolean; min_merchandise_cents: number;
+    max_quote_cents: number | null; shipping_cents: number; source: 'orders' | 'reserve' | 'limit' | 'simulated'; orders: number }[];
+};
 export type ProductPricingRow = {
   id: number; code: string; name: string; product_id: number; category: string; category_id: number; brand: string;
   supplier: string; is_active: boolean; cost_cents: number; price_cents: number | null; member_price_cents: number | null;
@@ -752,6 +764,7 @@ export type ProductPricingRow = {
   purpose?: string; exclusive?: 'box' | 'members' | null;
   /** Produto que entra em algum box: em quais (só informação). */
   box?: { plans: string[] } | null;
+  member_shipping: MemberShippingMargin | null;
 };
 export type ProductPricingList = {
   targets: { target_bp: number; min_bp: number }; items_per_order: number; items_per_order_note: string;
@@ -760,7 +773,9 @@ export type ProductPricingList = {
   /** Desconto fixo de membro em vigor (null = desligado). */
   member_discount_bp: number | null;
   brands: string[]; suppliers: string[];
-  summary: { skus: number; danger: number; warn: number; promo: number; without_cost: number; pending: number; in_boxes?: number; below_cost?: number };
+  summary: { skus: number; danger: number; warn: number; promo: number; without_cost: number; pending: number; in_boxes?: number; below_cost?: number;
+    member_shipping_loss: number };
+  member_shipping: MemberShippingContext;
   rows: ProductPricingRow[];
 };
 export type MemberDiscountData = {
@@ -781,6 +796,8 @@ export type ProductSimulation = {
   warnings?: string[];
   /** Preços simulados abaixo do custo: só passam como proposta de venda abaixo do custo, aprovada pelo gestor. */
   below_cost?: { key: string; label: string; price_cents: number }[]; allow_loss?: boolean;
+  member_shipping: MemberShippingContext;
+  member_shipping_points: (MemberShippingMargin & { key: string; label: string })[];
   boxes?: { plan: string; box_price_cents: number | null; box_price_label: string | null; store_total_cents: number | null;
     member_value_pct: number | null; public_total_cents: number | null; shipping_cents: number; avulso_total_cents: number | null; value_pct: number | null }[];
 };
