@@ -12,9 +12,11 @@ import { useCart } from '../lib/cart';
 import { money, SIZE_LABEL } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { offPct, PromoPrice } from '../components/PromoPrice';
+import { useMemberPricing } from '../lib/memberPricing';
 import './product.css';
 
 export default function ProductPage() {
+  const memberPricing = useMemberPricing();
   const { slug } = useParams();
   const { data: product, loading, error } = useApi<Product>(`/catalog/products/${slug}/`);
   const [skuId, setSkuId] = useState<number | null>(null);
@@ -88,7 +90,7 @@ export default function ProductPage() {
           {sku && membersLocked && (
             <p className="pdp__price">
               <span className="price">{money(sku.member_price_cents ?? sku.list_price_cents)}</span>
-              <span className="badge badge--brand">Preço de membro</span>
+              {memberPricing && <span className="badge badge--brand">Preço de membro</span>}
             </p>
           )}
           {sku && !boxOnly && !membersLocked && !promo && (
@@ -125,7 +127,7 @@ export default function ProductPage() {
           {membersLocked ? (
             <div className="pdp__excl">
               <p className="pdp__excl-title">Exclusivo para membros do Club</p>
-              <p>Só quem é membro do Club leva este produto. Assine um box e ele fica liberado para você, com preço de membro na loja toda.</p>
+              <p>Só quem é membro do Club leva este produto. Assine um box e ele fica liberado para você{memberPricing ? ', com preço de membro na loja toda' : ''}.</p>
               <div className="btn-row">
                 <Link to="/club" className="btn vila-button">Torne-se membro</Link>
                 {!user && <Link to={`/entrar?next=${encodeURIComponent(`/loja/${product.slug}`)}`} className="btn btn--ghost">Já sou membro</Link>}

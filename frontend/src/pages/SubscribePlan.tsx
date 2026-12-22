@@ -14,6 +14,7 @@ import { PageHero } from '../components/PageHero';
 import { DeliveryDayPicker } from '../components/DeliveryDay';
 import { JoinVila } from '../components/JoinVila';
 import { CLUB_CLOSED_CODES, fetchClubStatus, statusFor, useClubStatus, type ClubStatus } from '../lib/club';
+import { useMemberPricing } from '../lib/memberPricing';
 import './subscribe.css';
 
 interface FoodOption { product: Product; sku: SKU; list: number; member: number }
@@ -30,6 +31,7 @@ function foodOptions(products: Product[]): FoodOption[] {
 }
 
 export default function SubscribePlan() {
+  const memberPricing = useMemberPricing();
   const { code } = useParams();
   const [params] = useSearchParams();
   const { user, loading: authLoading } = useAuth();
@@ -260,7 +262,7 @@ export default function SubscribePlan() {
             <fieldset className="sub-food">
               <legend>Quer incluir ração na assinatura?</legend>
               <p className="field__hint">
-                A ração chega todo mês junto com o Club, com <strong>preço de assinante e desconto de recorrência</strong>. Mantemos marca, fórmula e
+                A ração chega todo mês junto com o Club, com <strong>{memberPricing ? 'preço de assinante e desconto de recorrência' : 'desconto de recorrência'}</strong>. Mantemos marca, fórmula e
                 quantidade escolhidas; nunca trocamos sem falar com você. Dá para pausar a ração sem mexer no kit.
               </p>
               <div className="choice-grid">
@@ -297,7 +299,7 @@ export default function SubscribePlan() {
               <legend>Itens do seu carrinho</legend>
               <label className="check">
                 <input type="checkbox" checked={takeCart} disabled={!cartReady} onChange={(e) => setTakeCart(e.target.checked)} />
-                <span>Levar junto, já com preço de membro{cartQuote.club_savings_cents > 0 ? ` (economia de ${money(cartQuote.club_savings_cents)})` : ''}</span>
+                <span>Levar junto{memberPricing ? ', já com preço de membro' : ''}{cartQuote.club_savings_cents > 0 ? ` (economia de ${money(cartQuote.club_savings_cents)})` : ''}</span>
               </label>
               <ul className="list">
                 {cartQuote.lines.map((l) => (
@@ -331,13 +333,13 @@ export default function SubscribePlan() {
             <div className="summary__row"><span>Frete do box</span><span>{offer.shipping_cents ? money(offer.shipping_cents) : 'Grátis'}</span></div>
             <div className="summary__row"><span>Cães selecionados</span><span>{selected.length}</span></div>
             {deliveryDay && <div className="summary__row"><span>Dia de receber</span><span>todo dia {deliveryDay}</span></div>}
-            {food && <div className="summary__row"><span>Ração: {foodQty} × {food.product.name} <span className="muted">(preço de assinante)</span></span><span>{money(foodTotal)}/mês</span></div>}
+            {food && <div className="summary__row"><span>Ração: {foodQty} × {food.product.name}{memberPricing && <span className="muted"> (preço de assinante)</span>}</span><span>{money(foodTotal)}/mês</span></div>}
             <div className="summary__row summary__row--total"><span>{hasDiscount && discountMonths > 0 ? (discountMonths === 1 ? 'Primeira mensalidade' : `Mensalidade nos ${discountMonths} primeiros meses`) : 'Total mensal'}</span><span>{money(monthly)}</span></div>
             {hasDiscount && discountMonths > 0 && <div className="summary__row small"><span>Depois</span><span>{money((fullBoxPrice + offer.shipping_cents) * selected.length + foodTotal)}/mês</span></div>}
             {food && <p className="small muted">Frete da ração calculado para o seu CEP.</p>}
             {withCart && cartQuote && (
               <>
-                <div className="summary__row"><span>Itens do carrinho com preço de membro</span><span>{money(cartQuote.member_merchandise_cents)}</span></div>
+                <div className="summary__row"><span>Itens do carrinho{memberPricing ? ' com preço de membro' : ''}</span><span>{money(cartQuote.member_merchandise_cents)}</span></div>
                 <div className="summary__row small"><span>Frete da compra</span><span>{money(cartQuote.shipping_cents)}</span></div>
                 <div className="summary__row"><strong>Compra avulsa, paga uma vez</strong><strong>{money(cartTotal)}</strong></div>
               </>

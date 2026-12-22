@@ -103,7 +103,7 @@ def test_admin_edits_config_and_disables(seeded, api, auth, staff):
     curador = auth(staff["curador"]).patch("/api/v1/admin/club-advantage/", {"enabled": False}, format="json")
     assert curador.status_code == 403
     gestor.patch("/api/v1/admin/club-advantage/", {"enabled": False}, format="json")
-    assert _public(api) == {"enabled": False}
+    assert _public(api) == {"enabled": False, "member_price_enabled": True}
 
 
 def test_cart_shows_member_shipping_and_price_savings(auth, tutor, fake_me):  # noqa: F811
