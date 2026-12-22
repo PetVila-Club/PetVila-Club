@@ -645,6 +645,11 @@ def on_cycle_paid(payment) -> None:
             if sub.kind == Subscription.Kind.KIT and (sub.commitment_months or 0) > 1 and sub.commitment_ends_on is None:
                 sub.commitment_ends_on = commitment_end(cycle.billing_date or date.today(), sub.commitment_months)
         sub.next_billing_date = next_billing_after(sub, cycle.billing_date or date.today())
+        if sub.delivery_day and cycle.number == 1:
+            # o aviso abaixo já sai com a 2ª cobrança alinhada ao dia escolhido (realign_after_first grava no Asaas)
+            from .delivery_day import aligned_second_billing
+
+            sub.next_billing_date = aligned_second_billing(sub) or sub.next_billing_date
         sub.save(update_fields=["status", "started_at", "next_billing_date", "commitment_ends_on", "card_refused_at",
                                 "updated_at"])
         log_event(sub, "cycle_paid", cycle=cycle.code)

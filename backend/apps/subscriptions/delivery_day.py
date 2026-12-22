@@ -312,6 +312,21 @@ def first_billing(sub: Subscription, today: date | None = None) -> date:
     return max(today, schedule(delivery, sub.kind, transit)["billing_on"])
 
 
+def aligned_second_billing(sub: Subscription, today: date | None = None) -> date | None:
+    """Vencimento da 2ª cobrança, já alinhado ao dia escolhido (o mesmo que `realign_after_first` grava no Asaas).
+
+    Serve para o aviso do 1º pagamento já mostrar a data certa, sem esperar o Asaas responder.
+    """
+    if not sub.delivery_day or not ships_now(sub.kind):
+        return None
+    if sub.accepted_terms.get("realigned"):
+        return date.fromisoformat(sub.accepted_terms["realigned"])
+    transit = sub.delivery_transit_days if sub.delivery_transit_days is not None else reserve_transit_days()
+    step = months_step(sub.kind, sub.frequency_days)
+    delivery = next_month_delivery(sub.delivery_day, sub.kind, transit, today=_purchase_date(sub), months=step)
+    return max((today or date.today()) + timedelta(days=1), schedule(delivery, sub.kind, transit)["billing_on"])
+
+
 def realign_after_first(sub: Subscription) -> str:
     """Depois da 1ª cobrança (paga no checkout), a próxima vence alinhada ao dia escolhido do mês seguinte.
 
@@ -333,7 +348,7 @@ def realign_after_first(sub: Subscription) -> str:
     transit = sub.delivery_transit_days if sub.delivery_transit_days is not None else reserve_transit_days()
     step = months_step(sub.kind, sub.frequency_days)
     delivery = next_month_delivery(sub.delivery_day, sub.kind, transit, today=_purchase_date(sub), months=step)
-    billing = max(date.today() + timedelta(days=1), schedule(delivery, sub.kind, transit)["billing_on"])
+    billing = aligned_second_billing(sub)
     client = get_client()
     moved = ""
     try:

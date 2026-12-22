@@ -111,6 +111,31 @@ def options_for(shipment: Shipment) -> list[shipping.ShippingOption]:
         raise DomainError(f"Melhor Envio: {exc.message}", status_code=502) from exc
 
 
+def promised_option(shipment: Shipment, options: list[shipping.ShippingOption]) -> shipping.ShippingOption | None:
+    """Assinatura com dia de receber: o frete que cumpre o prazo usado na previsão ao cliente.
+
+    A previsão foi feita com o prazo da opção mais barata do dia da assinatura (Subscription.delivery_transit_days).
+    Na etiqueta vale a mais barata que chega nesse prazo; se nenhuma chega, a mais rápida. Sem previsão, None.
+    """
+    cycle = shipment.cycle if shipment.cycle_id else None
+    promised = getattr(getattr(cycle, "subscription", None), "delivery_transit_days", None)
+    if not promised or not getattr(cycle.subscription, "delivery_day", None) or not options:
+        return None
+    timed = [o for o in options if o.eta_days]
+    fitting = [o for o in timed if o.eta_days <= promised]
+    if fitting:
+        return fitting[0]  # options já vêm da mais barata para a mais cara
+    return min(timed, key=lambda o: (o.eta_days, o.price_cents)) if timed else None
+
+
+def default_service_id(shipment: Shipment, options: list[shipping.ShippingOption]) -> int | None:
+    """Serviço que a etiqueta usa quando ninguém escolheu outro."""
+    if shipment.label_service_id:
+        return shipment.label_service_id
+    promised = promised_option(shipment, options)
+    return promised.id if promised else None
+
+
 def _recipient(shipment: Shipment) -> dict:
     a = shipment.shipping_address or {}
     user = shipment.user
@@ -330,7 +355,7 @@ def _buy_label(shipment: Shipment, *, actor, service_id=None, system: bool = Fal
             if mode == "blocked":
                 raise DomainError(key, code="fiscal_blocked")
             options = options_for(shipment)
-            wanted = service_id or shipment.label_service_id
+            wanted = service_id or default_service_id(shipment, options)
             option = shipping.pick(options, wanted)
             if option is None:
                 raise DomainError("O Melhor Envio não tem transportadora disponível para este CEP.")
