@@ -52,3 +52,24 @@ def test_store_knows_right_away(api, auth, staff, sku, calculator):
     data = api.get(ADVANTAGE).json()
     assert data["enabled"] is calculator and data["member_price_enabled"] is False
     assert not data.get("highlights")
+
+
+def test_switch_during_calculation_is_not_cached_in_the_wrong_state(seeded, monkeypatch):
+    from apps.backoffice import club_advantage
+    from apps.core.models import OperationalSetting
+
+    def switch(value):
+        OperationalSetting.objects.update_or_create(key="subscriber_price_enabled", defaults={"value": value})
+
+    real = club_advantage.department_discounts
+
+    def slow():
+        switch(True)  # alguém liga a chave enquanto a resposta "desligada" está sendo montada
+        return real()
+
+    switch(False)
+    monkeypatch.setattr(club_advantage, "department_discounts", slow)
+    club_advantage.cached_public_payload()
+    monkeypatch.setattr(club_advantage, "department_discounts", real)
+    switch(False)
+    assert club_advantage.cached_public_payload()["member_price_enabled"] is False

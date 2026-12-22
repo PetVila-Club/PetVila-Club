@@ -259,10 +259,13 @@ def _cache_key(member_price: bool) -> str:
 
 def cached_public_payload() -> dict:
     # A chave do preço de membro entra na chave do cache: ligar ou desligar vale na hora, em todos os processos.
-    key = _cache_key(bool(get_setting("subscriber_price_enabled")))
+    member_price = bool(get_setting("subscriber_price_enabled"))
+    key = _cache_key(member_price)
     data = cache.get(key)
     if data is None:
         data = public_payload()
+        if data["member_price_enabled"] != member_price:
+            return data  # trocaram a chave durante a conta: não guarda a resposta no estado errado
         cache.set(key, data, CACHE_SECONDS)
     return data
 
