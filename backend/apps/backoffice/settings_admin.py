@@ -593,6 +593,8 @@ def composition_stock(request, pk: int):
         data = box_stock.composition_stock(comp)
     months = body.get("commitment_months") or request.query_params.get("commitment_months")
     data["finance"] = composition_panel(comp.plan, data, commitment_months=int(months) if months else None)
+    if data["fill"]:
+        data["fill"].pop("picks")
     not_archived = comp.status != "archived"
     data["can_edit"] = has_role(request.user, Roles.GESTOR, Roles.CURADOR) and not_archived
     data["can_edit_budget"] = has_role(request.user, Roles.GESTOR, Roles.FINANCEIRO) and not_archived

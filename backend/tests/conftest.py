@@ -5,12 +5,17 @@ from rest_framework.test import APIClient
 
 
 @pytest.fixture(autouse=True)
-def _settings(settings):
+def _settings(settings, monkeypatch):
     settings.ASAAS_WEBHOOK_TOKEN = "test-webhook-token"
     settings.PAYMENTS_FAKE_MODE = True
     # Os testes antigos de assinatura pagam a 1ª mensalidade na fatura; os do checkout de cartão do Asaas ligam isto.
     settings.ASAAS_CARD_CHECKOUT = False
     settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_CLASSES": []}
+    # Composição pelo valor na loja (ligada por padrão): os testes antigos cobrem a quantidade fixa por vaga, que
+    # continua valendo com a regra desligada. Os da regra nova ligam de volta (tests/test_box_value_fill.py).
+    from apps.backoffice import box_price_rule
+
+    monkeypatch.setitem(box_price_rule.DEFAULT, "fill_by_value", False)
     # login e renovação têm limite próprio por minuto (escopo "auth"); zera o contador entre testes
     from django.core.cache import cache
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from django.db import transaction
 from django.utils import timezone
 
-from apps.catalog.models import SKU, Category
+from apps.catalog.models import BOX_PURPOSES, SKU, Category
 from apps.core.exceptions import DomainError
 from apps.core.models import OperationalAlert
 from apps.core.services import Roles, audit, get_setting, has_role, raise_alert, require_role
@@ -14,7 +14,7 @@ from apps.inventory.models import StockLevel
 from apps.plans.models import KitModel
 from apps.subscriptions.models import Cycle, Subscription
 
-from . import engine
+from . import engine, value_fill
 from .models import CycleKit, KitLine
 
 
@@ -62,8 +62,11 @@ def generate_kit(cycle: Cycle, *, actor=None, regenerate: bool = False) -> Cycle
         raise DomainError(f"{plan.name} não tem composição publicada.")
     models = list(KitModel.objects.filter(plan=plan, status=KitModel.Status.ACTIVE))
     dog_hist, house_hist = _history(cycle)
+    from apps.backoffice.box_price_rule import fill_limits
+
     result = engine.suggest(profile=profile, composition=composition, kit_models=models, history_dog=dog_hist,
-                            history_household=house_hist, stock=_stock_map(), max_cost_cents=plan.max_cost_cents)
+                            history_household=house_hist, stock=_stock_map(), max_cost_cents=plan.max_cost_cents,
+                            limits=fill_limits(plan))
 
     review = list(result["review"])
     missing = dog.missing_required_fields()
@@ -124,6 +127,49 @@ def kit_plan(kit: CycleKit):
     return kit.cycle.plan or kit.cycle.subscription.plan
 
 
+def by_value(kit: CycleKit) -> bool:
+    """Kit montado pelo valor na loja? Vale a regra do dia em que ele foi sugerido, não a de hoje."""
+    return (kit.trace or {}).get("mode") == "value"
+
+
+def kit_value(kit: CycleKit, *, lines=None, limits_by_plan: dict | None = None) -> dict:
+    """Quanto os itens do kit custam avulso na loja e quanto o box precisa valer (preço do Mensal publicado).
+
+    Kit fechado usa os preços e a meta da época; os demais, os de hoje. `lines` e `limits_by_plan` evitam repetir
+    consultas em listas."""
+    closed = kit.status == CycleKit.Status.CLOSED
+    total = 0
+    for line in lines if lines is not None else kit.active_lines.select_related("sku"):
+        unit = (line.unit_public_cents or 0) if closed and line.prices_frozen_at else value_fill.sku_price(line.sku)
+        total += unit * line.quantity
+    target = None
+    if by_value(kit):
+        from apps.backoffice.box_price_rule import fill_limits
+
+        limits, plan = None, kit_plan(kit)
+        if not closed:
+            cache = limits_by_plan if limits_by_plan is not None else {}
+            if plan.pk not in cache:
+                cache[plan.pk] = fill_limits(plan)
+            limits = cache[plan.pk]
+        target = limits.target_cents if limits else (kit.trace.get("value") or {}).get("target_cents")
+    return {"value_cents": total, "target_cents": target,
+            "missing_cents": max(0, target - total) if target is not None else None}
+
+
+def refresh_value_review(kit: CycleKit) -> None:
+    """Depois de trocar, incluir ou tirar item: atualiza o aviso de valor na loja e a situação do kit em sugestão."""
+    if not by_value(kit) or kit.status not in (CycleKit.Status.SUGGESTED, CycleKit.Status.NEEDS_REVIEW):
+        return
+    value = kit_value(kit)
+    reasons = [r for r in kit.review_reasons if not r.startswith(value_fill.REASON_PREFIX)]
+    if value["missing_cents"]:
+        reasons.append(value_fill.short_reason(value["value_cents"], value["target_cents"]))
+    kit.review_reasons = reasons
+    kit.status = CycleKit.Status.NEEDS_REVIEW if reasons else CycleKit.Status.SUGGESTED
+    kit.save(update_fields=["review_reasons", "status", "updated_at"])
+
+
 def validate_kit(kit: CycleKit) -> list[str]:
     errors = []
     missing = kit.dog.missing_required_fields()
@@ -144,7 +190,10 @@ def validate_kit(kit: CycleKit) -> list[str]:
         got = sum(line.quantity for line in lines
                   if line.slot_id == comp_line.pk or (line.slot_id is None and comp_line.category_id
                                                        and line.category_id == comp_line.category_id))
-        if got != comp_line.quantity:
+        if by_value(kit):
+            if got < 1 and comp_line.quantity > 0:
+                errors.append(f"{comp_line.display_name}: a caixa precisa de pelo menos um item desta vaga.")
+        elif got != comp_line.quantity:
             errors.append(f"{comp_line.display_name}: {got} de {comp_line.quantity} unidade(s). Nenhuma redução pode ser silenciosa.")
     return errors
 
@@ -162,6 +211,10 @@ def approve_kit(kit: CycleKit, *, actor, note: str = "") -> CycleKit:
         raise DomainError("Aprovação bloqueada: " + " ".join(errors), code="kit_invalid")
     if kit.status == CycleKit.Status.NEEDS_REVIEW and not note.strip():
         raise DomainError("Kit com exceção exige justificativa na aprovação.")
+    value = kit_value(kit)
+    if value["missing_cents"] and not note.strip():
+        raise DomainError(value_fill.short_reason(value["value_cents"], value["target_cents"])
+                          + ". Para aprovar assim mesmo, escreva a justificativa.", code="kit_below_store_value")
     plan = kit_plan(kit)
     cost = kit_cost_cents(kit)
     if plan.max_cost_cents and cost > plan.max_cost_cents:
@@ -226,9 +279,60 @@ def substitute_line(line: KitLine, new_sku: SKU, *, actor, justification: str) -
         sync_kit_shipment_lines(kit)
         kit.snapshot = build_snapshot(kit)
         kit.save(update_fields=["snapshot", "updated_at"])
+    refresh_value_review(kit)
     audit(actor, "kit_line_substituted", kit, reason=justification,
           changes={"from": line.sku.code, "to": new_sku.code, "quantity": line.quantity})
     return new_line
+
+
+def _editable_kit(kit_id: int) -> CycleKit:
+    kit = CycleKit.objects.select_for_update().get(pk=kit_id)
+    if kit.status not in (CycleKit.Status.SUGGESTED, CycleKit.Status.NEEDS_REVIEW):
+        raise DomainError("Só dá para incluir ou tirar item antes da aprovação do kit. Depois, use a troca de item.")
+    if not by_value(kit):
+        raise DomainError("Este kit segue a quantidade fixa de cada vaga: use a troca de item ou gere nova sugestão.")
+    return kit
+
+
+@transaction.atomic
+def add_kit_item(kit: CycleKit, slot_id: int, sku: SKU, *, actor) -> KitLine:
+    """Inclui um item no kit montado pelo valor, em uma das vagas do box."""
+    require_role(actor, Roles.CURADOR, Roles.OPERACAO, Roles.GESTOR)
+    kit = _editable_kit(kit.pk)
+    slot = next((line for line in kit.composition.ordered_lines() if line.pk == slot_id), None)
+    if slot is None:
+        raise DomainError("Vaga não encontrada neste box.")
+    if sku.product.category_id not in slot.matching_category_ids() or sku.purpose not in BOX_PURPOSES:
+        raise DomainError("O produto não pode entrar nesta vaga do box.")
+    if kit.active_lines.filter(sku=sku).exists():
+        raise DomainError("Este produto já está no kit.")
+    compat = engine.check_compatibility(sku, kit.profile_version.data)
+    if compat.status != "ok":
+        raise DomainError(f"Inclusão bloqueada: {sku.display_name} {compat.reason}.", code="incompatible")
+    if _stock_map().get(sku.pk, 0) < 1:
+        raise DomainError(f"{sku.display_name} está sem estoque disponível.")
+    line = KitLine.objects.create(kit=kit, category_id=sku.product.category_id, slot=slot, sku=sku, quantity=1,
+                                  unit_cost_cents=sku.cost_cents, decided_by=actor)
+    refresh_value_review(kit)
+    audit(actor, "kit_item_added", kit, changes={"sku": sku.code})
+    return line
+
+
+@transaction.atomic
+def remove_kit_item(line: KitLine, *, actor) -> None:
+    """Tira um item do kit montado pelo valor. Cada vaga fica com pelo menos um."""
+    require_role(actor, Roles.CURADOR, Roles.OPERACAO, Roles.GESTOR)
+    kit = _editable_kit(line.kit_id)
+    line = KitLine.objects.select_for_update().get(pk=line.pk)
+    if line.status != KitLine.Status.ACTIVE:
+        raise DomainError("Este item já não está no kit.")
+    if not kit.active_lines.filter(slot_id=line.slot_id).exclude(pk=line.pk).exists():
+        raise DomainError("É o único item desta vaga: troque por outro em vez de tirar.")
+    line.status = KitLine.Status.REMOVED
+    line.decided_by = actor
+    line.save(update_fields=["status", "decided_by"])
+    refresh_value_review(kit)
+    audit(actor, "kit_item_removed", kit, changes={"sku": line.sku.code})
 
 
 def build_snapshot(kit: CycleKit) -> dict:

@@ -316,7 +316,9 @@ def fiscal_detail(request, pk: int):
 def kit_detail(request, pk: int):
     from apps.curation.engine import check_compatibility
     from apps.curation.models import CycleKit, KitLine
-    from apps.curation.services import _slot_categories, kit_cost_cents, kit_plan
+    from apps.catalog.models import BOX_PURPOSES
+    from apps.curation import value_fill
+    from apps.curation.services import _slot_categories, by_value, kit_cost_cents, kit_plan, kit_value
 
     require_role(request.user, *CURATION, Roles.ATENDIMENTO)
     kit = get_object_or_404(CycleKit.objects.select_related("dog", "cycle__subscription__user", "profile_version"), pk=pk)
@@ -329,7 +331,9 @@ def kit_detail(request, pk: int):
                "category": line.category.name, "sku_code": line.sku.code, "name": line.sku.display_name,
                "quantity": line.quantity, "unit_cost_cents": line.unit_cost_cents or line.sku.cost_cents,
                "replaces": line.replaces.sku.code if line.replaces_id else None, "justification": line.justification,
-               "decided_by": _name(line.decided_by) if line.decided_by_id else None, "candidates": []}
+               "decided_by": _name(line.decided_by) if line.decided_by_id else None, "candidates": [],
+               "slot_id": line.slot_id, "price_cents": (line.unit_public_cents if line.prices_frozen_at
+                                                        else value_fill.sku_price(line.sku)) or 0}
         compat = check_compatibility(line.sku, profile)
         row["compat"] = "ok" if compat.status == "ok" else compat.reason
         if can_swap and line.status == KitLine.Status.ACTIVE:
@@ -339,15 +343,57 @@ def kit_detail(request, pk: int):
                 c = check_compatibility(sku, profile)
                 if c.status == "ok":
                     row["candidates"].append({"id": sku.pk, "code": sku.code, "name": sku.display_name,
-                                              "cost_cents": sku.cost_cents, "available": stock.get(sku.pk, 0)})
+                                              "cost_cents": sku.cost_cents, "available": stock.get(sku.pk, 0),
+                                              "price_cents": value_fill.sku_price(sku)})
         lines.append(row)
+    # Kit montado pelo valor, ainda em sugestão: dá para incluir ou tirar itens até chegar ao valor do box.
+    can_edit_items = can_swap and by_value(kit) and kit.status in ("suggested", "needs_review")
+    slots = []
+    if can_edit_items:
+        in_kit = {line.sku_id for line in kit.active_lines}
+        for slot in kit.composition.ordered_lines():
+            options = [sku for sku in SKU.objects.filter(is_active=True, product__is_active=True, purpose__in=BOX_PURPOSES,
+                                                         product__category_id__in=slot.matching_category_ids())
+                       .exclude(pk__in=in_kit).select_related("product").order_by("product__name")[:80]
+                       if stock.get(sku.pk, 0) > 0 and check_compatibility(sku, profile).status == "ok"]
+            slots.append({"id": slot.pk, "label": slot.display_name, "items": sum(1 for r in lines if r["slot_id"] == slot.pk
+                                                                                  and r["status"] == "active"),
+                          "options": [{"id": s.pk, "code": s.code, "name": s.display_name, "cost_cents": s.cost_cents,
+                                       "available": stock.get(s.pk, 0), "price_cents": value_fill.sku_price(s)}
+                                      for s in options]})
     plan = kit_plan(kit)
     return Response({"id": kit.pk, "code": kit.cycle.code, "status": kit.status, "status_label": kit.get_status_display(),
                      "dog": kit.dog.name, "customer": _name(kit.cycle.subscription.user), "plan": plan.name if plan else "",
                      "cost_cents": kit_cost_cents(kit), "max_cost_cents": plan.max_cost_cents if plan else None,
                      "review_reasons": kit.review_reasons, "profile": profile, "lines": lines, "can_swap": can_swap,
+                     "value": kit_value(kit), "can_edit_items": can_edit_items, "slots": slots,
                      "archived": kit.archived_at is not None, "can_archive": board_cleanup.can_archive(kit),
                      "can_delete": has_role(request.user, Roles.GESTOR)})
+
+
+@api_view(["POST"])
+def kit_item_add(request, pk: int):
+    from apps.curation.models import CycleKit
+    from apps.curation.services import add_kit_item
+
+    require_role(request.user, *CURATION)
+    kit = get_object_or_404(CycleKit, pk=pk)
+    try:
+        slot_id, sku_id = int(request.data.get("slot_id")), int(request.data.get("sku_id"))
+    except (TypeError, ValueError) as exc:
+        raise DomainError("Escolha a vaga e o produto.") from exc
+    add_kit_item(kit, slot_id, get_object_or_404(SKU.objects.select_related("product"), pk=sku_id), actor=request.user)
+    return Response({"ok": True})
+
+
+@api_view(["POST"])
+def kit_line_remove(request, pk: int):
+    from apps.curation.models import KitLine
+    from apps.curation.services import remove_kit_item
+
+    require_role(request.user, *CURATION)
+    remove_kit_item(get_object_or_404(KitLine, pk=pk), actor=request.user)
+    return Response({"ok": True})
 
 
 class SwapInput(serializers.Serializer):

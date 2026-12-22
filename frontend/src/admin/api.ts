@@ -355,7 +355,17 @@ export interface BoxStockSummary {
   composition_id: number; version: number; boxes_possible: number; bottleneck: string | null;
   estimated_cost_cents: number | null; from_stock: boolean; lines_without_product: string[];
   items_weight_g: number | null; lines_without_weight: string[];
+  fill?: { target_cents: number; status: BoxFill['status']; empty_slots: string[]; boxes_limit_reached: boolean } | null;
 }
+/** Box montado pelo valor na loja (22/12/2026): itens até a soma chegar ao preço do Mensal. null = quantidade por vaga. */
+export interface BoxFill {
+  target_cents: number; max_value_cents: number; max_cost_cents: number | null; max_items: number;
+  status: 'ok' | 'empty_slot' | 'short' | 'over_cost' | 'over_value'; empty_slots: string[];
+  boxes_possible: number; boxes_limit_reached: boolean;
+  example: { value_cents: number; cost_cents: number;
+    items: { line: string; sku_id: number; name: string; cost_cents: number; price_cents: number; purpose: string }[] };
+}
+export interface KitValue { value_cents: number; target_cents: number | null; missing_cents: number | null }
 export interface BoxStockProduct {
   sku_id: number; code: string; name: string; category: string; available: number; reserved: number;
   cost_cents: number; price_cents: number | null; chosen: boolean; profile_ready: boolean;
@@ -363,7 +373,7 @@ export interface BoxStockProduct {
 export interface BoxStockLine {
   line_id: number; label: string; quantity: number; categories: string[]; products: BoxStockProduct[]; chosen: number[];
   in_stock: number; units_available: number; boxes_possible: number | null;
-  cost_basis: 'chosen' | 'stock' | 'catalog' | 'none'; unit_cost_cents: number | null; cost_cents: number | null;
+  cost_basis: 'chosen' | 'stock' | 'catalog' | 'none' | 'value'; unit_cost_cents: number | null; cost_cents: number | null;
   chosen_out_of_stock: string[];
   budget_cents: number | null; planned: Record<string, number>; planned_units: number;
   planned_unit_cost_cents: number | null; planned_cost_cents: number | null;
@@ -417,7 +427,7 @@ export interface BoxStock {
   composition_id: number; version: number; status: string; plan_id: number; plan: string; max_cost_cents: number | null;
   lines: BoxStockLine[]; boxes_possible: number; bottleneck: string | null; estimated_cost_cents: number | null;
   lines_without_product: string[]; from_stock: boolean; can_edit: boolean; can_edit_budget?: boolean;
-  finance?: CompositionPanel; preview?: boolean;
+  finance?: CompositionPanel; preview?: boolean; fill?: BoxFill | null;
 }
 
 export interface OrderCard {
@@ -428,7 +438,7 @@ export interface OrderCard {
 }
 export interface KitCard {
   id: number; code: string; status: string; status_label: string; dog: string; customer: string; plan: string;
-  plan_code: string; cost_cents: number; max_cost_cents: number | null; review_reasons: string[];
+  plan_code: string; cost_cents: number; max_cost_cents: number | null; review_reasons: string[]; value?: KitValue;
   lines: { sku_code: string; name: string; quantity: number }[]; created_at: string;
   archived: boolean; can_archive: boolean;
   ship_on?: string | null; expected_delivery_on?: string | null;
@@ -900,9 +910,11 @@ export interface PlanMonth {
   modality?: { label: string; price_cents: number | null } | null;
 }
 
-/** Regra de preço dos boxes: preço = soma dos itens na loja − desconto do box (21/12/2026). */
+/** Regra dos boxes: os itens valem na loja o preço do Mensal; prazo maior tem desconto (21 e 22/12/2026). */
 export interface PriceRule {
   discount_bp: Record<'1' | '3' | '6' | '12', number>; excellent_extra_bp: number; min_contribution_cents: number; max_purchase_bp: number;
+  /** Composição pelo valor: ligada, folga acima do preço e máximo de itens por caixa. */
+  fill_by_value: boolean; fill_max_over_bp: number; fill_max_items: number;
 }
 export interface PlanPriceRuleModality {
   commitment_months: number; label: string; discount_bp: number; suggested_cents: number; current_cents: number | null;
@@ -914,5 +926,5 @@ export interface PlanPriceRule {
   lines?: { label: string; quantity: number; products: number; cost: AdvantageRange; public: AdvantageRange }[];
   exclusive_box_products: string[]; modalities: PlanPriceRuleModality[]; mensal_cents: number | null;
   budget_cents: number | null; store_value_needed_cents: number | null; cost_reduction_needed_cents: number | null;
-  closes: boolean | null; alerts: { level: string; text: string }[];
+  by_value?: boolean; closes: boolean | null; alerts: { level: string; text: string }[];
 }

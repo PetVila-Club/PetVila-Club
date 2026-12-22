@@ -34,7 +34,7 @@ def target_margin_bp() -> int:
 def composition_costs(plan) -> dict:
     """Custo dos produtos do box: kits reais montados e estimativa pela composição publicada, a partir do estoque."""
     from apps.curation.models import KitLine
-    from apps.plans.box_stock import composition_stock
+    from apps.plans.box_stock import composition_stock, fill_ranges
 
     rows = (KitLine.objects.filter(kit__status="closed", status="active", kit__cycle__plan_id=plan.pk)
             .values("kit_id", "unit_cost_cents", "quantity"))
@@ -52,10 +52,17 @@ def composition_costs(plan) -> dict:
     stock_view = None
     if comp:
         stock_view = composition_stock(comp)
+        fill = stock_view["fill"]
+        per_box = {}
+        if fill:
+            unit_costs = {r["sku_id"]: r["cost_cents"] for ls in stock_view["lines"] for r in ls["products"]}
+            box_cost, per_box, _ = fill_ranges(fill, unit_costs.get)
         for ls in stock_view["lines"]:
             qty = ls["quantity"]
             # Base do custo: escolhidos com estoque > produtos em estoque > cadastro (sem estoque).
-            if ls["cost_basis"] == "chosen":
+            if fill:
+                pool = [r for r in ls["products"] if r["sku_id"] in ls["basis_sku_ids"]] if qty else []
+            elif ls["cost_basis"] == "chosen":
                 pool = [r for r in ls["products"] if r["chosen"] and r["available"] > 0]
             elif ls["cost_basis"] == "stock":
                 pool = [r for r in ls["products"] if r["available"] > 0]
@@ -70,13 +77,21 @@ def composition_costs(plan) -> dict:
                    "options": [{"sku_id": r["sku_id"], "code": r["code"], "name": r["name"], "cost_cents": r["cost_cents"],
                                 "available": r["available"], "chosen": r["chosen"]}
                                for r in sorted(ls["products"], key=lambda r: (r["available"] <= 0, r["cost_cents"]))][:40]}
-            if costs:
+            if fill:
+                rng = per_box.get(ls["line_id"]) or {}
+                row.update({f"{k}_cents": rng.get(k) for k in ("min", "avg", "max")})
+                if qty and not rng:
+                    missing.append(ls["label"])
+            elif costs:
                 cmin += row["min_cents"]
                 cavg += row["avg_cents"]
                 cmax += row["max_cents"]
             elif qty:
                 missing.append(ls["label"])
             lines.append(row)
+        if fill:
+            cmin, cavg, cmax = (box_cost[k] if box_cost else 0 for k in ("min", "avg", "max"))
+            missing += fill["empty_slots"]
     estimate = {"version": comp.version if comp else None, "lines": lines, "min_cents": cmin, "avg_cents": cavg,
                 "max_cents": cmax, "lines_without_cost": missing,
                 "boxes_possible": stock_view["boxes_possible"] if stock_view else 0,

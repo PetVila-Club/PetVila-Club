@@ -83,7 +83,7 @@ def box_value(plan, *, price_cents: int | None = None, commitment_months: int | 
     direto. `overrides` troca o preço de SKUs ({sku_id: {"price_cents", "member_price_cents"}}) para simular o preço
     de um produto. `stock` reaproveita um retrato do estoque; `shipping` reaproveita o frete do avulso.
     """
-    from apps.plans.box_stock import composition_stock
+    from apps.plans.box_stock import composition_stock, fill_ranges
 
     overrides = overrides or {}
     if price_cents and not commitment_months:
@@ -93,9 +93,12 @@ def box_value(plan, *, price_cents: int | None = None, commitment_months: int | 
     price = base["price_cents"] if base else None
     comp = plan.current_composition()
     data = stock if stock is not None else (composition_stock(comp) if comp else None)
+    fill = (data or {}).get("fill")
     lines, member_total, public_total, missing, skus = [], 0, 0, [], {}
     for ls in (data or {}).get("lines", []):
         qty = ls["quantity"]
+        if fill:
+            break
         basis = set(ls.get("basis_sku_ids") or [])
         priced = []
         for r in ls["products"]:
@@ -118,6 +121,25 @@ def box_value(plan, *, price_cents: int | None = None, commitment_months: int | 
                       "store_cents": unit_member * qty if unit_member is not None else None,
                       "public_cents": unit_public * qty if unit_public is not None else None,
                       "cost_basis": ls["cost_basis"]})
+    if fill:
+        # Box montado pelo valor: média das caixas que o estoque monta, vaga a vaga (já com todos os itens dela).
+        rows = {r["sku_id"]: {**r, **overrides.get(r["sku_id"], {})} for ls in data["lines"] for r in ls["products"]}
+        comparable = {k: (store_price(r), public_price(r)) for k, r in rows.items()}
+        comparable = {k: v if all(v) else (None, None) for k, v in comparable.items()}
+        members, by_member, _ = fill_ranges(fill, lambda k: comparable[k][0])
+        publics, by_public, _ = fill_ranges(fill, lambda k: comparable[k][1])
+        member_total, public_total = (members or {}).get("avg", 0), (publics or {}).get("avg", 0)
+        for ls in (x for x in data["lines"] if x["quantity"]):
+            m, p = (by_member.get(ls["line_id"]) or {}).get("avg"), (by_public.get(ls["line_id"]) or {}).get("avg")
+            if m is None:
+                missing.append(ls["label"])
+            lines.append({"label": ls["label"], "quantity": 1, "products": len(ls["basis_sku_ids"]),
+                          "unit_store_cents": m, "unit_public_cents": p, "store_cents": m, "public_cents": p,
+                          "cost_basis": ls["cost_basis"]})
+            for k in ls["basis_sku_ids"]:
+                if comparable[k][0]:
+                    skus[k] = {"name": rows[k]["name"], "store_cents": comparable[k][0], "public_cents": comparable[k][1]}
+        missing += fill["empty_slots"]
     ship = shipping if shipping is not None else avulso_shipping()
     avulso = (public_total + ship["cents"]) if public_total else None
     return {

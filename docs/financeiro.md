@@ -175,13 +175,34 @@ produto marcado, meta ou unidade digitada (prévia, sem gravar). Código: `apps/
   boxes acima do orçamento e abaixo da meta de economia. Margens sempre sobre os totais, nunca média de percentuais.
 - Mês sem boxes fechados: simulação com N boxes (padrão 30) da composição atual (planejada ou estimada).
 
+### Composição do box pelo valor na loja (Felipe, 22/12/2026)
+
+O box não tem quantidade fixa de itens: a curadoria põe itens até a soma deles, comprados avulso na loja, chegar ao preço
+do box no Mensal. No Mensal empata; nas outras modalidades vale o desconto da regra, com o mesmo conteúdo.
+
+- Liga, desliga e ajusta em **Financeiro › Preço dos boxes › Regra dos boxes** (mesma tela e mesmo setting
+  `box_price_rule`): `fill_by_value` (ligado), folga acima do preço (`fill_max_over_bp`, 10%) e máximo de itens por caixa
+  (`fill_max_items`, 7). Desligado, volta a quantidade de cada vaga.
+- Entra pelo menos um item de cada vaga, sem repetir produto. O custo máximo é calculado: o que ainda deixa a trava por caixa na
+  modalidade à venda mais barata (ou o teto do box, se for menor). Entre as caixas possíveis vence a melhor para o cão, depois a
+  mais variada e, por fim, a de menor custo. Código: `apps/curation/value_fill.py`.
+- Preço contado: o que um visitante paga hoje (promoção vigente conta pelo preço promocional). Exclusivo do box e exclusivo
+  para membros podem entrar, mas não somam.
+- Não chegou ao valor, passou da folga ou do custo: o kit vai para "Exige revisão" dizendo quanto falta. Em "Ver e trocar
+  itens" dá para incluir, tirar e trocar; aprovar abaixo do valor pede justificativa.
+- Com a regra ligada, o "Preço pela regra" parte do Mensal publicado (não da soma dos itens), e custo, valor na loja e margem
+  dos boxes saem da média das caixas que o estoque monta (até 60). Kit sugerido antes da regra segue a conferência antiga.
+
 ### Regra de preço dos boxes (Felipe, 21/12/2026)
+
+Com a composição pelo valor desligada, o preço sugerido sai da soma dos itens, como abaixo.
+
 
 Preço do box = soma dos preços públicos dos itens do box × (1 − desconto da modalidade), sem acumular descontos.
 Mensal 0% (sem fidelidade, pode empatar com o site), Trimestral 5%, Semestral 10%, Anual 15%. Os preços de plano cadastrados
 antes não são âncora. Código: `apps/backoffice/box_price_rule.py` (setting `box_price_rule`).
 
-- Editável em **Financeiro › Preço dos boxes › Regra de preço** (gestor e financeiro, auditado): desconto de cada
+- Editável em **Financeiro › Preço dos boxes › Regra dos boxes** (gestor e financeiro, auditado): desconto de cada
   modalidade sobre a loja (0/5/10/15%, não pode cair com o prazo), faixa Excelente (+5 pontos), trava por caixa (R$ 10 após custos
   variáveis, na modalidade com mais desconto) e teto de compra (custo ≤ 50% do preço público).
 - Card "Preço pela regra" de cada box: soma dos itens na loja, custo, preço sugerido por modalidade (maior valor

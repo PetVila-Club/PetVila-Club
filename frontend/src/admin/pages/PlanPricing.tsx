@@ -39,7 +39,7 @@ export default function PlanPricing() {
       <PageHeader title="Precificação de assinaturas"
         subtitle="Quanto cada box custa, quanto sobra em cada modalidade e qual preço entrega a meta. Nada aqui muda o preço publicado: para usar um preço, crie uma oferta em rascunho, que o gestor aprova e publica."
         actions={data && <span className="adm-row" style={{ gap: '0.4rem' }}>
-          <Btn variant="primary" onClick={() => setRuleOpen(true)}>Regra de preço</Btn>
+          <Btn variant="primary" onClick={() => setRuleOpen(true)}>Regra dos boxes</Btn>
           <Btn onClick={() => setTargetOpen(true)}>Meta de margem: {fmt.pct(data.target_margin_bp / 10000, 0)}</Btn></span>} />
       {error && <ErrorBox error={error} retry={reload} />}
       {!data ? <Loading /> : (
@@ -461,7 +461,7 @@ function AdvantageCard({ a, selected }: { a: BoxAdvantage; selected: number }) {
             background: m.level.tone === 'danger' ? 'var(--a-danger, #b42318)' : m.level.tone === 'warn' ? 'var(--a-warn, #b54708)' : '#3B674B' }} />
         </div>
         <div className="adm-row" style={{ justifyContent: 'space-between' }}>
-          <span className="adm-cell-sub">Meta do {m.label}: {fmt.pct(target, 0)} (desconto da Regra de preço) · Excelente a partir de {fmt.pct(bands.excellent_bp / 10000, 0)}</span>
+          <span className="adm-cell-sub">Meta do {m.label}: {fmt.pct(target, 0)} (desconto da Regra dos boxes) · Excelente a partir de {fmt.pct(bands.excellent_bp / 10000, 0)}</span>
           <Badge tone={pub.pct !== null && pub.pct >= target ? 'ok' : 'warn'}>{pub.pct !== null && pub.pct >= target ? 'Meta atingida' : 'Abaixo da meta'}</Badge>
         </div>
       </div>
@@ -612,18 +612,20 @@ function RuleCard({ r, onOffer }: { r: PlanPriceRule; onOffer: (prices: Record<n
   const rule = r.rule;
   return (
     <Card className="adm-section" title="Preço pela regra"
-      subtitle={`Preço do box = soma dos itens na loja − desconto da modalidade (Mensal ${fmt.pct(rule.discount_bp['1'] / 10000, 0)}, Trimestral ${fmt.pct(rule.discount_bp['3'] / 10000, 0)}, Semestral ${fmt.pct(rule.discount_bp['6'] / 10000, 0)}, Anual ${fmt.pct(rule.discount_bp['12'] / 10000, 0)}). Nada muda até você publicar uma oferta.`}
+      subtitle={r.by_value
+        ? `O preço do Mensal é o que você publicou, e a curadoria põe itens até a soma deles na loja chegar a ele. Nas outras modalidades, o desconto sai do Mensal (Trimestral ${fmt.pct(rule.discount_bp['3'] / 10000, 0)}, Semestral ${fmt.pct(rule.discount_bp['6'] / 10000, 0)}, Anual ${fmt.pct(rule.discount_bp['12'] / 10000, 1)}). Nada muda até você publicar uma oferta.`
+        : `Preço do box = soma dos itens na loja − desconto da modalidade (Mensal ${fmt.pct(rule.discount_bp['1'] / 10000, 0)}, Trimestral ${fmt.pct(rule.discount_bp['3'] / 10000, 0)}, Semestral ${fmt.pct(rule.discount_bp['6'] / 10000, 0)}, Anual ${fmt.pct(rule.discount_bp['12'] / 10000, 0)}). Nada muda até você publicar uma oferta.`}
       actions={r.modalities.length > 0 && <Btn variant="primary" onClick={() => onOffer(Object.fromEntries(r.modalities.map((m) => [m.commitment_months, m.suggested_cents])))}>Criar oferta com estes preços</Btn>}>
       <div className="adm-grid adm-grid--kpi">
         <Kpi label="Itens do box na loja" value={fmt.money(r.store_value_cents)} hint={r.store_value_range ? `de ${fmt.money(r.store_value_range.min)} a ${fmt.money(r.store_value_range.max)}` : 'média da composição'} />
         <Kpi label="Custo dos itens" value={fmt.money(r.product_cost_cents)} hint={r.budget_cents ? `orçamento ${fmt.money(r.budget_cents)}` : undefined} />
-        <Kpi label="Mensal pela regra" value={fmt.money(r.mensal_cents)} hint={rule.discount_bp['1'] ? `${fmt.pct(rule.discount_bp['1'] / 10000, 0)} abaixo da loja` : 'igual à loja (sem fidelidade)'} />
+        <Kpi label="Mensal pela regra" value={fmt.money(r.mensal_cents)} hint={r.by_value ? 'o publicado hoje' : rule.discount_bp['1'] ? `${fmt.pct(rule.discount_bp['1'] / 10000, 0)} abaixo da loja` : 'igual à loja (sem fidelidade)'} />
         <Kpi label="Trava por caixa" value={r.closes === null ? '—' : r.closes ? 'Fecha' : 'Não fecha'}
           hint={`mínimo ${fmt.money(rule.min_contribution_cents)} após custos variáveis`} tone={r.closes === false ? 'danger' : r.closes ? 'ok' : undefined} />
       </div>
       {r.closes === false && (
         <div className="adm-callout adm-callout--warn" style={{ marginTop: '0.6rem' }}>
-          Para fechar a conta, o box precisa valer {fmt.money(r.store_value_needed_cents)} na loja pelo mesmo custo, ou custar {fmt.money(r.cost_reduction_needed_cents)} a menos.
+          Para fechar a conta, {r.store_value_needed_cents !== null && <>o box precisa valer {fmt.money(r.store_value_needed_cents)} na loja pelo mesmo custo, ou </>}os itens precisam custar {fmt.money(r.cost_reduction_needed_cents)} a menos.
         </div>
       )}
       {r.modalities.length > 0 && (
@@ -654,7 +656,7 @@ function RuleCard({ r, onOffer }: { r: PlanPriceRule; onOffer: (prices: Record<n
       {r.alerts.filter((a) => a.level !== 'warn' || r.closes !== false).map((a) => (
         <div key={a.text} className={`adm-callout${a.level === 'warn' ? ' adm-callout--warn' : ''}`} style={{ marginTop: '0.4rem' }}>{a.text}</div>
       ))}
-      <p className="adm-cell-sub" style={{ margin: '0.6rem 0 0' }}>Os itens saem de Boxes e preços › Montar com o estoque: troque os produtos lá e o preço sugerido acompanha.</p>
+      <p className="adm-cell-sub" style={{ margin: '0.6rem 0 0' }}>Os itens saem de Boxes e preços › Montar com o estoque: {r.by_value ? 'lá você vê uma caixa de exemplo e escolhe quais entram primeiro.' : 'troque os produtos lá e o preço sugerido acompanha.'}</p>
     </Card>
   );
 }
@@ -669,11 +671,25 @@ function RuleDrawer({ open, current, onClose, onSaved }: { open: boolean; curren
   const save = () => run(async () => {
     await adminApi.post('/pricing/plans/', { price_rule: v, reason });
     onSaved();
-  }, 'Regra de preço salva');
+  }, 'Regra dos boxes salva');
   return (
-    <Drawer open={open} title="Regra de preço dos boxes" onClose={onClose}
+    <Drawer open={open} title="Regra dos boxes" onClose={onClose}
       footer={<><Btn onClick={onClose}>Cancelar</Btn><Btn variant="primary" busy={busy} onClick={save}>Salvar regra</Btn></>}>
-      <p className="adm-note">O preço do box sai dos itens: soma dos preços dos itens no site menos o desconto da modalidade, sem acumular. A regra só sugere: preço novo vira oferta em rascunho, que o gestor publica.</p>
+      <p className="adm-note">Uma regra só: os itens do box, comprados avulso na loja, valem pelo menos o preço do Mensal. Quem assina por mais tempo leva a mesma caixa com desconto.</p>
+      <h3>O que vai na caixa</h3>
+      <div className="adm-form">
+        <label className="adm-check" style={{ gridColumn: '1 / -1' }}><input type="checkbox" checked={v.fill_by_value} onChange={(e) => setV({ ...v, fill_by_value: e.target.checked })} />
+          {' '}Pôr itens até chegar ao preço do box (desligado, vale a quantidade fixa de cada vaga)</label>
+        {v.fill_by_value && <>
+          <Field label="Folga acima do preço (%)" hint="Quanto a caixa pode valer a mais que o Mensal, para não dar item de graça.">
+            <input type="number" step="1" min={0} max={100} value={pct(v.fill_max_over_bp)} onChange={(e) => setV({ ...v, fill_max_over_bp: bp(e.target.value) })} />
+          </Field>
+          <Field label="Máximo de itens por caixa" hint="O que cabe na caixa. A quantidade certa a curadoria acha sozinha.">
+            <input type="number" step="1" min={1} max={15} value={v.fill_max_items} onChange={(e) => setV({ ...v, fill_max_items: Math.round(Number(e.target.value)) || 1 })} />
+          </Field>
+        </>}
+      </div>
+      <h3>Preço e margem</h3>
       <div className="adm-form">
         {(['1', '3', '6', '12'] as const).map((m) => (
           <Field key={m} label={`Desconto ${m === '1' ? 'do Mensal' : `de ${m} meses`} (%)`}

@@ -82,13 +82,13 @@ export default function Boards({ kind }: { kind: Kind }) {
   const sel = useSelection(canAct ? filtered.map((c) => c.id) : []);
   const bulk = useBulk();
   const picked = filtered.filter((c) => sel.has(c.id));
-  const kitOver = (k: KitCard) => k.max_cost_cents !== null && k.cost_cents > k.max_cost_cents;
+  const kitOver = (k: KitCard) => !!k.max_cost_cents && k.cost_cents > k.max_cost_cents;
   const bulkPost = async (cards: Card[], path: (c: Card) => string, done: string) => {
     await bulk.run(cards.map((c) => c.id), (id) => adminApi.post(path(cards.find((c) => c.id === id)!), {}), done);
     sel.clear();
     reload();
   };
-  const toApprove = kind === 'curation' ? (picked as KitCard[]).filter((k) => k.status === 'suggested' && !kitOver(k)) : [];
+  const toApprove = kind === 'curation' ? (picked as KitCard[]).filter((k) => k.status === 'suggested' && !kitOver(k) && !k.value?.missing_cents) : [];
   const toClose = kind === 'curation' ? (picked as KitCard[]).filter((k) => k.status === 'approved') : [];
   const toArchive = picked.filter((c) => (archived ? c.archived : c.can_archive && !c.archived));
   const pick = (c: Card) => canAct && <span onClick={(e) => e.stopPropagation()}><SelectBox sel={sel} id={c.id} /></span>;
@@ -124,7 +124,7 @@ export default function Boards({ kind }: { kind: Kind }) {
     }
     if (kind === 'curation') {
       const k = c as KitCard;
-      const over = k.max_cost_cents !== null && k.cost_cents > k.max_cost_cents;
+      const over = !!k.max_cost_cents && k.cost_cents > k.max_cost_cents;
       return (
         <article key={k.id} className="adm-tile">
           <div className="adm-tile__top"><strong>{pick(k)} {k.dog}</strong><Badge>{k.plan}</Badge></div>
@@ -133,13 +133,15 @@ export default function Boards({ kind }: { kind: Kind }) {
           <ul>{k.lines.slice(0, 6).map((l) => <li key={l.sku_code}>{l.quantity}× {l.name}</li>)}{k.lines.length > 6 && <li>+{k.lines.length - 6}</li>}</ul>
           <div className="adm-tile__meta">
             <span className={over ? 'adm-neg' : ''}>custo {fmt.money(k.cost_cents)}{k.max_cost_cents ? ` / teto ${fmt.money(k.max_cost_cents)}` : ''}</span>
+            {k.value?.target_cents != null && <span className={k.value.missing_cents ? 'adm-neg' : ''}
+              title="Soma dos itens comprados avulso na loja / quanto o box precisa valer (preço do Mensal)">na loja {fmt.money(k.value.value_cents)} / mínimo {fmt.money(k.value.target_cents)}</span>}
           </div>
           {k.review_reasons?.length > 0 && <div className="adm-callout adm-callout--warn" style={{ fontSize: '0.78rem', padding: '0.4rem 0.55rem' }}>{k.review_reasons.map((r) => <div key={r} style={{ marginBottom: '0.35rem' }}>{r}</div>)}</div>}
           {canAct && (
             <div className="adm-tile__actions">
               {(k.status === 'suggested' || k.status === 'needs_review') && (
                 <Btn size="sm" variant="primary" busy={busy} onClick={() => {
-                  const needs = k.status === 'needs_review' || over;
+                  const needs = k.status === 'needs_review' || over || !!k.value?.missing_cents;
                   const note = needs ? window.prompt('Justificativa da aprovação (obrigatória neste kit)') : '';
                   if (needs && !note) return;
                   act(`/kits/${k.id}/approve/`, { note }, 'Kit aprovado');

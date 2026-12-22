@@ -8,6 +8,10 @@ escolheu para o box no /admin. A partir disso calcula:
 - o custo estimado do box: média dos escolhidos com estoque; sem escolha, média dos produtos com estoque; sem
   estoque, média do cadastro (sinalizado). É o custo que o Preço dos boxes usa enquanto não há kits fechados.
 
+Composição pelo valor (22/12/2026): com a regra ligada em Financeiro › Preço dos boxes, a quantidade da vaga não conta.
+O retrato monta caixas em sequência com o estoque (`apps.curation.value_fill`): `fill` traz a caixa de exemplo, quantas
+caixas a regra consegue montar e as escolhas de cada uma; custo e peso passam a ser a média dessas caixas.
+
 A baixa de estoque continua onde já estava: a curadoria reserva ao fechar o kit e a expedição dá a saída.
 """
 
@@ -58,6 +62,8 @@ def line_stock(line, *, chosen: list[int] | None = None, planned: dict | None = 
             "available": level.available if level else 0, "reserved": level.reserved if level else 0,
             "cost_cents": sku.cost_cents, "price_cents": sku.price_cents, "weight_g": sku.weight_g,
             "member_price_cents": sku.member_price_cents, "purpose": sku.purpose,
+            "promo_price_cents": sku.promo_price_cents, "promo_active": sku.promo_active(),
+            "category_id": sku.product.category_id,
             "chosen": sku.pk in chosen,
             "profile_ready": not sku.missing_box_data(),
         })
@@ -106,7 +112,92 @@ BASIS_LABEL = {
     "stock": "média dos produtos em estoque",
     "catalog": "sem estoque: média do cadastro",
     "none": "sem produto",
+    "value": "média das caixas montadas pelo valor",
 }
+
+
+def value_fill_view(lines: list[dict], limits) -> dict | None:
+    """Caixas que o estoque de hoje monta pela regra do valor, sem olhar um cão em particular.
+
+    None quando nenhum produto pode entrar: aí o retrato continua pela quantidade de cada vaga."""
+    from apps.curation import value_fill
+    from apps.curation.engine import WEIGHTS
+
+    slots, stock, names = {}, {}, {}
+    for ls in lines:
+        items = []
+        for r in ls["products"]:
+            if r["available"] <= 0 or not r["profile_ready"]:
+                continue
+            stock[r["sku_id"]] = r["available"]
+            names[r["sku_id"]] = r
+            items.append(value_fill.Item(r["sku_id"], value_fill.counted_price(r), r["cost_cents"],
+                                         WEIGHTS["chosen"] if r["chosen"] else 0, r["category_id"]))
+        slots[ls["line_id"]] = items
+    boxes = value_fill.simulate(slots, stock, limits, limit=FILL_LIMIT)
+    example = boxes[0] if boxes else value_fill.fill(slots, limits)
+    if example is None:
+        return None
+    labels = {ls["line_id"]: ls["label"] for ls in lines}
+    empty = [labels[s] for s, items in slots.items() if not items]
+    return {
+        "target_cents": limits.target_cents, "max_value_cents": limits.max_value_cents,
+        "max_cost_cents": limits.max_cost_cents, "max_items": limits.max_items,
+        "status": "ok" if boxes else "empty_slot" if empty else example.status, "empty_slots": empty,
+        "boxes_possible": len(boxes), "boxes_limit_reached": len(boxes) >= FILL_LIMIT,
+        "example": {"value_cents": example.value_cents, "cost_cents": example.cost_cents,
+                    "items": [{"line": labels[s], "sku_id": k, "name": names[k]["name"], "cost_cents": names[k]["cost_cents"],
+                               "price_cents": value_fill.counted_price(names[k]), "purpose": names[k]["purpose"]}
+                              for s, k in example.picks]},
+        "picks": [list(b.picks) for b in (boxes or [example])],
+    }
+
+
+def fill_ranges(fill: dict, unit) -> tuple[dict | None, dict[int, dict | None], set[int]]:
+    """Menor, média e maior soma por caixa de `unit(sku_id)`: total, por vaga e as vagas com item sem valor (None)."""
+    totals: list[int] = []
+    per_line: dict[int, list[int]] = {}
+    missing: set[int] = set()
+    for picks in fill["picks"]:
+        total, by_line = 0, {}
+        for line_id, sku_id in picks:
+            v = unit(sku_id)
+            if v is None:
+                missing.add(line_id)
+                v = 0
+            total += v
+            by_line[line_id] = by_line.get(line_id, 0) + v
+        totals.append(total)
+        for line_id, v in by_line.items():
+            per_line.setdefault(line_id, []).append(v)
+
+    def rng(values):
+        return {"min": min(values), "avg": _round(sum(values) / len(values)), "max": max(values)} if any(values) else None
+
+    return rng(totals), {k: rng(v) for k, v in per_line.items()}, missing
+
+
+def _apply_fill(lines: list[dict], fill: dict) -> None:
+    """Troca, em cada vaga, a base por quantidade pela média das caixas montadas."""
+    rows = {r["sku_id"]: r for ls in lines for r in ls["products"]}
+    _, costs, _ = fill_ranges(fill, lambda k: rows[k]["cost_cents"])
+    _, weights, unweighed = fill_ranges(fill, lambda k: rows[k]["weight_g"])
+    used: dict[int, set[int]] = {}
+    for picks in fill["picks"]:
+        for line_id, sku_id in picks:
+            used.setdefault(line_id, set()).add(sku_id)
+    example = [line_id for line_id, _ in fill["picks"][0]]
+    for ls in lines:
+        pk = ls["line_id"]
+        weight = weights.get(pk)
+        ls.update({"quantity": example.count(pk), "cost_basis": "value" if pk in used else "none",
+                   "basis_sku_ids": sorted(used.get(pk, ())), "unit_cost_cents": None,
+                   "cost_cents": (costs.get(pk) or {}).get("avg"), "unit_weight_g": None,
+                   "weight_g": weight["avg"] if weight and pk not in unweighed else None,
+                   "boxes_possible": None})
+
+
+FILL_LIMIT = 60  # a contagem de caixas possíveis para aqui ("60 ou mais")
 
 
 def composition_stock(composition, *, choices: dict | None = None, planned: dict | None = None,
@@ -127,15 +218,30 @@ def composition_stock(composition, *, choices: dict | None = None, planned: dict
 
     lines = [line_stock(line, chosen=pick(choices, line), planned=pick(planned, line), budget_cents=budget(line))
              for line in composition.ordered_lines()]
+    plan = composition.plan
+    fill = _value_view(plan, lines)
     counted = [line for line in lines if line["quantity"]]
     possible = [line["boxes_possible"] for line in counted]
+    if fill:
+        rows = {r["sku_id"]: r for line in lines for r in line["products"]}
+        avg = fill_ranges(fill, lambda k: rows[k]["cost_cents"])[0]
+        return {
+            "composition_id": composition.pk, "version": composition.version, "status": composition.status,
+            "plan_id": plan.pk, "plan": plan.name, "max_cost_cents": plan.max_cost_cents,
+            "lines": lines, "fill": fill, "boxes_possible": fill["boxes_possible"],
+            "bottleneck": (fill["empty_slots"] or [None])[0],
+            "estimated_cost_cents": avg["avg"] if avg else None,
+            "lines_without_product": [line["label"] for line in lines if not line["products"]],
+            "items_weight_g": sum(line["weight_g"] or 0 for line in counted) or None,
+            "lines_without_weight": [line["label"] for line in counted if line["weight_g"] is None],
+            "from_stock": not fill["empty_slots"], "basis_labels": BASIS_LABEL,
+        }
     cost = sum(line["cost_cents"] or 0 for line in counted)
     missing = [line["label"] for line in counted if line["cost_cents"] is None]
-    plan = composition.plan
     return {
         "composition_id": composition.pk, "version": composition.version, "status": composition.status,
         "plan_id": plan.pk, "plan": plan.name, "max_cost_cents": plan.max_cost_cents,
-        "lines": lines,
+        "lines": lines, "fill": None,
         "boxes_possible": min(possible) if possible else 0,
         "bottleneck": min(counted, key=lambda r: r["boxes_possible"])["label"] if counted else None,
         "estimated_cost_cents": cost if counted and not missing else (cost or None),
@@ -145,6 +251,17 @@ def composition_stock(composition, *, choices: dict | None = None, planned: dict
         "from_stock": all(line["cost_basis"] in ("chosen", "stock") for line in counted) if counted else False,
         "basis_labels": BASIS_LABEL,
     }
+
+
+def _value_view(plan, lines: list[dict]) -> dict | None:
+    from apps.backoffice.box_price_rule import fill_limits
+
+    active = [line for line in lines if line["quantity"]]
+    limits = fill_limits(plan) if active else None
+    fill = value_fill_view(active, limits) if limits else None
+    if fill:
+        _apply_fill(active, fill)
+    return fill
 
 
 def estimated_box_cost(plan) -> int | None:

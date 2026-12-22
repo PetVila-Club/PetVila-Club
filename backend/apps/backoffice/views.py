@@ -669,6 +669,9 @@ def _plan_payload(plan, econ_by_plan: dict) -> dict:
         stock_summary = {k: st[k] for k in ("composition_id", "version", "boxes_possible", "bottleneck",
                                             "estimated_cost_cents", "from_stock", "lines_without_product",
                                             "items_weight_g", "lines_without_weight")}
+        fill = st["fill"]
+        stock_summary["fill"] = {k: fill[k] for k in ("target_cents", "status", "empty_slots", "boxes_limit_reached")} \
+            if fill else None
     return {"id": plan.pk, "code": plan.code, "stock": stock_summary, "name": plan.name, "tagline": plan.tagline, "purpose": plan.purpose,
             "description": plan.description, "max_cost_cents": plan.max_cost_cents, "highlight": plan.highlight,
             "is_active": plan.is_active, "base_item_count": plan.base_item_count,
@@ -925,8 +928,9 @@ def order_cancel_paid(request, pk: int):
 def board_curation(request):
     require_role(request.user, *OPS)
     from apps.curation.models import CycleKit
-    from apps.curation.services import kit_cost_cents, kit_plan
+    from apps.curation.services import kit_cost_cents, kit_plan, kit_value
 
+    limits: dict = {}
     since = timezone.now() - timezone.timedelta(days=60)
     if _archived(request):
         qs = CycleKit.objects.filter(archived_at__isnull=False)
@@ -942,6 +946,7 @@ def board_curation(request):
                     "dog": k.dog.name, "customer": _customer(k.cycle.subscription.user), "plan": plan.name if plan else "",
                     "plan_code": plan.code if plan else "", "cost_cents": kit_cost_cents(k),
                     "max_cost_cents": plan.max_cost_cents if plan else None, "review_reasons": k.review_reasons,
+                    "value": kit_value(k, lines=lines, limits_by_plan=limits),
                     "lines": [{"sku_code": line.sku.code, "name": line.sku.display_name, "quantity": line.quantity}
                               for line in lines],
                     "created_at": k.created_at, "archived": k.archived_at is not None,
