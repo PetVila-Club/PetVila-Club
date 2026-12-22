@@ -9,6 +9,12 @@
   a tela diz quanto de valor na loja a mais (ou de custo a menos) o box precisa.
 - **Teto de compra**: custo de cada produto do box até 50% do preço público dele.
 
+**Composição pelo valor (Felipe, 22/12/2026)**: é a mesma regra lida do outro lado. Com `fill_by_value` ligado, o
+preço do box é o publicado e a curadoria põe itens até a soma deles na loja chegar ao preço do Mensal (dividido por
+1 − desconto do Mensal, que nasce em 0%). O conteúdo é o mesmo em todas as modalidades. A folga acima da meta, o máximo
+de itens e o custo máximo (o que ainda deixa a trava na modalidade à venda com mais desconto) seguram a caixa.
+Desligado, volta a quantidade fixa por vaga.
+
 Preços terminam em ,90 (o maior que não passa da conta). Tudo editável no /admin (Financeiro › Preço dos boxes ›
 Regra de preço), por gestor e financeiro, com auditoria. Nada muda sozinho: preço novo só como oferta em rascunho.
 """
@@ -24,7 +30,9 @@ KEY = "box_price_rule"
 MODALITIES = ("1", "3", "6", "12")
 LABELS = {"1": "Mensal", "3": "Trimestral", "6": "Semestral", "12": "Anual"}
 DEFAULT = {"discount_bp": {"1": 0, "3": 500, "6": 1000, "12": 1500}, "excellent_extra_bp": 500,
-           "min_contribution_cents": 1000, "max_purchase_bp": 5000}
+           "min_contribution_cents": 1000, "max_purchase_bp": 5000,
+           "fill_by_value": True, "fill_max_over_bp": 1000, "fill_max_items": 7}
+NUMBERS = ("excellent_extra_bp", "min_contribution_cents", "max_purchase_bp", "fill_max_over_bp", "fill_max_items")
 
 
 def sold_months(plan) -> list[int]:
@@ -41,15 +49,16 @@ def default_months(plan, rule: dict | None = None) -> int:
 
 def config() -> dict:
     raw = get_setting(KEY, None) or {}
-    out = {"discount_bp": dict(DEFAULT["discount_bp"]), "excellent_extra_bp": DEFAULT["excellent_extra_bp"],
-           "min_contribution_cents": DEFAULT["min_contribution_cents"], "max_purchase_bp": DEFAULT["max_purchase_bp"]}
+    out = {**DEFAULT, "discount_bp": dict(DEFAULT["discount_bp"])}
+    if isinstance(raw.get("fill_by_value"), bool):
+        out["fill_by_value"] = raw["fill_by_value"]
     for m, v in (raw.get("discount_bp") or {}).items():
         if str(m) in out["discount_bp"]:
             try:
                 out["discount_bp"][str(m)] = int(v)
             except (TypeError, ValueError):
                 pass
-    for k in ("excellent_extra_bp", "min_contribution_cents", "max_purchase_bp"):
+    for k in NUMBERS:
         try:
             if raw.get(k) is not None:
                 out[k] = int(raw[k])
@@ -72,14 +81,15 @@ def save(data: dict, user) -> dict:
 
     require_role(user, Roles.GESTOR, Roles.FINANCEIRO)
     before = config()
-    after = {"discount_bp": dict(before["discount_bp"]), "excellent_extra_bp": before["excellent_extra_bp"],
-             "min_contribution_cents": before["min_contribution_cents"], "max_purchase_bp": before["max_purchase_bp"]}
+    after = {**before, "discount_bp": dict(before["discount_bp"])}
+    if "fill_by_value" in data:
+        after["fill_by_value"] = bool(data["fill_by_value"])
     try:
         for m, v in (data.get("discount_bp") or {}).items():
             if str(m) not in after["discount_bp"]:
                 raise DomainError("Modalidade inválida (use 1, 3, 6 ou 12 meses).")
             after["discount_bp"][str(m)] = int(v)
-        for k in ("excellent_extra_bp", "min_contribution_cents", "max_purchase_bp"):
+        for k in NUMBERS:
             if k in data:
                 after[k] = int(data[k])
     except (TypeError, ValueError) as exc:
@@ -95,6 +105,10 @@ def save(data: dict, user) -> dict:
         raise DomainError("A trava por caixa não pode ser negativa.")
     if not 0 < after["max_purchase_bp"] <= 10000:
         raise DomainError("O teto de compra precisa ficar entre 0,01% e 100% do preço público.")
+    if not 0 <= after["fill_max_over_bp"] <= 10000:
+        raise DomainError("A folga acima do preço precisa ficar entre 0% e 100%.")
+    if not 1 <= after["fill_max_items"] <= 15:
+        raise DomainError("O máximo de itens por caixa precisa ficar entre 1 e 15.")
     obj, _ = OperationalSetting.objects.update_or_create(
         key=KEY, defaults={"value": after, "description": "Regra de preço dos boxes: desconto por modalidade sobre a "
                                                           "loja, trava por caixa e teto de compra."})
@@ -110,6 +124,34 @@ def price_90(cents: float) -> int:
     return int(math.floor((cents - 90) / 100 + 1e-9) * 100 + 90)
 
 
+def nearest_90(cents: float) -> int:
+    """Preço terminado em ,90 mais próximo (R$ 133,85 vira R$ 133,90)."""
+    return int((cents - 90) / 100 + 0.5) * 100 + 90
+
+
+def fill_limits(plan, rule: dict | None = None):
+    """Limites da composição pelo valor deste box, ou None quando a regra está desligada ou o box não tem preço
+    publicado (aí vale a quantidade de cada vaga)."""
+    from apps.curation.value_fill import Limits
+
+    from .plan_pricing import plan_breakdown
+
+    rule = rule or config()
+    offer = plan.current_offer()
+    mensal = offer.price_for(1) if offer else None
+    if not rule["fill_by_value"] or not mensal:
+        return None
+    target = -(-mensal * 10000 // (10000 - rule["discount_bp"]["1"]))
+    # O conteúdo é o mesmo em todas as modalidades: o custo precisa caber na mais barata à venda.
+    lowest = min([p for m in sold_months(plan) if (p := offer.price_for(m))] or [mensal])
+    b = plan_breakdown(plan, price_cents=lowest, product_cost_cents=0, include_allocation=False)
+    cap = max(0, b["contribution_cents"] - rule["min_contribution_cents"])
+    if plan.max_cost_cents:
+        cap = min(cap, plan.max_cost_cents)
+    return Limits(target_cents=target, max_value_cents=target * (10000 + rule["fill_max_over_bp"]) // 10000,
+                  max_items=rule["fill_max_items"], max_cost_cents=cap)
+
+
 def plan_rule(plan, *, rule: dict | None = None, breakdown_kw: dict | None = None, values: dict | None = None) -> dict:
     """A regra aplicada a este box: soma dos itens na loja, preço sugerido por modalidade, o que sobra por caixa e,
     se a trava não fecha, quanto falta de valor na loja (ou sobra de custo)."""
@@ -122,7 +164,7 @@ def plan_rule(plan, *, rule: dict | None = None, breakdown_kw: dict | None = Non
     public = (values.get("public") or {}).get("avg")
     out = {"rule": rule, "store_value_cents": public, "product_cost_cents": cost,
            "store_value_range": values.get("public"), "cost_range": values.get("cost"),
-           "partial": bool(values["partial"].get("public")), "lines": values["lines"],
+           "partial": bool(values["partial"].get("public")), "lines": values["lines"], "by_value": False,
            "exclusive_box_products": values["exclusive_box_products"], "modalities": [],
            "mensal_cents": None, "budget_cents": plan.max_cost_cents, "store_value_needed_cents": None,
            "cost_reduction_needed_cents": None, "closes": None, "alerts": []}
@@ -130,9 +172,15 @@ def plan_rule(plan, *, rule: dict | None = None, breakdown_kw: dict | None = Non
         out["alerts"].append({"level": "warn", "text": "Sem itens com preço e custo na composição: a regra precisa "
                                                        "dos produtos do box escolhidos no estoque."})
         return out
+    # Composição pelo valor: o preço manda e os itens o alcançam. A base é o Mensal publicado, não a soma dos itens
+    # (que passa um pouco da meta): senão cada oferta nova subiria o preço, e com ele a meta.
+    fixed = offer.price_for(1) if offer and rule["fill_by_value"] else None
+    out["by_value"] = bool(fixed)
+    full = fixed * 10000 / (10000 - rule["discount_bp"]["1"]) if fixed else None
     for key in MODALITIES:
         months, disc = int(key), rule["discount_bp"][key]
-        suggested = price_90(public * (10000 - disc) / 10000)
+        suggested = (nearest_90(full * (10000 - disc) / 10000) if key != "1" else fixed) if fixed else \
+            price_90(public * (10000 - disc) / 10000)
         b = plan_breakdown(plan, price_cents=suggested, product_cost_cents=cost, **(breakdown_kw or {}))
         current = offer.price_for(months) if offer else None
         out["modalities"].append({
@@ -141,6 +189,7 @@ def plan_rule(plan, *, rule: dict | None = None, breakdown_kw: dict | None = Non
             "after_variable_cents": b["contribution_cents"], "after_variable_margin": b["contribution_margin"],
             "below_floor": b["contribution_cents"] < rule["min_contribution_cents"],
             "on_sale": plan.sells_commitment(months)})
+    tolerance = 100 if fixed else 0  # com o preço fixo, centavos de arredondamento não são diferença
     out["mensal_cents"] = out["modalities"][0]["suggested_cents"]
     # O pior caso é a modalidade à venda com mais desconto: é nela que a trava precisa fechar.
     worst = min([m for m in out["modalities"] if m["on_sale"]] or out["modalities"],
@@ -154,7 +203,7 @@ def plan_rule(plan, *, rule: dict | None = None, breakdown_kw: dict | None = Non
         factor = (1 - worst["discount_bp"] / 10000) * (1 - rate)
         gap = rule["min_contribution_cents"] - worst["after_variable_cents"]
         out["cost_reduction_needed_cents"] = gap
-        if factor > 0:
+        if factor > 0 and not fixed:
             out["store_value_needed_cents"] = fincalc.round_cents(public + gap / factor)
         out["alerts"].append({"level": "warn", "text": f"Com estes itens a conta não fecha no {worst['label']}: sobra "
                                                        f"{_brl(worst['after_variable_cents'])} por caixa, abaixo da trava de "
@@ -163,7 +212,8 @@ def plan_rule(plan, *, rule: dict | None = None, breakdown_kw: dict | None = Non
     if out["partial"]:
         out["alerts"].append({"level": "info", "text": "Há item sem preço na loja (exclusivo do box): ele não entra "
                                                        "na soma, então o preço sugerido sai menor."})
-    if offer and any(m["current_cents"] and m["current_cents"] != m["suggested_cents"] for m in out["modalities"]):
+    if offer and any(m["current_cents"] and abs(m["current_cents"] - m["suggested_cents"]) > tolerance
+                     for m in out["modalities"] if m["on_sale"] or not fixed):
         out["alerts"].append({"level": "info", "text": "Os preços publicados são diferentes dos sugeridos pela regra. "
                                                        "Use “Criar oferta com estes preços” (nada muda até publicar)."})
     return out

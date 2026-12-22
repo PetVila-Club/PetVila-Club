@@ -19,11 +19,14 @@ def test_rule_is_editable_by_finance_and_audited(auth, staff):
     data = auth(staff["financeiro"]).get(URL).json()
     assert data["price_rule"] == box_price_rule.DEFAULT
     new = {"discount_bp": {"1": 0, "3": 400, "6": 900, "12": 1400}, "excellent_extra_bp": 500,
-           "min_contribution_cents": 1500, "max_purchase_bp": 4500}
+           "min_contribution_cents": 1500, "max_purchase_bp": 4500, "fill_by_value": True, "fill_max_over_bp": 1200,
+           "fill_max_items": 6}
     res = auth(staff["financeiro"]).post(URL, {"price_rule": new, "reason": "teste"}, format="json")
     assert res.status_code == 200, res.content
     assert res.json()["price_rule"] == new
     assert AuditLog.objects.filter(action="box_price_rule_changed").exists()
+    for key, value in (("fill_max_over_bp", -1), ("fill_max_items", 0), ("fill_max_items", 40)):
+        assert auth(staff["financeiro"]).post(URL, {"price_rule": {key: value}}, format="json").status_code == 400
     # Escada não pode encolher com o prazo; curadoria não edita.
     bad = auth(staff["financeiro"]).post(URL, {"price_rule": {"discount_bp": {"3": 900, "6": 700}}}, format="json")
     assert bad.status_code == 400

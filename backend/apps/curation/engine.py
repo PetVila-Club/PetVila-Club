@@ -13,7 +13,9 @@ Ordem das regras:
      na janela (-6), repetição na casa na janela (-2). Desempate por menor custo e depois por código.
   5. Teto interno de custo do box: se a melhor seleção passa do teto, as vagas mais caras são refeitas
      priorizando custo; se ainda passar, o kit vai para revisão.
-  6. Condição de saúde declarada: o kit sempre vai para revisão humana (sem regra clínica).
+  6. Composição pelo valor (22/12/2026, regra ligada em Financeiro › Preço dos boxes): em vez da quantidade da vaga,
+     a caixa recebe itens até a soma deles na loja chegar ao preço do box no Mensal. Ver `value_fill`.
+  7. Condição de saúde declarada: o kit sempre vai para revisão humana (sem regra clínica).
 """
 
 from __future__ import annotations
@@ -23,7 +25,9 @@ from datetime import date
 
 from apps.catalog.models import BOX_PURPOSES, SKU, life_stage_for
 
-ENGINE_VERSION = "regras-2.1"
+from . import value_fill
+
+ENGINE_VERSION = "regras-3.0"
 WEIGHTS = {"chosen": 10, "preference": 3, "temperament": 2, "repeat_dog": -6, "repeat_household": -2}
 
 
@@ -174,11 +178,16 @@ def _slot_result(line, evaluated, rejected, history_dog, *, prefer_cost=False) -
         review.append(f"{name}: só há SKU repetido para este cão; aprovar ou substituir")
     if remaining > 0:
         review.extend(_why_empty(name, rejected))
+    return _slot_payload(line, evaluated, rejected, allocation, review)
+
+
+def _slot_payload(line, evaluated, rejected, allocation: dict[int, int], review: list[str]) -> dict:
+    chosen = [e for e in evaluated if e["sku"].pk in allocation]
     costs = {e["sku"].pk: e["sku"].cost_cents for e in evaluated}
     return {
         "category": line.key,
         "slot_id": line.pk,
-        "slot": name,
+        "slot": line.display_name,
         "quantity": line.quantity,
         "lines": [(pk, qty) for pk, qty in allocation.items()],
         "cost_cents": sum(costs[pk] * qty for pk, qty in allocation.items()),
@@ -193,14 +202,48 @@ def _slot_result(line, evaluated, rejected, history_dog, *, prefer_cost=False) -
     }
 
 
+def _value_slots(slots: list[tuple], history_dog: set[int], limits) -> tuple[list[dict], list[str], dict]:
+    """Preenche as vagas pelo valor na loja. `slots`: (vaga, avaliados, recusados). Devolve vagas, avisos e o resumo."""
+    items = {i: [value_fill.Item(e["sku"].pk, value_fill.sku_price(e["sku"]), e["sku"].cost_cents, e["score"],
+                                 e["sku"].product.category_id) for e in evaluated]
+             for i, (_, evaluated, _) in enumerate(slots)}
+    box = value_fill.fill(items, limits)
+    picks = box.by_slot() if box else {}
+    out = []
+    for i, (line, evaluated, rejected) in enumerate(slots):
+        chosen = [e for e in evaluated if e["sku"].pk in picks.get(i, [])]
+        review = []
+        if not chosen:
+            review = [f"{line.display_name}: sem produto compatível com estoque", *_why_empty(line.display_name, rejected)]
+        elif all(e["sku"].pk in history_dog for e in chosen):
+            review = [f"{line.display_name}: só há SKU repetido para este cão; aprovar ou substituir"]
+        out.append(_slot_payload(line, evaluated, rejected, {e["sku"].pk: 1 for e in chosen}, review)
+                   | {"quantity": len(chosen)})
+    value, cost = (box.value_cents, box.cost_cents) if box else (0, 0)
+    status = box.status if box else "short"
+    review = []
+    if status == "short":
+        review.append(value_fill.short_reason(value, limits.target_cents))
+    elif status == "over_value":
+        review.append(f"A caixa vale {value_fill.money(value)} na loja, acima da folga da regra (até "
+                      f"{value_fill.money(limits.max_value_cents)}): não há combinação mais justa com o estoque de hoje")
+    if limits.max_cost_cents is not None and cost > limits.max_cost_cents:
+        review.append(f"Custo dos itens {value_fill.money(cost)} acima do limite de {value_fill.money(limits.max_cost_cents)} "
+                      "que ainda deixa a trava por caixa: confira antes de aprovar")
+    return out, review, {"value_cents": value, "target_cents": limits.target_cents, "status": status,
+                         "max_value_cents": limits.max_value_cents, "max_cost_cents": limits.max_cost_cents,
+                         "max_items": limits.max_items}
+
+
 def suggest(*, profile: dict, composition, kit_models: list, history_dog: set[int], history_household: set[int],
-            stock: dict[int, int], max_cost_cents: int | None = None) -> dict:
+            stock: dict[int, int], max_cost_cents: int | None = None, limits=None) -> dict:
+    """`limits` (value_fill.Limits) liga a composição pelo valor; sem ele, vale a quantidade de cada vaga."""
     lines = [line for line in composition.ordered_lines() if line.quantity > 0]
     options = kit_models or [None]
     results = []
     for model in sorted(options, key=lambda m: m.pk if m else 0):
         pool = set(model.skus.values_list("pk", flat=True)) if model else set()
-        slots = []
+        slots, pending = [], []
         for line in lines:
             candidates = list(
                 SKU.objects.filter(product__category__in=line.matching_category_ids(), is_active=True,
@@ -212,10 +255,17 @@ def suggest(*, profile: dict, composition, kit_models: list, history_dog: set[in
                 candidates = in_pool
             chosen = set(line.skus.values_list("pk", flat=True)) if line.pk else set()
             evaluated, rejected = _evaluate(candidates, profile, history_dog, history_household, stock, chosen)
-            slots.append(_slot_result(line, evaluated, rejected, history_dog))
-        review = [r for c in slots for r in c["review"]]
+            if limits is not None:
+                pending.append((line, evaluated, rejected))
+            else:
+                slots.append(_slot_result(line, evaluated, rejected, history_dog))
+        value = None
+        extra: list[str] = []
+        if limits is not None:
+            slots, extra, value = _value_slots(pending, history_dog, limits)
+        review = [r for c in slots for r in c["review"]] + extra
         total_cost = sum(c["cost_cents"] for c in slots)
-        if max_cost_cents and total_cost > max_cost_cents:
+        if limits is None and max_cost_cents and total_cost > max_cost_cents:
             # Refaz as vagas mais caras priorizando custo até caber no teto.
             for idx in sorted(range(len(slots)), key=lambda i: -slots[i]["cost_cents"]):
                 if total_cost <= max_cost_cents:
@@ -237,6 +287,7 @@ def suggest(*, profile: dict, composition, kit_models: list, history_dog: set[in
             "cost_cents": total_cost,
             "review": review,
             "categories": slots,
+            "value": value,
         })
     results.sort(key=lambda r: (len(r["review"]) > 0, -r["score"], r["kit_model_id"] or 0))
     best = results[0]
@@ -250,6 +301,8 @@ def suggest(*, profile: dict, composition, kit_models: list, history_dog: set[in
         "chosen_model_id": best["kit_model_id"],
         "options": [{"kit_model": r["kit_model"], "score": r["score"], "review": r["review"]} for r in results],
         "categories": best["categories"],
+        "mode": "value" if limits is not None else "quantity",
+        "value": best["value"],
         "cost_cents": best["cost_cents"],
         "max_cost_cents": max_cost_cents,
         "review": review,

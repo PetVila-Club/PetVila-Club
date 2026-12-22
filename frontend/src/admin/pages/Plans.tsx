@@ -68,7 +68,8 @@ export default function Plans() {
                     <strong className="adm-num" title={`Caixa ${grams(p.box_weight_g ?? 0)} + itens ${grams(p.stock.items_weight_g)} (média dos produtos escolhidos)`}>
                       {grams((p.box_weight_g ?? 0) + p.stock.items_weight_g)}</strong></div> : null}
                   {p.stock && <div className="adm-list__item"><span>Boxes possíveis com o estoque</span>
-                    <strong className="adm-num">{p.stock.boxes_possible ? fmt.num(p.stock.boxes_possible) : <Badge tone="danger">0</Badge>}</strong></div>}
+                    <strong className="adm-num">{p.stock.boxes_possible ? `${fmt.num(p.stock.boxes_possible)}${p.stock.fill?.boxes_limit_reached ? ' ou mais' : ''}` : <Badge tone="danger">0</Badge>}</strong></div>}
+                  {p.stock?.fill && <div className="adm-list__item"><span>Itens valem na loja pelo menos</span><strong className="adm-num">{fmt.money(p.stock.fill.target_cents)}</strong></div>}
                 </div>
                 {p.stock && (
                   <div className="adm-row" style={{ marginBottom: '0.75rem' }}>
@@ -124,7 +125,7 @@ export default function Plans() {
                       <strong>Composição v{comp.version}</strong><Badge tone={statusTone(comp.status)}>{comp.status_label}</Badge>
                     </div>
                     <ul style={{ margin: 0, paddingLeft: '1rem', fontSize: '0.85rem', color: 'var(--a-ink-2)' }}>
-                      {comp.lines.map((l) => <li key={l.label}>{l.quantity} × {l.label}</li>)}
+                      {comp.lines.map((l) => <li key={l.label}>{p.stock?.fill ? l.label : `${l.quantity} × ${l.label}`}</li>)}
                     </ul>
                     <div className="adm-row">
                       {comp.status === 'draft' && <Btn size="sm" onClick={() => compAction(comp.id, 'submit')}>Enviar para revisão</Btn>}

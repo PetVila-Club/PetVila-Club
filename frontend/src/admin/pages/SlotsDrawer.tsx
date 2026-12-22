@@ -32,7 +32,7 @@ export default function SlotsDrawer({ id, onClose, onChange }: { id: number; onC
             <div key={i} className="adm-grid" style={{ border: '1px solid var(--a-line, #e6ddd2)', borderRadius: 10, padding: '0.75rem' }}>
               <div className="adm-form">
                 <Field label="Nome da vaga" wide><input value={s.label} disabled={!comp.editable} onChange={(e) => upd(i, { label: e.target.value })} placeholder="Ex.: Brinquedo interativo" /></Field>
-                <Field label="Quantidade"><input type="number" min="1" value={s.quantity} disabled={!comp.editable} onChange={(e) => upd(i, { quantity: Number(e.target.value) })} /></Field>
+                <Field label="Quantidade" hint="Só vale com a composição pelo valor desligada (Preço dos boxes › Regra dos boxes)."><input type="number" min="1" value={s.quantity} disabled={!comp.editable} onChange={(e) => upd(i, { quantity: Number(e.target.value) })} /></Field>
                 <label className="adm-check"><input type="checkbox" checked={s.counts_toward_total} disabled={!comp.editable} onChange={(e) => upd(i, { counts_toward_total: e.target.checked })} /> Conta no total do box</label>
               </div>
               <div><span className="adm-field__label">Categorias que podem preencher a vaga</span>

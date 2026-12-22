@@ -741,7 +741,7 @@ def box_impact(overrides: dict[int, int]) -> list[dict]:
     Financeiro.
     """
     from apps.backoffice import plan_pricing
-    from apps.plans.box_stock import composition_stock
+    from apps.plans.box_stock import composition_stock, fill_ranges
     from apps.plans.models import Plan
 
     if not overrides:
@@ -754,7 +754,12 @@ def box_impact(overrides: dict[int, int]) -> list[dict]:
             continue
         view = composition_stock(comp)
         before, after, touched = 0, 0, False
-        for line in view["lines"]:
+        if view["fill"]:  # composição pelo valor: os itens das caixas de hoje, com o custo antigo e o novo
+            costs = {r["sku_id"]: r["cost_cents"] for line in view["lines"] for r in line["products"]}
+            touched = any(k in overrides for k in costs)
+            before = (fill_ranges(view["fill"], costs.get)[0] or {}).get("avg", 0)
+            after = (fill_ranges(view["fill"], lambda k: overrides.get(k, costs[k]))[0] or {}).get("avg", 0)
+        for line in view["lines"] if not view["fill"] else []:
             qty = line["quantity"]
             if not qty:
                 continue

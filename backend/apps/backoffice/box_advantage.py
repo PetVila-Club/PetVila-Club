@@ -179,6 +179,8 @@ def composition_values(plan, *, stock=None, overrides: dict | None = None) -> di
     lines, exclusive, partial = [], [], {b: [] for b in ("public", "member", "promo")}
     totals = {b: {"min": 0, "avg": 0, "max": 0} for b in ("public", "member", "promo", "cost")}
     missing = {b: [] for b in ("public", "member", "promo", "cost")}
+    if data and data.get("fill"):
+        return _fill_values(data, live, overrides, member_on)
     for ls in (data or {}).get("lines", []):
         qty = ls["quantity"]
         if not qty:
@@ -218,6 +220,35 @@ def composition_values(plan, *, stock=None, overrides: dict | None = None) -> di
     for b, t in totals.items():
         out[b] = t if any(t.values()) else None  # vaga sem preço nesta base já marca a comparação como parcial
     return out
+
+
+def _fill_values(data: dict, live: dict[int, dict], overrides: dict, member_on: bool) -> dict:
+    """O mesmo retorno de `composition_values` para o box montado pelo valor: cada caixa que o estoque monta entra com
+    os itens dela. As linhas trazem o total da vaga por caixa (`quantity` 1)."""
+    from apps.plans.box_stock import fill_ranges
+
+    fill = data["fill"]
+    info = {pk: {**row, **overrides.get(pk, {})} for pk, row in live.items()}
+    prices = {pk: product_prices(row, promo_active=row.get("promo_active"), member_on=member_on)
+              for pk, row in info.items()}
+    units = {b: (lambda k, b=b: prices[k][b]) for b in ("public", "member", "promo")}
+    units["cost"] = lambda k: info[k]["cost_cents"] or None
+    out: dict = {}
+    rows = {ls["line_id"]: {"label": ls["label"], "quantity": 1, "products": len(ls["basis_sku_ids"]),
+                            "cost_basis": ls["cost_basis"]} for ls in data["lines"] if ls["quantity"]}
+    absent = {b: [] for b in units}
+    for b, unit in units.items():
+        out[b], per_line, missing = fill_ranges(fill, unit)
+        for pk, row in rows.items():
+            row[b] = per_line.get(pk)
+            if pk in missing:
+                absent[b].append(row["label"])
+        absent[b] += fill["empty_slots"]
+    used = {k for picks in fill["picks"] for _, k in picks}
+    return {**out, "lines": list(rows.values()), "has_composition": bool(rows),
+            "exclusive_box_products": sorted({info[k]["name"] for k in used if info[k]["purpose"] == "box"}),
+            "partial": {b: sorted(set(absent[b])) for b in ("public", "member", "promo")},
+            "missing": {b: list(fill["empty_slots"]) for b in units}}
 
 
 def simulated_values(items: list[dict]) -> dict:

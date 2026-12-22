@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { adminApi, type BoxStock, type CompositionPanel, useAdminApi } from '../api';
+import { adminApi, type BoxFill, type BoxStock, type CompositionPanel, useAdminApi } from '../api';
 import { Badge, Btn, Drawer, ErrorBox, fmt, Kpi, Loading, MoneyInput, useAction } from '../ui';
 
 const BASIS: Record<string, string> = {
@@ -7,6 +7,7 @@ const BASIS: Record<string, string> = {
   stock: 'média do estoque',
   catalog: 'sem estoque: média do cadastro',
   none: 'sem produto',
+  value: 'média por caixa',
 };
 
 type Plan = Record<number, Record<string, number>>;
@@ -23,7 +24,7 @@ export default function BoxStockDrawer({ id, onClose, onChange }: { id: number; 
   const [pick, setPick] = useState<Record<number, number[]>>({});
   const [plan, setPlan] = useState<Plan>({});
   const [budgets, setBudgets] = useState<Budgets>({});
-  const [preview, setPreview] = useState<CompositionPanel | null>(null);
+  const [preview, setPreview] = useState<BoxStock | null>(null);
   const [onlyStock, setOnlyStock] = useState(true);
   const { busy, run } = useAction();
   const view = result ?? data;
@@ -58,7 +59,7 @@ export default function BoxStockDrawer({ id, onClose, onChange }: { id: number; 
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       adminApi.post<BoxStock>(`/composition-stock/${id}/`, { choices: cur.pick, planned: cur.plan, budgets: cur.budgets })
-        .then((res) => setPreview(res.finance ?? null)).catch(() => setPreview(null));
+        .then((res) => setPreview(res)).catch(() => setPreview(null));
     }, 350);
     return () => window.clearTimeout(timer.current);
   }, [key, view, dirty, id]);
@@ -79,7 +80,9 @@ export default function BoxStockDrawer({ id, onClose, onChange }: { id: number; 
     onChange();
   }, 'Composição do box salva');
 
-  const fin = preview ?? view?.finance ?? null;
+  const shown = preview ?? view;
+  const fin = shown?.finance ?? null;
+  const fill = shown?.fill ?? null;
   const canPlan = !!view?.can_edit;
   const canBudget = !!view?.can_edit_budget;
   const over = view?.max_cost_cents && view.estimated_cost_cents ? view.estimated_cost_cents > view.max_cost_cents : false;
@@ -89,22 +92,25 @@ export default function BoxStockDrawer({ id, onClose, onChange }: { id: number; 
       {error ? <ErrorBox error={error} retry={reload} /> : !view ? <Loading /> : (
         <div className="adm-grid">
           <p className="adm-note" style={{ margin: 0 }}>
-            Todo item do box sai do estoque da loja. Marque, em cada vaga, os produtos que entram no box deste mês. A curadoria usa
-            primeiro os marcados, se servirem para o cão e houver saldo; sem marcação, vale qualquer produto da vaga com estoque.
-            O estoque é reservado quando o kit fecha e baixa na expedição. Orçamento e distribuição são referência: não mudam
-            quantidades, restrições nem a escolha para cada cão.
+            {fill ? <>A curadoria põe itens na caixa até a soma deles na loja chegar ao preço do box no Mensal, com pelo menos um de cada
+              vaga. Marque os produtos que você quer que entrem primeiro; sem marcação, vale qualquer produto da vaga com estoque.</>
+              : <>Todo item do box sai do estoque da loja. Marque, em cada vaga, os produtos que entram no box deste mês. A curadoria usa
+                primeiro os marcados, se servirem para o cão e houver saldo; sem marcação, vale qualquer produto da vaga com estoque.
+                O estoque é reservado quando o kit fecha e baixa na expedição. Orçamento e distribuição são referência: não mudam
+                quantidades, restrições nem a escolha para cada cão.</>}
           </p>
-          {fin && <FinancePanel fin={fin} live={!!preview} canBudget={canBudget}
+          {fill && fin && <FillPanel fill={fill} fin={fin} live={!!preview} />}
+          {fin && !fill && <FinancePanel fin={fin} live={!!preview} canBudget={canBudget}
             onSuggest={() => setBudgets(Object.fromEntries(Object.entries(fin.budget.suggested).map(([k, v]) => [Number(k), v])))}
             budgets={budgets} setBudget={(line, v) => setBudgets((b) => ({ ...b, [line]: v }))} />}
-          <div className="adm-grid adm-grid--3">
+          {!fill && <div className="adm-grid adm-grid--3">
             <Kpi label="Boxes possíveis com o estoque" value={fmt.num(view.boxes_possible)}
               hint={view.bottleneck ? `Vaga que limita: ${view.bottleneck}` : undefined} tone={view.boxes_possible ? undefined : 'danger'} />
             <Kpi label="Custo estimado do box" value={fmt.money(view.estimated_cost_cents)}
               hint={view.max_cost_cents ? `Orçamento ${fmt.money(view.max_cost_cents)}` : undefined} tone={over ? 'danger' : undefined} />
             <Kpi label="Base do custo" value={view.from_stock ? 'Estoque' : 'Incompleta'}
               hint={view.from_stock ? 'Vai para o Preço dos boxes' : 'Há vaga sem produto em estoque'} tone={view.from_stock ? undefined : 'warn'} />
-          </div>
+          </div>}
           {view.lines_without_product.map((l) => <div key={l} className="adm-callout adm-callout--danger">{l}: nenhum produto cadastrado nas categorias da vaga.</div>)}
           <label className="adm-check"><input type="checkbox" checked={onlyStock} onChange={(e) => setOnlyStock(e.target.checked)} /> Mostrar só produtos com estoque</label>
 
@@ -117,15 +123,15 @@ export default function BoxStockDrawer({ id, onClose, onChange }: { id: number; 
               <div key={line.line_id} className="adm-sub-card">
                 <div className="adm-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
                   <div>
-                    <strong>{line.quantity} × {line.label}</strong>
+                    <strong>{fill ? line.label : `${line.quantity} × ${line.label}`}</strong>
                     <div className="adm-cell-sub">{line.categories.join(' ou ')} · {line.in_stock} produto{line.in_stock === 1 ? '' : 's'} com estoque</div>
                   </div>
-                  <div className="adm-row">
+                  {!fill && <div className="adm-row">
                     <Badge tone={line.boxes_possible ? 'ok' : 'danger'}>{fmt.num(line.boxes_possible)} boxes</Badge>
                     <Badge tone={line.cost_basis === 'chosen' ? 'info' : line.cost_basis === 'stock' ? '' : 'warn'}>
                       {fmt.money(line.cost_cents)} · {BASIS[line.cost_basis]}</Badge>
                     {fl && fl.method === 'weighted' && <Badge tone="info">{fmt.money(fl.cost_cents)} · média ponderada</Badge>}
-                  </div>
+                  </div>}
                 </div>
                 {line.chosen_out_of_stock.length > 0 && (
                   <div className="adm-callout adm-callout--warn" style={{ marginTop: '0.5rem' }}>Sem estoque: {line.chosen_out_of_stock.join(', ')}. A curadoria usa outro produto da vaga.</div>
@@ -133,9 +139,9 @@ export default function BoxStockDrawer({ id, onClose, onChange }: { id: number; 
                 <div className="adm-table-wrap" style={{ marginTop: '0.5rem' }}>
                   <table className="adm-table">
                     <thead><tr><th style={{ width: 36 }}></th><th>Produto</th><th className="r">Disponível</th><th className="r">Reservado</th><th className="r">Custo</th><th className="r">Preço</th>
-                      <th className="r" title="Unidades previstas deste produto no mês. Com elas, a vaga usa a média ponderada.">Unid. planejadas</th></tr></thead>
+                      {!fill && <th className="r" title="Unidades previstas deste produto no mês. Com elas, a vaga usa a média ponderada.">Unid. planejadas</th>}</tr></thead>
                     <tbody>
-                      {rows.length === 0 && <tr><td colSpan={7} className="adm-cell-sub">Nenhum produto com estoque nesta vaga. Dê entrada em Produtos e estoque.</td></tr>}
+                      {rows.length === 0 && <tr><td colSpan={fill ? 6 : 7} className="adm-cell-sub">Nenhum produto com estoque nesta vaga. Dê entrada em Produtos e estoque.</td></tr>}
                       {rows.map((p) => (
                         <tr key={p.sku_id}>
                           <td><input type="checkbox" aria-label={`Usar ${p.name}`} disabled={!canPlan} checked={chosen.includes(p.sku_id)} onChange={() => toggle(line.line_id, p.sku_id)} /></td>
@@ -144,11 +150,11 @@ export default function BoxStockDrawer({ id, onClose, onChange }: { id: number; 
                           <td className="r adm-cell-sub">{fmt.num(p.reserved)}</td>
                           <td className="r">{fmt.money(p.cost_cents)}</td>
                           <td className="r adm-cell-sub">{fmt.money(p.price_cents)}</td>
-                          <td className="r">
+                          {!fill && <td className="r">
                             <input type="number" min={0} step={1} style={{ width: 72, textAlign: 'right' }} aria-label={`Unidades planejadas de ${p.name}`}
                               disabled={!canPlan} value={units[String(p.sku_id)] ?? ''} placeholder="—"
                               onChange={(e) => setUnits(line.line_id, p.sku_id, Number(e.target.value))} />
-                          </td>
+                          </td>}
                         </tr>
                       ))}
                     </tbody>
@@ -160,6 +166,65 @@ export default function BoxStockDrawer({ id, onClose, onChange }: { id: number; 
         </div>
       )}
     </Drawer>
+  );
+}
+
+const FILL_STATUS: Record<BoxFill['status'], { tone: 'ok' | 'warn' | 'danger'; label: string }> = {
+  ok: { tone: 'ok', label: 'Chega ao preço do box' },
+  empty_slot: { tone: 'danger', label: 'Vaga sem produto' },
+  short: { tone: 'danger', label: 'Não chega ao preço do box' },
+  over_cost: { tone: 'warn', label: 'Custo acima do limite' },
+  over_value: { tone: 'warn', label: 'Passa da folga' },
+};
+
+/** O box montado pelo valor: uma caixa de exemplo com o estoque de hoje e o que sobra em cada modalidade. */
+function FillPanel({ fill, fin, live }: { fill: BoxFill; fin: CompositionPanel; live: boolean }) {
+  const status = FILL_STATUS[fill.status];
+  const v = fin.estimated;
+  const ex = fill.example;
+  const missing = fill.target_cents - ex.value_cents;
+  return (
+    <div className="adm-sub-card">
+      <div className="adm-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <div><strong>Caixa de exemplo com o estoque de hoje</strong>
+          <div className="adm-cell-sub">A curadoria adapta a cada cão (porte, restrições, preferências).{live ? ' Prévia, ainda não salva.' : ''}</div></div>
+        <Badge tone={status.tone}>{status.label}</Badge>
+      </div>
+      {fill.empty_slots.length > 0 && <div className="adm-callout adm-callout--danger" style={{ marginTop: '0.5rem' }}>Sem produto com estoque e “Indicação para o box” preenchida em: {fill.empty_slots.join(', ')}. O kit vai para revisão.</div>}
+      {missing > 0 && <div className="adm-callout adm-callout--warn" style={{ marginTop: '0.5rem' }}>Com o estoque de hoje faltam {fmt.money(missing)} para chegar a {fmt.money(fill.target_cents)}. O kit vai para revisão com esse aviso.</div>}
+      <div className="adm-table-wrap" style={{ marginTop: '0.5rem' }}>
+        <table className="adm-table">
+          <thead><tr><th>Item</th><th className="r">Preço na loja</th><th className="r">Custo</th></tr></thead>
+          <tbody>
+            {ex.items.map((i) => <tr key={i.sku_id}><td>{i.name}<div className="adm-cell-sub">{i.line}</div></td>
+              <td className="r">{i.price_cents ? fmt.money(i.price_cents) : 'não soma'}</td><td className="r">{fmt.money(i.cost_cents)}</td></tr>)}
+            <tr className="is-total"><td>Total · o box custa {fmt.money(fill.target_cents)} no Mensal</td>
+              <td className="r">{fmt.money(ex.value_cents)}</td><td className="r">{fmt.money(ex.cost_cents)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div className="adm-grid adm-grid--3" style={{ marginTop: '0.8rem' }}>
+        <Kpi label="Caixas que o estoque monta" value={`${fmt.num(fill.boxes_possible)}${fill.boxes_limit_reached ? ' ou mais' : ''}`}
+          hint="Só para este box: os outros usam o mesmo estoque" tone={fill.boxes_possible ? undefined : 'danger'} />
+        <Kpi label="Valor na loja, em média" value={fmt.money(v.store_value_cents)} hint={`entre ${fmt.money(fill.target_cents)} e ${fmt.money(fill.max_value_cents)}`} />
+        <Kpi label="Custo dos itens, em média" value={fmt.money(v.cost_cents)} hint={fill.max_cost_cents !== null ? `limite ${fmt.money(fill.max_cost_cents)}` : undefined} />
+      </div>
+      {v.by_modality && (
+        <div className="adm-table-wrap" style={{ marginTop: '0.8rem' }}>
+          <table className="adm-table">
+            <thead><tr><th>Modalidade à venda</th><th className="r">Preço</th><th className="r">Abaixo da loja</th><th className="r">Sobra por caixa</th></tr></thead>
+            <tbody>
+              {v.by_modality.map((m) => (
+                <tr key={m.commitment_months}><td>{m.label}</td><td className="r">{fmt.money(m.price_cents)}</td><td className="r">{fmt.pct(m.economy)}</td>
+                  <td className="r">{fmt.money(m.after_variable_cents)} {m.after_variable_cents !== null && m.after_variable_cents < fin.min_contribution_cents
+                    && <Badge tone="danger">abaixo da trava</Badge>}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="adm-cell-sub" style={{ margin: '0.5rem 0 0' }}>Folga, máximo de itens e trava por caixa ({fmt.money(fin.min_contribution_cents)}) ficam em Financeiro › Preço dos boxes › Regra dos boxes.</p>
+    </div>
   );
 }
 
@@ -196,7 +261,7 @@ function FinancePanel({ fin, live, canBudget, budgets, setBudget, onSuggest }: {
         <Kpi label="Valor na loja" value={fmt.money(ev.store_value_cents)} hint="Preço público dos mesmos produtos" />
         <Kpi label={`Preço pela regra (${fin.modality?.label ?? 'Anual'})`} value={fmt.money(ev.price_cents)}
           hint={fin.modality ? `itens na loja − ${fmt.pct(fin.modality.discount_bp / 10000, 0)} · publicado hoje ${fmt.money(fin.modality.published_cents)}` : undefined} />
-        <Kpi label="Economia do assinante" value={fmt.pct(ev.economy)} hint={`Meta do ${fin.modality?.label ?? 'Anual'}: ${fmt.pct(ev.economy_target_bp / 10000, 0)} (Regra de preço)`}
+        <Kpi label="Economia do assinante" value={fmt.pct(ev.economy)} hint={`Meta do ${fin.modality?.label ?? 'Anual'}: ${fmt.pct(ev.economy_target_bp / 10000, 0)} (Regra dos boxes)`}
           tone={ev.status.advantage_ok === false ? 'warn' : undefined} />
         <Kpi label="Margem bruta" value={fmt.pct(ev.gross_margin)} hint="Antes de embalagem, frete do box e taxas" />
         <Kpi label="Margem após custos variáveis" value={fmt.pct(ev.after_variable_margin)}
@@ -247,7 +312,7 @@ function FinancePanel({ fin, live, canBudget, budgets, setBudget, onSuggest }: {
       <div className="adm-grid adm-grid--3" style={{ marginTop: '0.8rem' }}>
         <Kpi label="Preço mínimo (trava por caixa)" value={fmt.money(pr.floor_cents)} hint={`Custo completo + ${fmt.money(pr.min_contribution_cents)}`} />
         <Kpi label={`Preço máximo no ${fin.modality?.label ?? 'Anual'}`} value={fmt.money(pr.ceiling_cents)}
-          hint={`Valor na loja − ${fmt.pct(pr.adequate_bp / 10000, 0)}, desconto do ${fin.modality?.label ?? 'Anual'} na Regra de preço`} />
+          hint={`Valor na loja − ${fmt.pct(pr.adequate_bp / 10000, 0)}, desconto do ${fin.modality?.label ?? 'Anual'} na Regra dos boxes`} />
         <Kpi label="Faixa de preço" value={pr.compatible === null ? '—' : pr.compatible ? 'Viável' : 'Sem faixa'}
           hint={pr.compatible === false ? 'O mínimo passa do máximo' : undefined} tone={pr.compatible === false ? 'danger' : undefined} />
       </div>

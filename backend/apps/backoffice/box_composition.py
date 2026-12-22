@@ -33,6 +33,7 @@ MATRIX = {
                      "text": "Margem e economia abaixo das metas. Reveja composição, custos ou preço."},
 }
 UNKNOWN = {"key": "unknown", "label": "Sem dados", "tone": "", "text": "Falta custo ou preço na loja para avaliar."}
+FILL_METHOD = "Média das caixas que o estoque monta pelo valor"
 METHOD_LABEL = {"weighted": "Média ponderada (distribuição planejada)", "simple": "Média simples (estimativa)"}
 
 
@@ -53,9 +54,12 @@ def rule_modality(plan, store_value_cents: int | None, commitment_months: int | 
     key = str(months) if str(months) in box_price_rule.MODALITIES else "12"
     disc = rule["discount_bp"][key]
     offer = plan.current_offer()
+    published = offer.price_for(int(key)) if offer else None
+    price = box_price_rule.price_90(store_value_cents * (10000 - disc) / 10000) if store_value_cents else None
+    if rule["fill_by_value"] and published:
+        price = published  # composição pelo valor: o preço é dado e os itens o alcançam
     return {"commitment_months": int(key), "label": box_price_rule.LABELS[key], "discount_bp": disc,
-            "price_cents": box_price_rule.price_90(store_value_cents * (10000 - disc) / 10000) if store_value_cents else None,
-            "published_cents": offer.price_for(int(key)) if offer else None}
+            "price_cents": price, "published_cents": published}
 
 
 def evaluate(plan, *, price_cents: int | None, cost_cents: int | None, store_value_cents: int | None,
@@ -166,11 +170,12 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
     planned_total = {"cost": 0, "public": 0, "member": 0, "promo": 0}
     planned_missing = {k: [] for k in planned_total}
     for ls in stock.get("lines", []):
-        qty = ls["quantity"]
-        if not qty:
+        if not ls["quantity"]:
             continue
+        qty = 1 if stock.get("fill") else ls["quantity"]  # pelo valor, a linha já traz o total da vaga por caixa
         est = by_label.get(ls["label"], {})
-        pv = _planned_line_values(ls, live, member_on)
+        # Sem quantidade fixa por vaga, a distribuição planejada não se aplica.
+        pv = None if stock.get("fill") else _planned_line_values(ls, live, member_on)
         any_planned = any_planned or pv is not None
         method = "weighted" if pv else "simple"
         unit = {
@@ -186,7 +191,7 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
         current = unit["cost"] * qty if unit["cost"] is not None else None
         budget = ls.get("budget_cents")
         lines.append({
-            "line_id": ls["line_id"], "label": ls["label"], "quantity": qty, "method": method,
+            "line_id": ls["line_id"], "label": ls["label"], "quantity": ls["quantity"], "method": method,
             "method_label": METHOD_LABEL[method], "budget_cents": budget,
             "estimated_cost_cents": estimated_cost, "planned_cost_cents": ls.get("planned_cost_cents"),
             "cost_cents": current,
@@ -222,7 +227,7 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
         return values.get(b) or {}
 
     estimated = view(rng("cost").get("avg"), rng("public").get("avg"), rng("member").get("avg"),
-                     rng("promo").get("avg"), METHOD_LABEL["simple"])
+                     rng("promo").get("avg"), FILL_METHOD if stock.get("fill") else METHOD_LABEL["simple"])
     estimated["ranges"] = {b: values.get(b) for b in ("cost", "public", "member", "promo")}
     # Pior caso: o preço foi fixado pela composição média, e a caixa sai com os itens mais caros e de menor valor.
     estimated["worst"] = evaluate(plan, price_cents=estimated["modality"]["price_cents"], cost_cents=rng("cost").get("max"),
@@ -276,7 +281,7 @@ def composition_panel(plan, stock: dict, *, commitment_months: int | None = None
         alerts.append({"level": "info", "text": f"Custo acima de {rule['max_purchase_bp'] / 100:.0f}% do preço público "
                                                 "(teto de compra da regra): " + ", ".join(e["name"] for e in expensive[:6])
                                                 + (f" e mais {len(expensive) - 6}" if len(expensive) > 6 else "") + "."})
-    if not any_planned:
+    if not any_planned and not stock.get("fill"):
         alerts.append({"level": "info", "text": "Sem distribuição planejada: custo e valor pela média simples dos "
                                                 "produtos da vaga (estimativa)."})
     rule_view = box_price_rule.plan_rule(plan, rule=rule, values={
