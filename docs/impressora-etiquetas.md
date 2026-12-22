@@ -57,7 +57,9 @@ Deixe uma aba do /admin aberta nesse computador. No canto da tela aparece "Impre
 O arquivo vem do Melhor Envio (`/me/imprimir/{pdf|zpl}/{id}`). O botão "Abrir etiqueta" continua abrindo o link de
 impressão do Melhor Envio no navegador, como alternativa manual.
 
-A **DANFE simplificada** (modelo etiqueta) vem pronta da Focus NFe em PDF (`GET /v2/nfe/{ref}/danfe_etiqueta.pdf`), seja
-qual for o formato escolhido para a etiqueta, e o servidor corta
-a sobra em branco e amplia a nota para ocupar a etiqueta de 100 x 150 mm (`apps/fiscal/danfe_label.py`). No documento fiscal de cada
-expedição há os botões **Baixar DANFE simplificada** e **Imprimir DANFE na térmica**.
+A **DANFE simplificada** (modelo etiqueta) é desenhada pelo servidor em 100 x 150 mm a partir do XML autorizado
+(`apps/fiscal/danfe_layout.py`), sempre em PDF. Nenhuma letra fica abaixo dos 6 pontos exigidos pela NT 2020.004. Se os
+produtos não couberem, a etiqueta diz quantos faltam; a lista completa fica na DANFE normal e no XML. Se o XML não puder
+ser lido, sai a etiqueta da Focus (`GET /v2/nfe/{ref}/danfe_etiqueta.pdf`), que vem em A4 e é ampliada
+(`apps/fiscal/danfe_label.py`). No documento fiscal de cada expedição há os botões **Baixar DANFE simplificada** e
+**Imprimir DANFE na térmica**.

@@ -23,7 +23,7 @@ from apps.core.exceptions import DomainError
 from apps.core.models import OperationalAlert
 from apps.core.services import Roles, audit, raise_alert, require_role
 
-from . import focusnfe
+from . import danfe_layout, focusnfe
 from .danfe_label import fit_to_label
 from .models import FiscalDocument, FiscalEvent, FiscalSettings
 
@@ -348,11 +348,22 @@ def danfe_label_document(shipment) -> FiscalDocument | None:
 
 
 def danfe_label(doc: FiscalDocument) -> bytes:
-    """PDF da DANFE Simplificada (modelo etiqueta), gerado pela Focus NFe a partir da nota já autorizada."""
+    """PDF 10x15 da DANFE Simplificada, a partir da nota já autorizada.
+
+    O layout é o nosso, desenhado do XML; se não der (XML fora do ar, por exemplo), usa o PDF da Focus ampliado.
+    """
     if not has_danfe_label(doc):
         raise DomainError("A DANFE simplificada só existe para NF-e autorizada e emitida pela Focus NFe.")
+    client = focusnfe.get_client()
     try:
-        content = focusnfe.get_client().danfe_label(doc.provider_ref)
+        if not doc.xml_url:
+            raise danfe_layout.LayoutError("nota sem endereço do XML")
+        return danfe_layout.render(client.download(doc.xml_url), access_key=doc.access_key,
+                                   reference=f"Envio {doc.shipment.number}")
+    except Exception:  # a DANFE da Focus também serve; nunca deixa o pacote sem o documento
+        logger.exception("DANFE própria não montada na nota %s; usando a da Focus", doc.pk)
+    try:
+        content = client.danfe_label(doc.provider_ref)
     except focusnfe.FocusNFeError as exc:
         raise DomainError(f"A Focus NFe não entregou a DANFE simplificada: {exc.message}", status_code=502) from exc
     if not content.lstrip().startswith(b"%PDF"):

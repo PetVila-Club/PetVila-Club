@@ -28,6 +28,7 @@ class FakeFocus:
         self.calls = []
         self.result = "processando_autorizacao"
         self.reject = False
+        self.xml = None  # sem XML, a DANFE simplificada sai do PDF da Focus
 
     def issue(self, ref, body):
         self.calls.append(("issue", ref, body))
@@ -43,6 +44,12 @@ class FakeFocus:
                     "caminho_danfe": "/arquivos/x/danfe.pdf", "caminho_xml_nota_fiscal": "/arquivos/x/nfe.xml",
                     "mensagem_sefaz": "Autorizado o uso da NF-e"}
         return {"ref": ref, "status": self.result}
+
+    def download(self, url):
+        self.calls.append(("download", url))
+        if self.xml is None:
+            raise focusnfe.FocusNFeError("HTTP 404 ao baixar o arquivo", status=404)
+        return self.xml
 
     def danfe_label(self, ref):
         self.calls.append(("danfe_label", ref))
@@ -180,6 +187,7 @@ def test_danfe_label_download_and_manual_print(auth, api, tutor, staff, focus, s
     assert fin.post(f"{url}/sync/", {}, format="json").json()["has_danfe_label"] is True
     pdf = fin.get(f"{url}/danfe-simplificada/")
     assert pdf.status_code == 200 and pdf["Content-Type"] == "application/pdf" and pdf.content == DANFE_PDF
+    assert ("download", doc_xml := FiscalDocument.objects.get(pk=doc.pk).xml_url) in focus.calls and doc_xml
     assert "danfe-simplificada-22.pdf" in pdf["Content-Disposition"]
     assert auth(staff["atendimento"]).get(f"{url}/danfe-simplificada/").status_code == 403
 
