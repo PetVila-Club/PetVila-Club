@@ -187,7 +187,7 @@ antes não são âncora. Código: `apps/backoffice/box_price_rule.py` (setting `
   trava não fecha, diz quanto o box precisa valer na loja pelo mesmo custo, ou custar a menos. "Criar oferta com
   estes preços" abre a oferta em rascunho já preenchida; nada muda até o gestor publicar.
 - Montar com o estoque mostra o preço pela regra ao vivo e alerta produto acima do teto de compra; o preço mínimo
-  da faixa considera a trava por caixa. A conta do painel usa a modalidade de maior desconto (Anual), a pior para a
-  sobra.
+  da faixa considera a trava por caixa. Só entram as modalidades à venda (Boxes e preços › Na loja): o painel mostra uma
+  linha por modalidade ligada, e os cartões e a trava usam a ligada de maior desconto, a de menor sobra.
 - A meta de economia do assinante de cada modalidade é o próprio desconto dela (o Mensal empatado não gera alerta);
   substitui as faixas únicas de vantagem (15/20%).

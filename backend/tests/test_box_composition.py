@@ -236,3 +236,19 @@ def test_totals_use_sums_not_average_of_percentages():
     assert t["avg_cost_cents"] == 14000 and t["min_cost_cents"] == 1000 and t["max_cost_cents"] == 27000
     assert t["avg_economy"] == round((50000 - 40000) / 50000, 4)
     assert t["economy_target_bp"] == 1500 and t["status"]["key"] == "ideal"
+
+
+def test_panel_only_counts_modalities_on_sale(auth, staff):
+    # Felipe (21/12): Anual desligado na loja não entra na conta; uma linha por modalidade à venda.
+    care, comp = _care()
+    care.hidden_commitments = [12]
+    care.save(update_fields=["hidden_commitments"])
+    fin = auth(staff["financeiro"]).get(_url(comp)).json()["finance"]
+    assert fin["modality"]["commitment_months"] == 6 and fin["modality"]["discount_bp"] == 1000
+    assert [m["commitment_months"] for m in fin["sold_modalities"]] == [1, 3, 6]
+    rows = fin["estimated"]["by_modality"]
+    assert [(r["label"], r["economy_target_bp"]) for r in rows] == [("Mensal", 0), ("Trimestral", 500), ("Semestral", 1000)]
+    assert rows[-1]["price_cents"] == fin["estimated"]["evaluation"]["price_cents"]
+    assert fin["estimated"]["price_range"]["adequate_bp"] == 1000
+    anual = next(m for m in fin["rule_price"]["modalities"] if m["commitment_months"] == 12)
+    assert anual["on_sale"] is False

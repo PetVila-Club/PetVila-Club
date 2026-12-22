@@ -196,7 +196,7 @@ function FinancePanel({ fin, live, canBudget, budgets, setBudget, onSuggest }: {
         <Kpi label="Valor na loja" value={fmt.money(ev.store_value_cents)} hint="Preço público dos mesmos produtos" />
         <Kpi label={`Preço pela regra (${fin.modality?.label ?? 'Anual'})`} value={fmt.money(ev.price_cents)}
           hint={fin.modality ? `itens na loja − ${fmt.pct(fin.modality.discount_bp / 10000, 0)} · publicado hoje ${fmt.money(fin.modality.published_cents)}` : undefined} />
-        <Kpi label="Economia do assinante" value={fmt.pct(ev.economy)} hint={`Meta ${fmt.pct(ev.economy_target_bp / 10000, 0)} no ${fin.modality?.label ?? 'Anual'}`}
+        <Kpi label="Economia do assinante" value={fmt.pct(ev.economy)} hint={`Meta do ${fin.modality?.label ?? 'Anual'}: ${fmt.pct(ev.economy_target_bp / 10000, 0)} (Regra de preço)`}
           tone={ev.status.advantage_ok === false ? 'warn' : undefined} />
         <Kpi label="Margem bruta" value={fmt.pct(ev.gross_margin)} hint="Antes de embalagem, frete do box e taxas" />
         <Kpi label="Margem após custos variáveis" value={fmt.pct(ev.after_variable_margin)}
@@ -246,16 +246,37 @@ function FinancePanel({ fin, live, canBudget, budgets, setBudget, onSuggest }: {
 
       <div className="adm-grid adm-grid--3" style={{ marginTop: '0.8rem' }}>
         <Kpi label="Preço mínimo (trava por caixa)" value={fmt.money(pr.floor_cents)} hint={`Custo completo + ${fmt.money(pr.min_contribution_cents)}`} />
-        <Kpi label="Preço máximo (desconto da modalidade)" value={fmt.money(pr.ceiling_cents)} hint={`Valor na loja − ${fmt.pct(pr.adequate_bp / 10000, 0)}`} />
+        <Kpi label={`Preço máximo no ${fin.modality?.label ?? 'Anual'}`} value={fmt.money(pr.ceiling_cents)}
+          hint={`Valor na loja − ${fmt.pct(pr.adequate_bp / 10000, 0)}, desconto do ${fin.modality?.label ?? 'Anual'} na Regra de preço`} />
         <Kpi label="Faixa de preço" value={pr.compatible === null ? '—' : pr.compatible ? 'Viável' : 'Sem faixa'}
           hint={pr.compatible === false ? 'O mínimo passa do máximo' : undefined} tone={pr.compatible === false ? 'danger' : undefined} />
       </div>
-      {fin.rule_price && fin.rule_price.modalities.length > 0 && (
-        <div className={`adm-callout${fin.rule_price.closes === false ? ' adm-callout--warn' : ''}`} style={{ marginTop: '0.6rem' }}>
-          Pela regra: {fin.rule_price.modalities.map((m) => `${m.label} ${fmt.money(m.suggested_cents)}`).join(' · ')} (itens na loja {fmt.money(fin.rule_price.store_value_cents)}).
-          {' '}{fin.rule_price.closes
-            ? `A trava de ${fmt.money(fin.rule_price.rule.min_contribution_cents)} por caixa fecha em todas as modalidades.`
-            : `Não fecha a trava de ${fmt.money(fin.rule_price.rule.min_contribution_cents)}: precisa valer ${fmt.money(fin.rule_price.store_value_needed_cents)} na loja pelo mesmo custo, ou custar ${fmt.money(fin.rule_price.cost_reduction_needed_cents)} a menos.`}
+      {v.by_modality && v.by_modality.length > 0 && (
+        <div className="adm-table-wrap" style={{ marginTop: '0.8rem' }}>
+          <table className="adm-table">
+            <thead><tr><th>Modalidade à venda</th><th className="r">Preço pela regra</th><th className="r">Economia do assinante</th>
+              <th className="r">Sobra por caixa</th><th className="r">Publicado hoje</th><th>Situação</th></tr></thead>
+            <tbody>
+              {v.by_modality.map((m) => (
+                <tr key={m.commitment_months}>
+                  <td>{m.label}<div className="adm-cell-sub">{m.discount_bp ? `itens na loja − ${fmt.pct(m.discount_bp / 10000, 0)}` : 'igual à loja (sem fidelidade)'}</div></td>
+                  <td className="r"><strong>{fmt.money(m.price_cents)}</strong></td>
+                  <td className="r">{fmt.pct(m.economy)}<div className="adm-cell-sub">meta {fmt.pct(m.economy_target_bp / 10000, 0)}</div></td>
+                  <td className="r">{fmt.money(m.after_variable_cents)}<div className="adm-cell-sub">trava {fmt.money(fin.min_contribution_cents)}</div></td>
+                  <td className="r adm-cell-sub">{fmt.money(m.published_cents)}</td>
+                  <td><Badge tone={m.status.key === 'ideal' ? 'ok' : m.status.key === 'critical' ? 'danger' : m.status.key === 'unknown' ? '' : 'warn'}>{m.status.label}</Badge></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="adm-cell-sub" style={{ marginTop: '0.3rem' }}>
+            Só as modalidades ligadas na loja (Boxes e preços › Na loja). Os cartões acima usam a de maior desconto ({fin.modality?.label}), a de menor sobra.
+          </div>
+        </div>
+      )}
+      {fin.rule_price && fin.rule_price.closes === false && (
+        <div className="adm-callout adm-callout--warn" style={{ marginTop: '0.6rem' }}>
+          Não fecha a trava de {fmt.money(fin.rule_price.rule.min_contribution_cents)} por caixa: precisa valer {fmt.money(fin.rule_price.store_value_needed_cents)} na loja pelo mesmo custo, ou custar {fmt.money(fin.rule_price.cost_reduction_needed_cents)} a menos.
         </div>
       )}
       {fin.planned && fin.current_view === 'planned' && (

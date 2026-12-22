@@ -27,6 +27,18 @@ DEFAULT = {"discount_bp": {"1": 0, "3": 500, "6": 1000, "12": 1500}, "excellent_
            "min_contribution_cents": 1000, "max_purchase_bp": 5000}
 
 
+def sold_months(plan) -> list[int]:
+    """Modalidades à venda deste box (as desligadas em Boxes e preços › Na loja ficam de fora da conta)."""
+    sold = [int(m) for m in MODALITIES if plan.sells_commitment(int(m))]
+    return sold or [1]
+
+
+def default_months(plan, rule: dict | None = None) -> int:
+    """A modalidade à venda com mais desconto: a de menor sobra, onde a trava precisa fechar."""
+    rule = rule or config()
+    return max(sold_months(plan), key=lambda m: (rule["discount_bp"][str(m)], m))
+
+
 def config() -> dict:
     raw = get_setting(KEY, None) or {}
     out = {"discount_bp": dict(DEFAULT["discount_bp"]), "excellent_extra_bp": DEFAULT["excellent_extra_bp"],
@@ -127,10 +139,12 @@ def plan_rule(plan, *, rule: dict | None = None, breakdown_kw: dict | None = Non
             "commitment_months": months, "label": LABELS[key], "discount_bp": disc, "suggested_cents": suggested,
             "current_cents": current, "store_discount": round(1 - suggested / public, 4),
             "after_variable_cents": b["contribution_cents"], "after_variable_margin": b["contribution_margin"],
-            "below_floor": b["contribution_cents"] < rule["min_contribution_cents"]})
+            "below_floor": b["contribution_cents"] < rule["min_contribution_cents"],
+            "on_sale": plan.sells_commitment(months)})
     out["mensal_cents"] = out["modalities"][0]["suggested_cents"]
-    # O pior caso é a modalidade com mais desconto: é nela que a trava precisa fechar.
-    worst = min(out["modalities"], key=lambda m: m["after_variable_cents"])
+    # O pior caso é a modalidade à venda com mais desconto: é nela que a trava precisa fechar.
+    worst = min([m for m in out["modalities"] if m["on_sale"]] or out["modalities"],
+                key=lambda m: m["after_variable_cents"])
     out["closes"] = not worst["below_floor"]
     if not out["closes"]:
         # Quanto o box precisa a mais de valor na loja (mesmo custo) para a pior modalidade chegar na trava:
