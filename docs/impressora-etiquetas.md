@@ -58,5 +58,6 @@ O arquivo vem do Melhor Envio (`/me/imprimir/{pdf|zpl}/{id}`). O botão "Abrir e
 impressão do Melhor Envio no navegador, como alternativa manual.
 
 A **DANFE simplificada** (modelo etiqueta) vem pronta da Focus NFe em PDF (`GET /v2/nfe/{ref}/danfe_etiqueta.pdf`), seja
-qual for o formato escolhido para a etiqueta, e também é ajustada a 100 x 150 mm. No documento fiscal de cada
+qual for o formato escolhido para a etiqueta, e o servidor corta
+a sobra em branco e amplia a nota para ocupar a etiqueta de 100 x 150 mm (`apps/fiscal/danfe_label.py`). No documento fiscal de cada
 expedição há os botões **Baixar DANFE simplificada** e **Imprimir DANFE na térmica**.
