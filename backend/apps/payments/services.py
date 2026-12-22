@@ -355,7 +355,10 @@ def _apply_status(payment: Payment, new_status: str, payment_data: dict) -> str:
 
     if new_status in PAID_STATUSES and payment.confirmed_at is None:
         payment.confirmed_at = timezone.now()
-        payment.save(update_fields=["confirmed_at"])
+        payment.paid_billing_type = str(payment_data.get("billingType") or "")[:20]
+        if payment_data.get("value") is not None:
+            payment.paid_value_cents = value_to_cents(payment_data["value"])
+        payment.save(update_fields=["confirmed_at", "paid_billing_type", "paid_value_cents"])
         _on_paid(payment)
         return "paid"
     if new_status == "OVERDUE":

@@ -12,9 +12,22 @@ Uma NF-e por expedição, ou seja, por pacote que sai:
 - **Pedido da loja avulsa**: preço cobrado de cada item, frete e descontos do pedido. Crédito PetVila é forma de
   pagamento, não desconto. Pagamento Pix (17) ou cartão (03).
 - **Box do Club**: o valor do ciclo é rateado entre os itens do box pelo custo de cada item, mais o frete do ciclo.
-  Pagamento cartão (03).
 - **Ração recorrente**: valor e frete do ciclo.
 - **Reenvio** (troca em garantia) não é venda: o documento fica para registro manual, como o contador orientar.
+
+### Meio de pagamento do box e da ração recorrente
+
+Vale a cobrança confirmada **daquele ciclo**: Pix (17), cartão de crédito (03), cartão de débito (04) ou boleto (15).
+A configuração atual da assinatura não é usada, porque o cliente pode ter trocado de meio depois de pagar. Na
+confirmação, a loja guarda o meio e o valor informados pelo Asaas (`Payment.paid_billing_type` e `paid_value_cents`).
+
+A nota não sai, e a expedição mostra o motivo, quando não há cobrança confirmada, quando há mais de uma, quando ela foi
+marcada como recebida fora do Asaas ou quando o meio não está na lista. Gestor ou financeiro confere no Asaas e registra
+o meio no próprio documento fiscal, com a explicação (fica na auditoria). Cobrança estornada ou contestada não tem
+registro à mão: a nota espera a decisão.
+
+O Pix Automático sai como 17. O Informe Técnico 2024.002 v1.11 criou o código 23 para ele; confirmar com a contadora e
+com a Focus NFe antes de mudar.
 
 ## Como funciona no /admin
 

@@ -50,6 +50,10 @@ class Payment(TimeStampedModel):
     pix_payload = models.TextField("Pix copia e cola", blank=True)
     pix_qr_image = models.TextField("QR Code Pix (base64)", blank=True)
     confirmed_at = models.DateTimeField(null=True, blank=True)
+    # O que o Asaas informou na confirmação. O cliente pode pagar por outro meio na página do Asaas, e o valor pode ter
+    # mudado depois de a cobrança ser criada; a NF-e usa estes campos. Vazios em cobranças confirmadas antes deles.
+    paid_billing_type = models.CharField("meio na confirmação", max_length=20, blank=True, default="")
+    paid_value_cents = models.PositiveIntegerField("valor na confirmação (centavos)", null=True, blank=True)
     last_event_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

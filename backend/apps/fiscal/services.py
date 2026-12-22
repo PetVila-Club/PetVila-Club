@@ -23,7 +23,7 @@ from apps.core.exceptions import DomainError
 from apps.core.models import OperationalAlert
 from apps.core.services import Roles, audit, raise_alert, require_role
 
-from . import danfe_layout, focusnfe
+from . import cycle_payment, danfe_layout, focusnfe
 from .danfe_label import fit_to_label
 from .models import FiscalDocument, FiscalEvent, FiscalSettings
 
@@ -32,7 +32,6 @@ logger = logging.getLogger(__name__)
 ISSUE_ROLES = (Roles.GESTOR, Roles.FINANCEIRO, Roles.OPERACAO)
 CANCEL_ROLES = (Roles.GESTOR, Roles.FINANCEIRO)
 HOMOLOG_NAME = "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL"
-PAYMENT_FORMS = {"PIX": "17", "CREDIT_CARD": "03", "BOLETO": "15"}
 
 
 def _digits(value) -> str:
@@ -64,15 +63,16 @@ def allocate(total: int, weights: list[int]) -> list[int]:
 # ---------------------------------------------------------------- montagem da nota
 
 
-def _lines_with_values(shipment) -> tuple[list[dict], int, int, str]:
-    """[(linha, total_cents)], frete, desconto e meio de pagamento da venda desta expedição."""
+def _lines_with_values(doc) -> tuple[list[dict], int, int, str]:
+    """[(linha, total_cents)], frete, desconto e meio de pagamento (código da NF-e) da venda desta expedição."""
+    shipment = doc.shipment
     lines = list(shipment.lines.select_related("sku__product", "order_line", "kit_line").order_by("pk"))
     if shipment.kind == "store" and shipment.order_id:
         order = shipment.order
         gross = [(line.order_line.unit_price_cents if line.order_line_id else 0) * line.quantity for line in lines]
         discount = max(sum(gross) + order.shipping_cents - order.total_cents, 0)
         return ([{"line": line, "cents": cents} for line, cents in zip(lines, gross)], order.shipping_cents, discount,
-                order.billing_type)
+                cycle_payment.FORMS.get(order.billing_type, "99"))
     if shipment.kind in ("kit", "food") and shipment.cycle_id:
         cycle = shipment.cycle
         if shipment.kind == "kit":
@@ -82,8 +82,13 @@ def _lines_with_values(shipment) -> tuple[list[dict], int, int, str]:
             weights = [line.quantity for line in lines]
         values = allocate(cycle.price_cents, weights)
         return ([{"line": line, "cents": cents} for line, cents in zip(lines, values)], cycle.shipping_cents, 0,
-                "CREDIT_CARD")
+                cycle_payment.resolve(cycle, doc.payment_form_override).form)
     raise DomainError("Esta expedição não é uma venda (reenvio). Registre a nota à mão, como o contador orientar.")
+
+
+def is_cycle(shipment) -> bool:
+    """Venda recorrente (box ou ração): o valor e o meio de pagamento vêm do ciclo."""
+    return shipment.kind in ("kit", "food") and bool(shipment.cycle_id)
 
 
 def problems(doc: FiscalDocument) -> list[str]:
@@ -108,6 +113,10 @@ def problems(doc: FiscalDocument) -> list[str]:
     no_ncm = sorted({line.sku.code for line in shipment.lines.select_related("sku") if len(_digits(line.sku.ncm)) != 8})
     if no_ncm:
         issues.append("NCM (8 dígitos) nos produtos: " + ", ".join(no_ncm) + ".")
+    if is_cycle(shipment):
+        payment = cycle_payment.resolve(shipment.cycle, doc.payment_form_override)
+        if payment.problem:
+            issues.append(payment.problem)
     return issues
 
 
@@ -147,7 +156,7 @@ def build_payload(doc: FiscalDocument) -> dict:
     state = str(a.get("state", "")).strip().upper()
     interstate = state != cfg.state.upper()
     cfop = cfg.cfop_interstate if interstate else cfg.cfop_internal
-    rows, freight, discount, billing = _lines_with_values(shipment)
+    rows, freight, discount, form = _lines_with_values(doc)
     freights = allocate(freight, [r["cents"] for r in rows])
     discounts = allocate(discount, [r["cents"] for r in rows])
     items = []
@@ -176,8 +185,8 @@ def build_payload(doc: FiscalDocument) -> dict:
     reference = shipment.order.number if shipment.order_id else (shipment.cycle.code if shipment.cycle_id else "")
     info = " ".join(part for part in [cfg.additional_info.strip(), box_info(shipment),
                                       f"Pedido {reference} · {shipment.number}."] if part)
-    payment = {"forma_pagamento": PAYMENT_FORMS.get(billing, "99"), "valor_pagamento": _money(total)}
-    if payment["forma_pagamento"] == "03":
+    payment = {"forma_pagamento": form, "valor_pagamento": _money(total)}
+    if form in cycle_payment.CARD_FORMS:
         payment["tipo_integracao"] = 2  # pagamento não integrado ao emissor (cartão processado pelo Asaas)
     now = timezone.localtime()
     return {
@@ -257,6 +266,28 @@ def issue(doc: FiscalDocument, *, actor=None, system: bool = False) -> FiscalDoc
     apply_status(doc, response)
     audit(actor if not system else None, "nfe_issue_requested", doc,
           changes={"ref": doc.provider_ref, "environment": env, "status": doc.status})
+    return doc
+
+
+def set_payment_form(doc: FiscalDocument, *, actor, form: str, note: str) -> FiscalDocument:
+    """Registra o meio de pagamento conferido à mão, quando a cobrança do ciclo não o identifica com segurança."""
+    require_role(actor, *CANCEL_ROLES)
+    form, note = str(form or "").strip(), str(note or "").strip()
+    if form not in cycle_payment.MANUAL_FORMS:
+        raise DomainError("Escolha o meio de pagamento conferido.")
+    if not 10 <= len(note) <= 255:
+        raise DomainError("Escreva como o meio foi conferido (10 a 255 caracteres).")
+    with transaction.atomic():
+        doc = FiscalDocument.objects.select_for_update().get(pk=doc.pk)
+        if not is_cycle(doc.shipment) or doc.status not in (FiscalDocument.Status.PENDING, FiscalDocument.Status.REJECTED):
+            raise DomainError("O meio de pagamento só é registrado em nota de box ou ração recorrente ainda não emitida.")
+        found = cycle_payment.resolve(doc.shipment.cycle)
+        if not found.can_override:
+            raise DomainError(found.problem or f"A cobrança do ciclo já identifica o meio: {found.label}.")
+        before = doc.payment_form_override
+        doc.payment_form_override, doc.payment_form_note, doc.updated_by = form, note, actor
+        doc.save(update_fields=["payment_form_override", "payment_form_note", "updated_by", "updated_at"])
+        audit(actor, "nfe_payment_form_set", doc, reason=note, changes={"payment_form": [before, form]})
     return doc
 
 

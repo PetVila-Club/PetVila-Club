@@ -256,11 +256,17 @@ class FiscalInput(serializers.Serializer):
 
 
 def fiscal_row(d) -> dict:
-    from apps.fiscal import focusnfe
-    from apps.fiscal.services import has_danfe_label, notices, problems
+    from apps.fiscal import cycle_payment, focusnfe
+    from apps.fiscal.services import has_danfe_label, is_cycle, notices, problems
 
     from .label_printing import last_job
 
+    payment = None
+    if is_cycle(d.shipment) and d.status in ("pending", "rejected"):
+        found = cycle_payment.resolve(d.shipment.cycle, d.payment_form_override)
+        payment = {"form": found.form, "label": found.label, "source": found.source, "problem": found.problem,
+                   "can_override": found.can_override, "note": d.payment_form_note,
+                   "options": [{"value": f, "label": cycle_payment.FORM_LABELS[f]} for f in cycle_payment.MANUAL_FORMS]}
     issuable = d.status in ("pending", "rejected") or (d.status == "authorized" and d.is_test
                                                       and focusnfe.environment() == "producao")
     return {"id": d.pk, "status": d.status, "status_label": d.get_status_display(), "procedure": d.procedure,
@@ -270,7 +276,7 @@ def fiscal_row(d) -> dict:
             "danfe_print": last_job(d.shipment, "danfe") if has_danfe_label(d) else None, "amount_cents": d.amount_cents,
             "rejection_reason": d.rejection_reason, "decision_note": d.decision_note,
             "provider_ref": d.provider_ref, "provider_environment": d.provider_environment, "is_test": d.is_test,
-            "provider_message": d.provider_message, "issued_at": d.issued_at,
+            "payment": payment, "provider_message": d.provider_message, "issued_at": d.issued_at,
             "emitter": {"configured": focusnfe.configured(), "environment": focusnfe.environment()},
             "can_issue": focusnfe.configured() and issuable and d.shipment.status not in ("shipped", "delivered", "canceled"),
             "problems": problems(d) if focusnfe.configured() and issuable else [],

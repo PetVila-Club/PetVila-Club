@@ -148,6 +148,8 @@ def fiscal_action(request, pk: int, verb: str):
         require_role(request.user, Roles.GESTOR, Roles.OPERACAO)
         printing.enqueue(doc.shipment, source=LabelPrintJob.Source.MANUAL, actor=request.user,
                          kind=LabelPrintJob.Kind.DANFE)
+    elif verb == "payment_form":
+        services.set_payment_form(doc, actor=request.user, form=request.data.get("form"), note=request.data.get("note"))
     elif verb == "cancel":
         services.cancel(doc, actor=request.user, reason=request.data.get("reason") or "")
     else:
