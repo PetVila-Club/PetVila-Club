@@ -170,6 +170,7 @@ export default function Boards({ kind }: { kind: Kind }) {
         <div>{s.customer}</div>
         <div className="adm-tile__meta"><span>{s.reference}</span><span>{s.items} {s.items === 1 ? 'item' : 'itens'}</span>{s.city && <span>{s.city}</span>}</div>
         {!['shipped', 'delivered', 'canceled'].includes(s.status) && <ShipOn shipOn={s.ship_on} delivery={s.expected_delivery_on} />}
+        {s.box_refunded && <div className="adm-tile__meta"><Badge tone="danger">Box estornado: não enviar</Badge></div>}
         {s.tracking_code && <div className="adm-tile__meta"><span>{s.carrier} · {s.tracking_code}</span></div>}
         {s.status === 'divergent' && <div className="adm-callout adm-callout--warn" style={{ fontSize: '0.78rem', padding: '0.4rem 0.55rem' }}>
           Divergência: {s.divergences.map((d) => `${d.sku} ${d.kind} (${d.counted}/${d.expected})`).join(', ')}</div>}

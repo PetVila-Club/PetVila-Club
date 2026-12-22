@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from apps.core.models import AuditLog
 from apps.core.services import Roles, has_role, require_role
 from apps.logistics.models import Shipment
-from apps.logistics.services import fiscal_ok
+from apps.logistics.services import BOX_REFUNDED, box_cancel_check, fiscal_ok
 from apps.orders.models import Order
 from apps.orders.views import OrderSerializer
 
@@ -23,7 +23,7 @@ def customer(user):
 def history(obj):
     labels = {"picking_started": "Separação iniciada", "shipment_checked": "Conferência registrada",
               "label_registered": "Etiqueta registrada", "shipment_shipped": "Enviado",
-              "shipment_delivered": "Entregue", "incident_opened": "Ocorrência registrada"}
+              "shipment_delivered": "Entregue", "shipment_canceled": "Expedição cancelada", "incident_opened": "Ocorrência registrada"}
     return [{"action": row.action, "label": labels.get(row.action, row.action), "at": row.created_at,
              "actor": row.actor.full_name or row.actor.email if row.actor else "Sistema", "reason": row.reason}
             for row in AuditLog.objects.filter(object_type=obj._meta.label, object_id=str(obj.pk))
@@ -36,6 +36,9 @@ def shipment_data(shipment, user):
     operational = has_role(user, Roles.GESTOR, Roles.OPERACAO)
     fulfillable = not (s.order_id and s.order.status in ("pending_payment", "canceled", "refunded"))
     fulfillable = fulfillable and not (s.cycle_id and s.cycle.status in ("awaiting_payment", "payment_failed", "canceled"))
+    box_cancel = box_cancel_check(s)
+    refunded = bool(box_cancel and box_cancel["full"])
+    fulfillable = fulfillable and not refunded
     from apps.logistics.melhorenvio import is_connected
 
     from .fulfillment import fiscal_row
@@ -55,8 +58,10 @@ def shipment_data(shipment, user):
                     actions.append("buy_label")
             elif fiscal_ready:
                 actions.append("ship")
-        if s.label_provider == "melhorenvio" and s.label_external_id and s.status in ("pending", "picking", "divergent", "checked"):
-            actions.append("cancel_label")
+    # Fora do bloqueio: com o box estornado, a etiqueta precisa ser cancelada antes da expedição.
+    if (operational and (fulfillable or refunded) and s.label_provider == "melhorenvio" and s.label_external_id
+            and s.status in ("pending", "picking", "divergent", "checked")):
+        actions.append("cancel_label")
     if s.label_provider == "melhorenvio" and s.label_external_id and has_role(user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO):
         actions.append("sync_label")
     if s.status in ("shipped", "exception") and has_role(user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO):
@@ -77,7 +82,9 @@ def shipment_data(shipment, user):
                    "quantity": l.quantity, "dog": l.dog.name if l.dog_id else None,
                    "lot": str(l.lot) if l.lot_id else None} for l in s.lines.select_related("dog", "lot")],
         "divergences": s.divergences, "allowed_actions": actions, "label": label_data(s),
-        "blocked_reason": "Pedido ou ciclo sem liberação para expedição." if not fulfillable else "",
+        "blocked_reason": ("" if fulfillable or s.status == "canceled" else BOX_REFUNDED if refunded
+                           else "Pedido ou ciclo sem liberação para expedição."),
+        "box_cancel": box_cancel if has_role(user, Roles.GESTOR, Roles.FINANCEIRO) else None,
         "fiscal_ready": fiscal_ready, "fiscal_reason": fiscal_reason,
         "fiscal_documents": [{**fiscal_row(d), "type": d.document_type} for d in s.fiscal_documents.all().order_by("pk")],
         "history": history(s),

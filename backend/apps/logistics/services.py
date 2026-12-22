@@ -127,11 +127,96 @@ def _food_cycle_on_demand(cycle, sub, key: str) -> Shipment:
     return shipment
 
 
+# ---------------- Box estornado ou cancelado antes do envio ----------------
+
+UNSHIPPED = (Shipment.Status.PENDING, Shipment.Status.PICKING, Shipment.Status.DIVERGENT, Shipment.Status.CHECKED)
+BOX_REFUNDED = "O pagamento deste box foi estornado por completo. Ele não pode ser enviado: cancele a expedição."
+
+
+def is_box(shipment: Shipment) -> bool:
+    """Envio original do box do ciclo. Reenvio tem vida própria e não segue o estorno."""
+    return shipment.kind == Shipment.Kind.KIT and bool(shipment.cycle_id) and not shipment.resend_of_id
+
+
+def box_payment(cycle) -> dict:
+    """Quanto da cobrança do ciclo já voltou ao cliente. `full` = estorno total."""
+    paid = [p for p in cycle.payments.all() if p.purpose == "subscription" and p.confirmed_at and p.status != "DELETED"]
+    value = sum(p.value_cents for p in paid)
+    refunded = sum(p.value_cents if p.status == "REFUNDED" else p.refunded_cents for p in paid)
+    return {"refunded_cents": refunded, "remaining_cents": max(0, value - refunded), "full": 0 < value <= refunded}
+
+
+def box_cancel_check(shipment: Shipment) -> dict | None:
+    """Diz se a expedição do box pode ser cancelada pelo /admin. None = não se aplica (não é box ou já saiu)."""
+    if not is_box(shipment) or shipment.status not in UNSHIPPED:
+        return None
+    out = {"allowed": False, "reason": "", **box_payment(shipment.cycle)}
+    docs = {d.status for d in shipment.fiscal_documents.all()}
+    if shipment.label_provider == "melhorenvio" and shipment.label_external_id:
+        out["reason"] = "Cancele antes a etiqueta do Melhor Envio, aqui mesmo neste card."
+    elif FiscalDocument.Status.PROCESSING in docs:
+        out["reason"] = "A NF-e está em processamento na SEFAZ. Aguarde o resultado antes de cancelar."
+    elif FiscalDocument.Status.AUTHORIZED in docs:
+        out["reason"] = "A NF-e está autorizada. Cancele a nota antes, em Documento fiscal."
+    else:
+        out["allowed"] = True
+    return out
+
+
+def box_alert_key(cycle_id: int, full: bool) -> str:
+    return f"box-refund:{cycle_id}:{'full' if full else 'partial'}"
+
+
+def cancel_box_shipment(shipment: Shipment, *, actor, reason: str) -> Shipment:
+    """Cancela o box que ainda não saiu: devolve a reserva ao estoque e encerra o ciclo e o kit.
+
+    Não estorna nem cancela a assinatura: cada um tem o seu botão no /admin.
+    """
+    from apps.curation.models import CycleKit
+    from apps.subscriptions.models import Cycle
+
+    require_role(actor, Roles.GESTOR, Roles.FINANCEIRO)
+    reason = (reason or "").strip()
+    if not reason:
+        raise DomainError("Informe o motivo do cancelamento.")
+    with transaction.atomic():
+        shipment = Shipment.objects.select_for_update().get(pk=shipment.pk)
+        if is_box(shipment) and shipment.status == Shipment.Status.CANCELED:
+            return shipment  # clique repetido
+        check = box_cancel_check(shipment)
+        if check is None:
+            raise DomainError("Só a expedição de um box que ainda não saiu pode ser cancelada aqui.")
+        if not check["allowed"]:
+            raise DomainError(check["reason"])
+        shipment.status = Shipment.Status.CANCELED
+        shipment.save(update_fields=["status", "updated_at"])
+        kit = CycleKit.objects.select_for_update().filter(cycle_id=shipment.cycle_id).first()
+        keys = set(shipment.lines.values_list("reserve_key", flat=True))
+        if kit is not None:
+            keys |= {line.reserve_key for line in kit.active_lines}
+            # Fora de "fechado": não conta como box entregue no histórico do cão nem nos custos.
+            kit.status = CycleKit.Status.REJECTED
+            kit.decision_note = "\n".join(filter(None, [kit.decision_note, f"Expedição cancelada: {reason}"]))
+            kit.save(update_fields=["status", "decision_note", "updated_at"])
+        for key in sorted(k for k in keys if k):
+            stock.release(key, actor=actor, reason=f"Expedição {shipment.number} cancelada: {reason}"[:200])
+        # Cancelado, e não "pago": senão a rotina diária geraria outro kit para o mesmo ciclo.
+        Cycle.objects.filter(pk=shipment.cycle_id).update(status=Cycle.Status.CANCELED, updated_at=timezone.now())
+        OperationalAlert.objects.filter(
+            dedupe_key__in=[box_alert_key(shipment.cycle_id, full) for full in (True, False)],
+        ).exclude(status=OperationalAlert.Status.RESOLVED).update(status=OperationalAlert.Status.RESOLVED)
+        audit(actor, "shipment_canceled", shipment, reason=reason,
+              changes={"refunded_cents": check["refunded_cents"], "remaining_cents": check["remaining_cents"]})
+    return shipment
+
+
 def _check_fulfillable(shipment: Shipment) -> None:
     if shipment.order_id and shipment.order.status not in ("paid", "fulfilling", "shipped", "delivered"):
         raise DomainError("Pedido sem pagamento confirmado, cancelado ou estornado não pode ser expedido.")
     if shipment.cycle_id and shipment.cycle.status in ("awaiting_payment", "payment_failed", "canceled"):
         raise DomainError("O ciclo não está liberado para expedição.")
+    if is_box(shipment) and box_payment(shipment.cycle)["full"]:
+        raise DomainError(BOX_REFUNDED, code="box_refunded")
     if not shipment.resend_of_id and (shipment.order_id or shipment.cycle_id):
         from apps.purchasing import on_demand
 

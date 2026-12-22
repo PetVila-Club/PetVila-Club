@@ -19,6 +19,7 @@ type ShipmentDetail = {
   ship_on?: string | null; expected_delivery_on?: string | null; fiscal_ready: boolean; fiscal_reason: string;
   fiscal_documents: FiscalRow[];
   can_print: boolean;
+  box_cancel: { allowed: boolean; reason: string; refunded_cents: number; remaining_cents: number; full: boolean } | null;
   history: { action: string; label: string; at: string; actor: string; reason: string }[];
   incidents: IncidentRow[]; can_incident: boolean; can_resend: boolean; can_return: boolean; can_fiscal: boolean; can_issue_fiscal: boolean;
 };
@@ -94,6 +95,19 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
       {s.tracking_url && <> · <a href={s.tracking_url} target="_blank" rel="noreferrer">Acompanhar entrega ↗</a></>}</p>}
     {can('ship') && <Btn variant="primary" busy={busy} onClick={() => window.confirm('Confirma a saída deste envio para a transportadora?') && act('ship', {}, 'Envio confirmado e Minha Vila atualizada')}>Confirmar envio</Btn>}
     {can('deliver') && <Btn variant="primary" busy={busy} onClick={() => window.confirm('Confirma que o cliente recebeu esta entrega?') && act('deliver', {}, 'Entrega confirmada e Minha Vila atualizada')}>Confirmar entrega</Btn>}
+    {s.box_cancel && <section className="adm-callout">
+      <h4>Cancelar expedição</h4>
+      <p>Para box que ainda não saiu: tira o envio da fila e devolve os itens ao estoque. Não estorna o pagamento nem cancela a assinatura.
+        {s.box_cancel.refunded_cents > 0 && <> Já estornado: {fmt.money(s.box_cancel.refunded_cents)}.</>}
+        {s.box_cancel.remaining_cents > 0 && <> Ainda pago pelo cliente: {fmt.money(s.box_cancel.remaining_cents)}.</>}</p>
+      {s.box_cancel.allowed ? <Btn variant="danger" busy={busy} onClick={() => {
+        const reason = window.prompt('Motivo do cancelamento (fica no histórico)');
+        if (!reason?.trim()) return;
+        const paid = s.box_cancel!.remaining_cents;
+        if (!window.confirm(`Confirma o cancelamento da expedição ${s.number}?${paid > 0 ? ` O cliente ainda tem ${fmt.money(paid)} pagos neste box, que não serão devolvidos por aqui.` : ''} Este ciclo não gera outro box.`)) return;
+        act('cancel', { reason }, 'Expedição cancelada e itens de volta ao estoque');
+      }}>Cancelar expedição</Btn> : <p className="adm-muted">{s.box_cancel.reason}</p>}
+    </section>}
     <IncidentsPanel shipment={s} onChange={onChange} />
     {s.can_return && <ReturnForm shipmentId={s.id} codes={[...new Set(s.lines.map((l) => l.sku_code))]} onChange={onChange} />}
     <section><h4>Histórico</h4><ul><li>{dateTime(s.created_at)} · Expedição criada</li>
