@@ -464,6 +464,8 @@ def quote_food(user, items, cep: str | None = None) -> dict:
     from apps.orders.pricing import (QuoteLine, has_kit_subscription, is_member, recurring_eligible,
                                      recurring_unit_price, unit_price)
 
+    from .box_shipping import first_food_eta_days
+
     member = is_member(user)
     subscriber = member or has_kit_subscription(user)
     triples = _food_items(items)
@@ -509,7 +511,8 @@ def quote_food(user, items, cep: str | None = None) -> dict:
                        "merchandise_cents": group_merch, "shipping_cents": delivery.price_cents,
                        "total_per_delivery_cents": group_merch + delivery.price_cents,
                        "shipping_quoted_cents": delivery.quoted_cents, "free_shipping_rule": delivery.free_rule,
-                       "zone": delivery.label or None, "eta_days": delivery.eta_days})
+                       "zone": delivery.label or None, "eta_days": delivery.eta_days,
+                       "first_eta_days": first_food_eta_days(delivery.eta_days, [q.sku for q in qls])})
     if not groups:  # nada válido: mantém o formato de antes (frete zero, sem CEP)
         delivery = quote_delivery(None, [], merchandise_cents=0, member=member, cheapest=True, context="ração recorrente")
         if delivery.problem and delivery.problem not in problems:

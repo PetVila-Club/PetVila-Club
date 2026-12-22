@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, newIdempotencyKey } from '../api/client';
-import type { Address, Dog, Order, Plan, Product, ProductSummary, Quote, SKU, Subscription } from '../api/types';
-import { AddressPicker, BillingPicker, CpfGate, GuestIdentity } from '../components/CheckoutParts';
+import type { Address, Dog, Order, Plan, Product, ProductSummary, Quote, SKU, Subscription, SubscriptionShipping } from '../api/types';
+import { AddressPicker, BillingPicker, CpfGate, FreightRows, GuestIdentity } from '../components/CheckoutParts';
 import { Alert, Spinner } from '../components/common';
 import { DogForm } from '../components/Forms';
 import { currentCampaign } from '../lib/attribution';
@@ -66,6 +66,7 @@ export default function SubscribePlan() {
   // Box + item avulso no mesmo fluxo: os itens do carrinho já vão junto com preço de assinante (regra de 11/12/2026).
   const [takeCart, setTakeCart] = useState(params.get('carrinho') !== '0');
   const [cartQuote, setCartQuote] = useState<Quote | null>(null);
+  const [shipping, setShipping] = useState<SubscriptionShipping | null>(null);
   const loadedStatus = useClubStatus();
   // O Club pode fechar no meio do checkout: o servidor responde club_full/club_prelaunch e mostramos a lista.
   const [closedNow, setClosedNow] = useState<ClubStatus | null>(null);
@@ -89,6 +90,19 @@ export default function SubscribePlan() {
       .catch(() => setCartQuote(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, cart.items]);
+
+  // Frete do box (grátis, mostrado riscado) e da ração (cobrado), cotados para o CEP escolhido.
+  useEffect(() => {
+    setShipping(null);
+    if (!address || !code) return;
+    let alive = true;
+    api<SubscriptionShipping>('/checkout/subscription/shipping/', {
+      body: { plan: code, cep: address.cep, food: foodSku ? { sku_id: foodSku, quantity: foodQty } : undefined },
+    })
+      .then((s) => { if (alive) setShipping(s); })
+      .catch(() => { if (alive) setShipping(null); });
+    return () => { alive = false; };
+  }, [address, code, foodSku, foodQty]);
 
   // A modalidade muda o valor da mensalidade: o desconto do cupom é recalculado no servidor.
   useEffect(() => {
@@ -147,7 +161,10 @@ export default function SubscribePlan() {
   const cartReady = Boolean(cartQuote && cartQuote.can_checkout && !cartQuote.member_pricing);
   const withCart = takeCart && cartReady && cartQuote !== null;
   const cartTotal = cartQuote ? cartQuote.member_merchandise_cents + cartQuote.shipping_cents : 0;
-  const monthly = perDog * selected.length + foodTotal;
+  // O frete da ração é cobrado junto da ração: entra no total assim que o CEP é conhecido.
+  const foodFreight = food && shipping?.food && !shipping.food.problem ? shipping.food : null;
+  const foodMonthly = foodTotal + (foodFreight?.shipping_cents ?? 0);
+  const monthly = perDog * selected.length + foodMonthly;
 
   const submit = async () => {
     setBusy(true);
@@ -313,7 +330,7 @@ export default function SubscribePlan() {
                 ))}
               </ul>
               {cartQuote.problems.map((msg) => <Alert tone="warn" key={msg}>{msg}</Alert>)}
-              <p className="field__hint">Compra única no cartão, com cobrança própria. Entrega no mesmo endereço, frete de {money(cartQuote.shipping_cents)}.</p>
+              <p className="field__hint">Compra única no cartão, com cobrança própria. Entrega no mesmo endereço, {cartQuote.shipping_cents ? `frete de ${money(cartQuote.shipping_cents)}` : 'frete grátis'}.</p>
             </fieldset>
           )}
 
@@ -330,17 +347,21 @@ export default function SubscribePlan() {
             <div className="summary__row"><span>{p.name}, {commitmentLabel(commitmentValue)} (por cão)</span><span>{hasDiscount && <s className="muted">{money(fullBoxPrice)}</s>} {money(boxPrice)}/mês</span></div>
             {camp && <div className="summary__row small"><span>Desconto da campanha ({camp.label})</span><span>−{money(fullBoxPrice - boxPrice)}</span></div>}
             {club && <div className="summary__row small"><span>Cupom {club.code} ({club.description})</span><span>−{money(club.discount_cents)}</span></div>}
-            <div className="summary__row"><span>Frete do box</span><span>{offer.shipping_cents ? money(offer.shipping_cents) : 'Grátis'}</span></div>
+            <FreightRows label="Frete do box" service={shipping?.box.service} priceCents={offer.shipping_cents}
+              quotedCents={shipping?.box.quoted_cents} etaDays={shipping?.box.eta_days} etaLabel="Prazo do 1º box" />
             <div className="summary__row"><span>Cães selecionados</span><span>{selected.length}</span></div>
             {deliveryDay && <div className="summary__row"><span>Dia de receber</span><span>todo dia {deliveryDay}</span></div>}
             {food && <div className="summary__row"><span>Ração: {foodQty} × {food.product.name}{memberPricing && <span className="muted"> (preço de assinante)</span>}</span><span>{money(foodTotal)}/mês</span></div>}
+            {foodFreight && <FreightRows label="Frete da ração" service={foodFreight.service} priceCents={foodFreight.shipping_cents}
+              quotedCents={foodFreight.quoted_cents} etaDays={foodFreight.eta_days} etaLabel="Prazo da 1ª ração" />}
+            {food && !foodFreight && <p className="small muted">{shipping?.food?.problem || 'O frete da ração é calculado para o seu CEP e entra no total.'}</p>}
             <div className="summary__row summary__row--total"><span>{hasDiscount && discountMonths > 0 ? (discountMonths === 1 ? 'Primeira mensalidade' : `Mensalidade nos ${discountMonths} primeiros meses`) : 'Total mensal'}</span><span>{money(monthly)}</span></div>
-            {hasDiscount && discountMonths > 0 && <div className="summary__row small"><span>Depois</span><span>{money((fullBoxPrice + offer.shipping_cents) * selected.length + foodTotal)}/mês</span></div>}
-            {food && <p className="small muted">Frete da ração calculado para o seu CEP.</p>}
+            {hasDiscount && discountMonths > 0 && <div className="summary__row small"><span>Depois</span><span>{money((fullBoxPrice + offer.shipping_cents) * selected.length + foodMonthly)}/mês</span></div>}
             {withCart && cartQuote && (
               <>
                 <div className="summary__row"><span>Itens do carrinho{memberPricing ? ' com preço de membro' : ''}</span><span>{money(cartQuote.member_merchandise_cents)}</span></div>
-                <div className="summary__row small"><span>Frete da compra</span><span>{money(cartQuote.shipping_cents)}</span></div>
+                <FreightRows label="Frete da compra" service={cartQuote.zone} priceCents={cartQuote.shipping_cents}
+                  quotedCents={cartQuote.shipping_quoted_cents} etaDays={cartQuote.eta_days} />
                 <div className="summary__row"><strong>Compra avulsa, paga uma vez</strong><strong>{money(cartTotal)}</strong></div>
               </>
             )}

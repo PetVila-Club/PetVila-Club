@@ -92,17 +92,22 @@ def reserve_transit_days() -> int:
 def transit_days(cep: str | None, *, plan=None, items: list[tuple] | None = None) -> int:
     """Prazo do frete (dias úteis, já com a separação do Melhor Envio) da opção mais barata para o CEP.
 
-    Box: volume da caixa (peso da caixa vazia). Ração: os itens. Sem Melhor Envio ou se ele falhar, vale o prazo do
-    frete de reserva (Configurações › Frete).
+    Box: a caixa fechada com o peso médio dos itens (a mesma cotação mostrada no checkout). Ração: os itens. Sem
+    Melhor Envio ou se ele falhar, vale o prazo do frete de reserva (Configurações › Frete).
     """
+    if plan is not None:
+        from .box_shipping import cheapest_option
+
+        option = cheapest_option(cep, plan)
+        return int(option.eta_days) if option is not None and option.eta_days else reserve_transit_days()
     digits = "".join(ch for ch in (cep or "") if ch.isdigit())
-    if len(digits) == 8 and (plan is not None or items):
+    if len(digits) == 8 and items:
         from apps.logistics import shipping as me_shipping
         from apps.logistics.melhorenvio import MelhorEnvioError
 
         if me_shipping.enabled():
             try:
-                options = me_shipping.quote(digits, items or [], box=plan)
+                options = me_shipping.quote(digits, items)
             except MelhorEnvioError:
                 options = []
             etas = [o.eta_days for o in options if o.eta_days]

@@ -27,6 +27,7 @@ from apps.subscriptions.views import (
     contract_kit_view,
     delivery_days_view,
     quote_food_view,
+    subscription_shipping_view,
 )
 from apps.support.views import TicketViewSet
 
@@ -78,6 +79,7 @@ urlpatterns = [
     path("checkout/food/", contract_food_view, name="checkout-food"),
     path("checkout/food/quote/", quote_food_view, name="checkout-food-quote"),
     path("checkout/delivery-days/", delivery_days_view, name="checkout-delivery-days"),
+    path("checkout/subscription/shipping/", subscription_shipping_view, name="checkout-subscription-shipping"),
     path("me/reviews/", submit_review, name="review"),
     path("payments/asaas/webhook/", asaas_webhook, name="asaas-webhook"),
     path("payments/simulate/", simulate_payment, name="simulate-payment"),

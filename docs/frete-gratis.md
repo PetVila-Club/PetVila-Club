@@ -33,3 +33,14 @@ Decisão do Felipe: só um cadastro de frete. A tabela de regiões por CEP saiu.
 - Boxes e ração vendem para qualquer CEP onde o Melhor Envio tenha transportadora (checagem com um pacote padrão).
 - Migração: maior frete/prazo das regiões ativas virou o frete de reserva; cada "grátis acima de" virou regra com a
   mesma faixa de CEP.
+
+## Frete riscado e prazo no checkout (22/12/2026)
+
+Mesmo com frete grátis, o cliente vê quanto o envio custaria (riscado) e em quantos dias úteis chega.
+
+- **Loja e ração todo mês:** a cotação cheia aparece riscada quando uma regra (ou cupom) zera o frete.
+- **Box do Club:** `POST /api/v1/checkout/subscription/shipping/` cota a caixa com o peso médio dos itens da
+  composição vigente e devolve a opção mais barata para o CEP. O prazo do 1º box soma a montagem. O dia de receber usa
+  essa mesma cotação. Módulo `apps/subscriptions/box_shipping.py`.
+- **Ração junto do box:** o frete dela, que já era cobrado, agora aparece com valor e entra no total mensal.
+- Sem cotação do Melhor Envio, o box mostra só "Grátis" e o prazo de reserva: nenhum valor inventado é riscado.
