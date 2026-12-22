@@ -265,3 +265,41 @@ def test_food_second_charge_is_realigned_after_first_payment(auth, api, tutor, s
     assert sub.next_billing_date == dd.schedule(expected_next, "food", sub.delivery_transit_days)["billing_on"]
     assert last_call("update_subscription")["nextDueDate"] == sub.next_billing_date.isoformat()
     assert sub.events.filter(kind="delivery_day_realigned").exists()
+
+
+def test_first_payment_email_shows_aligned_next_charge(auth, api, tutor):
+    """O aviso do 1º pagamento mostrava compra + 1 mês; deve mostrar a 2ª cobrança já alinhada (22/12/2026)."""
+    from apps.notifications.models import OutboundEmail
+
+    sub = _paid_sub(auth, api, tutor)
+    cycle = sub.cycles.get(number=1)
+    mail = OutboundEmail.objects.get(dedupe_key=f"cycle_paid:{cycle.pk}")  # 1º pagamento: "Assinatura ativada"
+    assert mail.context["next_billing"] == sub.next_billing_date.strftime("%d/%m/%Y")
+    assert sub.next_billing_date != dd._add_months(date.today(), 1, date.today().day)  # não é compra + 1 mês
+
+
+def test_box_label_uses_a_carrier_that_meets_the_promised_time(auth, api, tutor):
+    from apps.logistics import labels
+    from apps.logistics.models import Shipment
+    from apps.logistics.shipping import ShippingOption
+
+    sub = _paid_sub(auth, api, tutor)
+    sub.delivery_transit_days = 4
+    sub.save(update_fields=["delivery_transit_days"])
+    cycle = sub.cycles.get(number=1)
+    shipment = Shipment(cycle=cycle, user=sub.user)
+
+    def opt(id, price, eta):
+        return ShippingOption(id=id, name=f"s{id}", company="c", picture="", price_cents=price, full_price_cents=price,
+                              eta_days=eta)
+
+    cheap_slow, mid, fast = opt(1, 1000, 8), opt(2, 1500, 4), opt(3, 3000, 2)
+    assert labels.promised_option(shipment, [cheap_slow, mid, fast]).id == 2
+    assert labels.promised_option(shipment, [cheap_slow, opt(4, 2000, 6)]).id == 4  # nenhuma chega: a mais rápida
+    assert labels.default_service_id(shipment, [cheap_slow, mid, fast]) == 2
+    shipment.label_service_id = 3  # escolha manual da Expedição vale
+    assert labels.default_service_id(shipment, [cheap_slow, mid, fast]) == 3
+    sub.delivery_day = None
+    sub.save(update_fields=["delivery_day"])
+    shipment.label_service_id = None
+    assert labels.promised_option(Shipment(cycle=sub.cycles.get(number=1), user=sub.user), [cheap_slow, mid]) is None

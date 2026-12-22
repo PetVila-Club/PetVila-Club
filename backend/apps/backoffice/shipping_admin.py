@@ -141,10 +141,11 @@ def shipment_shipping_options(request, pk: int):
     from apps.logistics.models import Shipment
 
     require_role(request.user, Roles.GESTOR, Roles.OPERACAO)
-    shipment = get_object_or_404(Shipment.objects.select_related("order", "user"), pk=pk)
+    shipment = get_object_or_404(Shipment.objects.select_related("order", "user", "cycle__subscription"), pk=pk)
     mode, detail = labels.fiscal_mode(shipment)
-    return Response({"options": [o.as_dict() for o in labels.options_for(shipment)],
-                     "chosen_service_id": shipment.label_service_id,
+    options = labels.options_for(shipment)
+    return Response({"options": [o.as_dict() for o in options],
+                     "chosen_service_id": labels.default_service_id(shipment, options),
                      "fiscal_mode": mode, "fiscal_detail": "" if mode != "blocked" else detail})
 
 
