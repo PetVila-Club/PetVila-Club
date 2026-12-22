@@ -71,8 +71,8 @@ class Category(TimeStampedModel):
     # Precificação de produtos (Financeiro): vazio = vale a meta padrão da loja.
     margin_target_bp = models.PositiveIntegerField("meta de margem (bp)", null=True, blank=True)
     margin_min_bp = models.PositiveIntegerField("margem mínima aceitável (bp)", null=True, blank=True)
-    # Desconto de membro sugerido (D5): vazio = sem regra, o preço de membro fica como pendência na precificação.
-    member_discount_bp = models.PositiveIntegerField("desconto de membro sugerido (bp)", null=True, blank=True)
+    # Desconto de membro próprio da categoria. Vazio = o do departamento ou, também vazio, o da loja (member_pricing).
+    member_discount_bp = models.PositiveIntegerField("desconto de membro (bp)", null=True, blank=True)
     sku_prefix = models.CharField("prefixo do SKU", max_length=6, blank=True,
                                   help_text="Usado no código dos SKUs novos: PREFIXO-00001. Vazio = gerado pelo nome.")
     # Categorias de box antigas (antes da árvore única) ficam arquivadas: o histórico de kits aponta para elas.
@@ -87,6 +87,16 @@ class Category(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+    def save(self, *args, **kwargs):
+        from .member_pricing import apply_to
+
+        new, fields = self._state.adding, kwargs.get("update_fields")
+        super().save(*args, **kwargs)
+        # Desconto de membro ou departamento mudou: refaz os preços de membro automáticos da categoria.
+        if not new and (fields is None or {"member_discount_bp", "parent", "parent_id"} & set(fields)):
+            apply_to(SKU.objects.filter(models.Q(product__category_id=self.pk)
+                                        | models.Q(product__category__parent_id=self.pk)))
 
     @property
     def path(self) -> str:
@@ -212,6 +222,15 @@ class Product(TimeStampedModel):
 
     def __str__(self):
         return self.name
+
+    def save(self, *args, **kwargs):
+        from .member_pricing import apply_to
+
+        new, fields = self._state.adding, kwargs.get("update_fields")
+        super().save(*args, **kwargs)
+        # Trocou de categoria (ou virou ração recorrente): o desconto de membro pode ser outro.
+        if not new and (fields is None or {"category", "category_id", "is_recurring_food"} & set(fields)):
+            apply_to(self.skus.all())
 
     def store_categories(self) -> list[Category]:
         """Categoria principal e as extras, sem repetir (as extras na ordem do menu)."""
@@ -407,6 +426,8 @@ class SKU(TimeStampedModel):
 
     price_cents = models.PositiveIntegerField("preço (centavos)", null=True, blank=True)
     member_price_cents = models.PositiveIntegerField("preço de assinante (centavos)", null=True, blank=True)
+    # Ligado: com o desconto fixo de membro ativo, o preço acima é calculado (apps/catalog/member_pricing.py).
+    member_price_auto = models.BooleanField("preço de assinante pela regra", default=True)
     cost_cents = models.PositiveIntegerField("custo atual (centavos)", default=0)
     # Preço promocional (loja avulsa): vale só dentro do período. Não entra na ração recorrente.
     promo_price_cents = models.PositiveIntegerField("preço promocional (centavos)", null=True, blank=True)
@@ -473,6 +494,21 @@ class SKU(TimeStampedModel):
         verbose_name = "SKU"
         verbose_name_plural = "SKUs"
         ordering = ["product__name", "code"]
+
+    PRICE_BASIS = {"price_cents", "cost_cents", "min_price_cents", "member_price_cents", "member_price_auto"}
+
+    def save(self, *args, **kwargs):
+        """Com o desconto fixo de membro ligado, o preço de membro acompanha preço, custo e mínimo (member_pricing)."""
+        from .member_pricing import for_sku, load_rule
+
+        fields = kwargs.get("update_fields")
+        if self.member_price_auto and (fields is None or self.PRICE_BASIS & set(fields)):
+            rule = load_rule()
+            if rule.enabled:
+                self.member_price_cents = for_sku(self, rule)[0]
+                if fields is not None:
+                    kwargs["update_fields"] = {*fields, "member_price_cents"}
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.code} · {self.product.name}{' ' + self.variant_name if self.variant_name else ''}"

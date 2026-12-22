@@ -4,6 +4,7 @@ import {
   Badge, Btn, BulkBar, Card, ConfirmDelete, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader,
   SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useSelection,
 } from '../ui';
+import { MemberPriceField } from '../memberPrice';
 
 /* Produtos › Rações (18/12/2026): fórmulas (produto principal) com pesos (SKUs) sob demanda, fornecedores, preços,
    disponibilidade comercial, publicação e o abastecimento dos pedidos pagos. */
@@ -19,6 +20,7 @@ interface FoodSku {
   id: number; code: string; variant_name: string; net_weight_g: number | null; weight_g: number | null;
   length_cm: string | null; width_cm: string | null; height_cm: string | null; gtin: string;
   price_cents: number | null; member_price_cents: number | null; promo_price_cents: number | null;
+  member_price_auto: boolean; member_discount_bp: number | null;
   promo_starts_at: string | null; promo_ends_at: string | null; promo_active: boolean; min_price_cents: number | null;
   cost_cents: number | null; is_active: boolean; supply_mode: string; commercial_status: string; commercial_status_label: string;
   commercial_status_at: string | null; commercial_status_by: string; stale: boolean; supply_notes: string; image: string | null;
@@ -360,7 +362,7 @@ function SkuCard({ sku, lookups, can, onChange }: { sku: FoodSku; lookups: FoodL
         <Field label="Altura (cm)">{num('height_cm')}</Field>
         <Field label="EAN/GTIN"><input disabled={!can.catalog} value={v.gtin ?? ''} onChange={(e) => setF({ ...f, gtin: e.target.value })} /></Field>
         <Field label="Preço de venda"><MoneyInput disabled={!can.commercial} value={v.price_cents} onChange={(c) => setF({ ...f, price_cents: c })} /></Field>
-        <Field label="Preço de membro"><MoneyInput disabled={!can.commercial} value={v.member_price_cents} onChange={(c) => setF({ ...f, member_price_cents: c })} /></Field>
+        <MemberPriceField value={v} saved={sku} discountBp={sku.member_discount_bp} disabled={!can.commercial} onChange={(p) => setF({ ...f, ...p })} />
         <Field label="Preço promocional"><MoneyInput disabled={!can.commercial} value={v.promo_price_cents} onChange={(c) => setF({ ...f, promo_price_cents: c })} /></Field>
         <Field label="Promoção até"><input type="date" disabled={!can.commercial} value={(v.promo_ends_at || '').slice(0, 10)} onChange={(e) => setF({ ...f, promo_ends_at: e.target.value ? `${e.target.value}T23:59:00` : null })} /></Field>
         <Field label="Observações do abastecimento" wide><input disabled={!can.catalog} value={v.supply_notes ?? ''} onChange={(e) => setF({ ...f, supply_notes: e.target.value })} /></Field>

@@ -25,6 +25,7 @@ from django.utils.dateparse import parse_date
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from apps.catalog import member_pricing
 from apps.catalog.models import SKU
 from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, get_setting, has_role, raise_alert, require_role
@@ -501,6 +502,8 @@ def alerts_data() -> list[dict]:
     no_member = [c for c in Category.objects.select_related("parent").filter(
         member_discount_bp__isnull=True, products__skus__purpose__in=("store", "store_box", "members"),
         products__skus__is_active=True).distinct() if c.effective("member_discount_bp") is None]
+    if member_pricing.load_rule().enabled:  # o desconto fixo da loja cobre as categorias sem desconto próprio
+        no_member = []
     for cat in no_member:
         out.append({"kind": "no_pricing_rule", "level": "info", "category_id": cat.pk,
                     "text": f"Categoria {cat.name} sem desconto de membro sugerido: preço de assinante fica pendente."})

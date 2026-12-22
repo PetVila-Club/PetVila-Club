@@ -628,6 +628,7 @@ def suggest_prices(*, cost_cents: int, category: Category | None, sku: SKU | Non
     """Preços sugeridos com as regras vigentes do Financeiro. Sem regra, devolve a pendência, nunca um número inventado."""
     from apps.backoffice import fincalc
     from apps.backoffice import product_pricing as pp
+    from apps.catalog import member_pricing
 
     pending = []
     if category is None:
@@ -649,7 +650,16 @@ def suggest_prices(*, cost_cents: int, category: Category | None, sku: SKU | Non
     floor = pp.price_for(probe, targets["min_bp"]) if suggested else None
     member = None
     discount_bp = category.effective("member_discount_bp")
-    if suggested and discount_bp is None:
+    rule = member_pricing.load_rule()
+    if rule.enabled:
+        # Desconto fixo de membro: a mesma conta da loja. Produto com preço de membro à mão fica como está.
+        manual = bool(sku and not sku.member_price_auto)
+        discount_bp = None if manual else member_pricing.discount_bp(category, rule)
+        if suggested and not manual:
+            member, _ = member_pricing.member_price(
+                price_cents=suggested, cost_cents=cost_cents, min_price_cents=floor, bp=discount_bp,
+                recurring=bool(sku and sku.product.is_recurring_food), rule=rule)
+    elif suggested and discount_bp is None:
         pending.append("sem regra de preço de assinante para a categoria (Financeiro › Preço dos produtos)")
     elif suggested:
         member = fincalc.round_cents(Decimal(suggested) * (10000 - discount_bp) / 10000)
