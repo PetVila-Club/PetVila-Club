@@ -277,6 +277,7 @@ def substitute_line(line: KitLine, new_sku: SKU, *, actor, justification: str) -
         from apps.logistics.services import sync_kit_shipment_lines
 
         sync_kit_shipment_lines(kit)
+        freeze_store_prices(kit)  # o item que entrou agora também guarda os preços do dia
         kit.snapshot = build_snapshot(kit)
         kit.save(update_fields=["snapshot", "updated_at"])
     refresh_value_review(kit)
@@ -349,6 +350,7 @@ def build_snapshot(kit: CycleKit) -> dict:
         "lines": [
             {**line.sku.snapshot(), "kit_line_id": line.pk, "quantity": line.quantity, "unit_cost_cents": line.unit_cost_cents,
              "unit_public_cents": line.unit_public_cents, "unit_member_cents": line.unit_member_cents,
+             "unit_fiscal_ref_cents": line.unit_fiscal_ref_cents,
              "replaces_sku": line.replaces.sku.code if line.replaces else None, "justification": line.justification}
             for line in kit.active_lines.select_related("sku__product__category", "replaces__sku")
         ],
@@ -359,18 +361,23 @@ def build_snapshot(kit: CycleKit) -> dict:
 
 def freeze_store_prices(kit: CycleKit, *, at=None) -> None:
     """Guarda em cada linha vigente o preço público e o de membro do dia (sem promoção), como já acontece com o
-    custo. É o valor na loja que a análise do box montado usa, mesmo que o produto mude de preço depois."""
+    custo. É o valor na loja que a análise do box montado e o rateio da NF-e usam, mesmo que o produto mude de preço
+    depois. Produto sem preço público guarda a referência fiscal aprovada, se houver. Linha já congelada não muda."""
     from apps.backoffice.box_advantage import product_prices
     from apps.core.services import get_setting
+    from apps.fiscal.box_split import current_references
 
     member_on = bool(get_setting("subscriber_price_enabled"))
+    lines = list(kit.active_lines.filter(prices_frozen_at__isnull=True).select_related("sku"))
+    fiscal = current_references([line.sku_id for line in lines])
     at = at or timezone.now()
-    for line in kit.active_lines.select_related("sku"):
+    for line in lines:
         sku = line.sku
         prices = product_prices({"purpose": sku.purpose, "price_cents": sku.price_cents,
                                  "member_price_cents": sku.member_price_cents}, promo_active=False, member_on=member_on)
         line.unit_public_cents, line.unit_member_cents, line.prices_frozen_at = prices["public"], prices["member"], at
-        line.save(update_fields=["unit_public_cents", "unit_member_cents", "prices_frozen_at"])
+        line.unit_fiscal_ref_cents = None if prices["public"] else fiscal.get(sku.pk)
+        line.save(update_fields=["unit_public_cents", "unit_member_cents", "unit_fiscal_ref_cents", "prices_frozen_at"])
 
 
 def close_kit(kit: CycleKit, *, actor) -> CycleKit:

@@ -24,7 +24,7 @@ const TEXT_FIELDS: [keyof Rules, string, string?][] = [
   ['pis_cst', 'CST do PIS'], ['cofins_cst', 'CST da COFINS'], ['commercial_unit', 'Unidade'],
 ];
 
-/** Card da aba Integrações: emissor de NF-e (Focus NFe) e regras fiscais definidas com o contador. */
+/** Card da aba Fiscal: emissor de NF-e (Focus NFe) e regras fiscais definidas com o contador. */
 export function NotaFiscalCard() {
   const { data, error, reload } = useAdminApi<Status>('/admin/integrations/nfe/');
   const { busy, run } = useAction();

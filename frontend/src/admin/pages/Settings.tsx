@@ -4,6 +4,7 @@ import { adminApi, useAdminApi } from '../api';
 import { FreeShippingCard } from './FreeShipping';
 import { MelhorEnvioCard } from './MelhorEnvio';
 import { NotaFiscalCard } from './NotaFiscal';
+import { BoxSplitCard } from './BoxSplit';
 import DeliveryDays from './DeliveryDays';
 import { Badge, Btn, Card, ErrorBox, fmt, Loading, MoneyInput, PageHeader, Tabs, useAction, useAdmin } from '../ui';
 
@@ -163,24 +164,27 @@ function IntegrationsTab() {
         <p className="adm-muted">Remetente: {e.from}{e.reply_to && ` · respostas ${e.reply_to}`}</p>
         <p className="adm-muted">Modelos, histórico e reenvio ficam em Comunicação › E-mails.</p>
       </Card>
-      <div style={{ gridColumn: '1 / -1' }}><NotaFiscalCard /></div>
       <div style={{ gridColumn: '1 / -1' }}><MelhorEnvioCard /></div>
     </div>
   );
 }
 
+function FiscalTab() {
+  return <div className="adm-grid adm-section"><BoxSplitCard /><NotaFiscalCard /></div>;
+}
+
 export default function Settings() {
   const { me } = useAdmin();
-  const [tab, setTab] = useState<'params' | 'payments' | 'delivery' | 'zones' | 'integrations'>(() => {
+  const [tab, setTab] = useState<'params' | 'payments' | 'delivery' | 'zones' | 'fiscal' | 'integrations'>(() => {
     const aba = new URLSearchParams(window.location.search).get('aba');
-    return aba === 'integracoes' ? 'integrations' : aba === 'pagamentos' ? 'payments' : aba === 'dia-de-receber' ? 'delivery' : 'params';
+    return aba === 'integracoes' ? 'integrations' : aba === 'fiscal' ? 'fiscal' : aba === 'pagamentos' ? 'payments' : aba === 'dia-de-receber' ? 'delivery' : 'params';
   });
   return (
     <div>
-      <PageHeader title="Configurações da operação" subtitle="Regras do dia a dia (prazos, alçadas, curadoria), meios de pagamento, dia de receber das assinaturas, frete e situação das integrações." />
+      <PageHeader title="Configurações da operação" subtitle="Regras do dia a dia (prazos, alçadas, curadoria), meios de pagamento, dia de receber das assinaturas, frete, regras da nota fiscal e situação das integrações." />
       <Tabs value={tab} onChange={setTab} items={[{ value: 'params', label: 'Parâmetros' }, { value: 'payments', label: 'Pagamentos' }, { value: 'delivery', label: 'Dia de receber' }, { value: 'zones', label: 'Frete' },
-        ...(me.can.finance ? [{ value: 'integrations' as const, label: 'Integrações' }] : [])]} />
-      {tab === 'params' ? <SettingsTab /> : tab === 'payments' ? <PaymentsTab /> : tab === 'delivery' ? <DeliveryDays /> : tab === 'zones' ? <ShippingTab /> : <IntegrationsTab />}
+        ...(me.can.finance ? [{ value: 'fiscal' as const, label: 'Fiscal' }, { value: 'integrations' as const, label: 'Integrações' }] : [])]} />
+      {tab === 'params' ? <SettingsTab /> : tab === 'payments' ? <PaymentsTab /> : tab === 'delivery' ? <DeliveryDays /> : tab === 'zones' ? <ShippingTab /> : tab === 'fiscal' ? <FiscalTab /> : <IntegrationsTab />}
     </div>
   );
 }

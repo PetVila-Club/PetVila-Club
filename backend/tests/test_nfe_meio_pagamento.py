@@ -31,6 +31,11 @@ def pay_cycle(api, sub_payload, **data):
 
 def kit_document(auth, api, tutor, staff, **data):
     sub = contract(auth(tutor), tutor, [tutor.dogs.get(name="Thor")]).json()["subscriptions"][0]
+    return box_document(api, sub, staff, **data)
+
+
+def box_document(api, sub, staff, **data):
+    """Paga o 1º ciclo e leva o box até a conferência: devolve o documento fiscal pronto para emitir."""
     pay_cycle(api, sub, **data)
     kit = curation.generate_kit(Cycle.objects.get(subscription_id=sub["id"]))
     curation.approve_kit(kit, actor=staff["curador"], note="ok")

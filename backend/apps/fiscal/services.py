@@ -5,8 +5,9 @@ Uma NF-e por expedição (cada pacote que sai): pedido avulso, box do Club ou ra
 Valores:
 - pedido avulso: preço cobrado de cada item, frete e descontos do pedido (crédito PetVila é forma de pagamento,
   não desconto);
-- box do Club: valor do ciclo rateado entre os itens pelo custo de cada um, mais o frete do ciclo;
+- box do Club: valor do ciclo rateado entre os itens pelo critério de Configurações › Fiscal, mais o frete do ciclo;
 - ração recorrente: valor do ciclo e frete do ciclo.
+O cálculo e o registro de cada tentativa ficam em calculation.py.
 Reenvio (troca em garantia) não é venda: fica com registro manual, decidido com o contador.
 """
 
@@ -21,11 +22,12 @@ from django.utils import timezone
 
 from apps.core.exceptions import DomainError
 from apps.core.models import OperationalAlert
-from apps.core.services import Roles, audit, raise_alert, require_role
+from apps.core.services import Roles, audit, format_brl, raise_alert, require_role
 
-from . import cycle_payment, danfe_layout, focusnfe
+from . import calculation, cycle_payment, danfe_layout, focusnfe
+from .calculation import allocate, is_cycle  # noqa: F401 (allocate segue disponível aqui)
 from .danfe_label import fit_to_label
-from .models import FiscalDocument, FiscalEvent, FiscalSettings
+from .models import BoxSplit, FiscalDocument, FiscalEvent, FiscalSettings
 
 logger = logging.getLogger(__name__)
 
@@ -42,53 +44,7 @@ def _money(cents: int) -> float:
     return float((Decimal(int(cents)) / 100).quantize(Decimal("0.01")))
 
 
-def allocate(total: int, weights: list[int]) -> list[int]:
-    """Reparte `total` centavos proporcionalmente aos pesos, sem sobrar nem faltar centavo."""
-    if not weights:
-        return []
-    if total <= 0:
-        return [0] * len(weights)
-    weights = [max(int(w), 0) for w in weights]
-    if sum(weights) == 0:
-        weights = [1] * len(weights)
-    base = sum(weights)
-    raw = [Decimal(total) * w / base for w in weights]
-    parts = [int(r) for r in raw]
-    leftover = total - sum(parts)
-    for i in sorted(range(len(raw)), key=lambda i: raw[i] - parts[i], reverse=True)[:leftover]:
-        parts[i] += 1
-    return parts
-
-
 # ---------------------------------------------------------------- montagem da nota
-
-
-def _lines_with_values(doc) -> tuple[list[dict], int, int, str]:
-    """[(linha, total_cents)], frete, desconto e meio de pagamento (código da NF-e) da venda desta expedição."""
-    shipment = doc.shipment
-    lines = list(shipment.lines.select_related("sku__product", "order_line", "kit_line").order_by("pk"))
-    if shipment.kind == "store" and shipment.order_id:
-        order = shipment.order
-        gross = [(line.order_line.unit_price_cents if line.order_line_id else 0) * line.quantity for line in lines]
-        discount = max(sum(gross) + order.shipping_cents - order.total_cents, 0)
-        return ([{"line": line, "cents": cents} for line, cents in zip(lines, gross)], order.shipping_cents, discount,
-                cycle_payment.FORMS.get(order.billing_type, "99"))
-    if shipment.kind in ("kit", "food") and shipment.cycle_id:
-        cycle = shipment.cycle
-        if shipment.kind == "kit":
-            weights = [((line.kit_line.unit_cost_cents if line.kit_line_id else 0) or line.sku.cost_cents
-                        or line.sku.price_cents or 1) * line.quantity for line in lines]
-        else:
-            weights = [line.quantity for line in lines]
-        values = allocate(cycle.price_cents, weights)
-        return ([{"line": line, "cents": cents} for line, cents in zip(lines, values)], cycle.shipping_cents, 0,
-                cycle_payment.resolve(cycle, doc.payment_form_override).form)
-    raise DomainError("Esta expedição não é uma venda (reenvio). Registre a nota à mão, como o contador orientar.")
-
-
-def is_cycle(shipment) -> bool:
-    """Venda recorrente (box ou ração): o valor e o meio de pagamento vêm do ciclo."""
-    return shipment.kind in ("kit", "food") and bool(shipment.cycle_id)
 
 
 def problems(doc: FiscalDocument) -> list[str]:
@@ -98,7 +54,7 @@ def problems(doc: FiscalDocument) -> list[str]:
         issues.append("Emissor não configurado no servidor (FOCUS_NFE_TOKEN no .env).")
     cfg = FiscalSettings.load()
     if len(_digits(cfg.cnpj)) != 14:
-        issues.append("CNPJ do emitente nas regras da NF-e (Configurações › Integrações).")
+        issues.append("CNPJ do emitente nas regras da NF-e (Configurações › Fiscal).")
     shipment = doc.shipment
     if shipment.kind == "resend":
         issues.append("Reenvio não é venda: registre a nota à mão, como o contador orientar.")
@@ -117,12 +73,52 @@ def problems(doc: FiscalDocument) -> list[str]:
         payment = cycle_payment.resolve(shipment.cycle, doc.payment_form_override)
         if payment.problem:
             issues.append(payment.problem)
+    if shipment.kind == "kit":
+        issues += _split_problems(doc)
     return issues
+
+
+def _split_problems(doc: FiscalDocument) -> list[str]:
+    data, _, _ = calculation.for_issue(doc, focusnfe.environment())
+    if data["missing"]:
+        return ["Preço de referência dos produtos: " + ", ".join(data["missing"]) + ". O rateio do box está por preço "
+                "de referência e eles não têm preço público na loja. O gestor cadastra o valor aprovado pela contadora "
+                "em Configurações › Fiscal."]
+    if data["price_cents"] and any(row["cents"] == 0 for row in data["lines"]):
+        return ["Há item do box com valor zero no rateio. Confira a referência ou o custo dos produtos."]
+    return []
+
+
+def review_reasons(doc: FiscalDocument) -> list[str]:
+    """Situações em que o valor pago pode não ser o da nota: a emissão automática para e alguém confere antes."""
+    from apps.subscriptions.models import BoxChange
+
+    shipment = doc.shipment
+    if not is_cycle(shipment):
+        return []
+    out: list[str] = []
+    cycle = shipment.cycle
+    found = cycle_payment.resolve(cycle, doc.payment_form_override)
+    expected = cycle.price_cents + cycle.shipping_cents
+    if found.paid_cents is not None and found.paid_cents != expected:
+        out.append(f"O Asaas confirmou {format_brl(found.paid_cents)}, mas o ciclo (mensalidade e frete) soma {format_brl(expected)}. "
+                   "A nota sai com o valor do ciclo. Confira se houve juros, desconto ou mudança de valor.")
+    change = BoxChange.objects.filter(subscription_id=cycle.subscription_id, effective_cycle_number=cycle.number,
+                                      status=BoxChange.Status.APPLIED, adjustment_cents__gt=0).first()
+    if change:
+        out.append(f"Este ciclo teve troca de box com diferença de {format_brl(change.adjustment_cents)} "
+                   f"({change.get_adjustment_display().lower()}), que não está no valor da nota. Confirme com a contadora.")
+    elif found.payment and found.payment.refunded_cents:
+        out.append(f"A cobrança deste ciclo teve estorno parcial de {format_brl(found.payment.refunded_cents)}, que não está no "
+                   "valor da nota. Confirme com a contadora.")
+    if cycle.shipping_cents and FiscalSettings.load().freight_mode == 9:
+        out.append("O ciclo tem frete cobrado, mas a regra da NF-e está como \"Sem frete\".")
+    return out
 
 
 def notices(doc: FiscalDocument) -> list[str]:
     """Avisos que não bloqueiam a emissão, mas pedem conferência (compras via NF-e, 13/12/2026)."""
-    out: list[str] = []
+    out: list[str] = review_reasons(doc)
     lines = list(doc.shipment.lines.select_related("sku"))
     non_sale = sorted({line.sku.code for line in lines if line.sku.purpose in ("promo", "internal", "operational")})
     if non_sale:
@@ -137,18 +133,22 @@ def notices(doc: FiscalDocument) -> list[str]:
     return out
 
 
-def box_info(shipment) -> str:
-    """Texto do box nas informações complementares: o valor da assinatura é repartido entre os produtos enviados."""
+SPLIT_TEXT = {BoxSplit.COST: "ao custo de cada um", BoxSplit.REFERENCE: "ao preço de referência de cada um"}
+
+
+def box_info(shipment, criterion: str) -> str:
+    """Texto do box nas informações complementares, com o critério usado no rateio desta nota."""
     if shipment.kind != "kit" or not shipment.cycle_id:
         return ""
     cycle = shipment.cycle
     plan = cycle.plan or getattr(cycle.subscription, "plan", None)
     name = plan.name if plan else "PetVila Club"
     return (f"Box {name} da assinatura PetVila Club: o valor do ciclo foi distribuído entre os produtos enviados "
-            "proporcionalmente ao custo de cada um.")
+            f"proporcionalmente {SPLIT_TEXT[criterion]}.")
 
 
-def build_payload(doc: FiscalDocument) -> dict:
+def build_payload(doc: FiscalDocument, data: dict | None = None) -> dict:
+    """Corpo da NF-e. `data` é o cálculo dos valores (calculation.compute ou o registro de uma tentativa anterior)."""
     cfg = FiscalSettings.load()
     shipment = doc.shipment
     user = shipment.user
@@ -156,12 +156,14 @@ def build_payload(doc: FiscalDocument) -> dict:
     state = str(a.get("state", "")).strip().upper()
     interstate = state != cfg.state.upper()
     cfop = cfg.cfop_interstate if interstate else cfg.cfop_internal
-    rows, freight, discount, form = _lines_with_values(doc)
-    freights = allocate(freight, [r["cents"] for r in rows])
-    discounts = allocate(discount, [r["cents"] for r in rows])
+    if data is None:
+        data = calculation.for_issue(doc, focusnfe.environment())[0]
+    if data["missing"]:
+        raise DomainError("Produtos sem preço de referência: " + ", ".join(data["missing"]) + ".", code="fiscal_incomplete")
+    form = data["payment"]["form"]
     items = []
-    for n, (row, item_freight, item_discount) in enumerate(zip(rows, freights, discounts), start=1):
-        line, cents = row["line"], row["cents"]
+    for n, (line, row) in enumerate(zip(calculation.shipment_lines(shipment), data["lines"], strict=True), start=1):
+        cents, item_freight, item_discount = row["cents"], row["freight_cents"], row["discount_cents"]
         unit = (Decimal(cents) / 100 / line.quantity).quantize(Decimal("0.0000000001"), rounding=ROUND_HALF_UP)
         origin = line.sku.icms_origin if line.sku.icms_origin is not None else cfg.default_origin
         item = {
@@ -178,12 +180,12 @@ def build_payload(doc: FiscalDocument) -> dict:
         if item_discount:
             item["valor_desconto"] = _money(item_discount)
         items.append(item)
-    total = sum(r["cents"] for r in rows) + freight - discount
+    total = data["total_cents"]
     name = (a.get("recipient") or user.full_name or user.email)[:60]
     if focusnfe.environment() != "producao":
         name = HOMOLOG_NAME
     reference = shipment.order.number if shipment.order_id else (shipment.cycle.code if shipment.cycle_id else "")
-    info = " ".join(part for part in [cfg.additional_info.strip(), box_info(shipment),
+    info = " ".join(part for part in [cfg.additional_info.strip(), box_info(shipment, data["criterion"]),
                                       f"Pedido {reference} · {shipment.number}."] if part)
     payment = {"forma_pagamento": form, "valor_pagamento": _money(total)}
     if form in cycle_payment.CARD_FORMS:
@@ -243,7 +245,8 @@ def issue(doc: FiscalDocument, *, actor=None, system: bool = False) -> FiscalDoc
             raise DomainError("Antes de emitir, falta: " + " ".join(issues), code="fiscal_incomplete")
         if doc.shipment.status in ("shipped", "delivered", "canceled"):
             raise DomainError("Expedição já enviada ou cancelada: registre a nota à mão.")
-        payload = build_payload(doc)
+        data, sig, base = calculation.for_issue(doc, env)
+        payload = build_payload(doc, data)
         if not doc.provider_ref or doc.provider_environment != env:
             doc.attempts = max(doc.attempts, 1)
             doc.provider_ref = make_ref(doc)
@@ -254,6 +257,7 @@ def issue(doc: FiscalDocument, *, actor=None, system: bool = False) -> FiscalDoc
                                          for i in payload["items"]) * 100))
         doc.updated_by = actor if actor and getattr(actor, "is_authenticated", False) else None
         doc.save()
+        calculation.record(doc, data=data, sig=sig, base=base, environment=env, payload=payload, actor=actor)
     try:
         response = focusnfe.get_client().issue(doc.provider_ref, payload)
     except focusnfe.FocusNFeError as exc:
@@ -411,6 +415,9 @@ def auto_issue(shipment_id: int) -> None:
     if doc is None:
         return
     try:
+        reasons = review_reasons(doc)
+        if reasons:
+            raise DomainError("Confira antes de emitir: " + " ".join(reasons))
         issue(doc, system=True)
     except DomainError as exc:
         raise_alert(OperationalAlert.Kind.INTEGRATION, f"NF-e não emitida sozinha na expedição {doc.shipment.number}",

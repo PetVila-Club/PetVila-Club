@@ -71,6 +71,8 @@ class KitLine(models.Model):
     # preço do produto mudar depois. Nulo = produto sem preço na loja nessa base (exclusivo) ou kit fechado antes.
     unit_public_cents = models.PositiveIntegerField("preço público no fechamento (centavos)", null=True, blank=True)
     unit_member_cents = models.PositiveIntegerField("preço de membro no fechamento (centavos)", null=True, blank=True)
+    # Referência fiscal aprovada pela contadora, só para produto sem preço público (rateio da NF-e, 22/12/2026).
+    unit_fiscal_ref_cents = models.PositiveIntegerField("referência fiscal no fechamento (centavos)", null=True, blank=True)
     prices_frozen_at = models.DateTimeField("preços congelados em", null=True, blank=True)
     status = models.CharField("situação", max_length=20, choices=Status.choices, default=Status.ACTIVE)
     replaces = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="replaced_by",

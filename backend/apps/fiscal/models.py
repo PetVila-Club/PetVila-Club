@@ -60,6 +60,13 @@ class FiscalDocument(TimeStampedModel):
         return self.provider_environment == "homologacao"
 
 
+class BoxSplit(models.TextChoices):
+    """Como o valor da mensalidade é repartido entre os produtos do box na NF-e."""
+
+    COST = "cost", "Proporcional ao custo de aquisição"
+    REFERENCE = "reference", "Proporcional ao preço de venda de referência"
+
+
 class FiscalSettings(models.Model):
     """Regras fiscais da emissão automática de NF-e (uma linha só), definidas com o contador.
 
@@ -87,6 +94,9 @@ class FiscalSettings(models.Model):
                                        help_text="Texto que sai no rodapé da nota, ex.: frase do Simples Nacional.")
     auto_issue = models.BooleanField("emitir sozinho na conferência", default=False,
                                      help_text="Emite a NF-e assim que a expedição é conferida, sem clicar.")
+    # Muda só por box_split.change_criterion (gestor, justificativa e nova revisão da contadora), nunca pelo formulário.
+    box_split_criterion = models.CharField("rateio fiscal dos boxes", max_length=12, choices=BoxSplit.choices,
+                                           default=BoxSplit.COST)
     reviewed_with_accountant = models.BooleanField("regras conferidas com o contador", default=False)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
@@ -102,6 +112,77 @@ class FiscalSettings(models.Model):
     def load(cls) -> "FiscalSettings":
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+
+class BoxSplitChange(models.Model):
+    """Histórico do critério de rateio dos boxes. Só recebe linhas novas."""
+
+    from_criterion = models.CharField("critério anterior", max_length=12, choices=BoxSplit.choices)
+    to_criterion = models.CharField("critério novo", max_length=12, choices=BoxSplit.choices)
+    justification = models.TextField("justificativa")
+    accountant_name = models.CharField("contadora que revisou", max_length=120)
+    reviewed_on = models.DateField("revisado em")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+                                   verbose_name="alterado por")
+    created_at = models.DateTimeField("alterado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "mudança do rateio dos boxes"
+        verbose_name_plural = "mudanças do rateio dos boxes"
+        ordering = ["-pk"]
+
+    def __str__(self):
+        return f"{self.get_from_criterion_display()} → {self.get_to_criterion_display()}"
+
+
+class SkuFiscalReference(models.Model):
+    """Preço de referência fiscal de produto sem preço público na loja, aprovado pela contadora.
+
+    Só recebe linhas novas: vale a mais recente do SKU, e valor vazio encerra a referência."""
+
+    sku = models.ForeignKey("catalog.SKU", on_delete=models.CASCADE, related_name="fiscal_references", verbose_name="SKU")
+    price_cents = models.PositiveIntegerField("preço de referência (centavos)", null=True, blank=True)
+    accountant_name = models.CharField("contadora que aprovou", max_length=120)
+    approved_on = models.DateField("aprovado em")
+    note = models.TextField("base do valor")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+",
+                                   verbose_name="registrado por")
+    created_at = models.DateTimeField("registrado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "referência fiscal do produto"
+        verbose_name_plural = "referências fiscais dos produtos"
+        ordering = ["-pk"]
+
+    def __str__(self):
+        return f"{self.sku.code}: {self.price_cents if self.price_cents is not None else 'encerrada'}"
+
+
+class FiscalCalculation(models.Model):
+    """Cálculo e regras usados em cada tentativa de emissão da NF-e. Só recebe linhas novas."""
+
+    document = models.ForeignKey(FiscalDocument, on_delete=models.CASCADE, related_name="calculations")
+    attempt = models.PositiveIntegerField("tentativa")
+    environment = models.CharField("ambiente do emissor", max_length=20)
+    provider_ref = models.CharField("referência no emissor", max_length=60, blank=True)
+    criterion = models.CharField("critério do rateio", max_length=12, choices=BoxSplit.choices, blank=True)
+    signature = models.CharField("conteúdo da venda", max_length=64)
+    reused_from = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                    verbose_name="valores repetidos da tentativa")
+    data = models.JSONField("valores")
+    config = models.JSONField("regras da NF-e no momento", default=dict)
+    taxes = models.JSONField("códigos fiscais por item", default=list)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "cálculo da NF-e"
+        verbose_name_plural = "cálculos da NF-e"
+        ordering = ["-pk"]
+
+    def __str__(self):
+        return f"{self.document_id} · tentativa {self.attempt}"
 
 
 class FiscalEvent(models.Model):

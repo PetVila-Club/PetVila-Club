@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { dateTime } from '../../lib/format';
 import { adminApi, downloadAdminFile, useAdminApi } from '../api';
 import { Badge, Btn, Field, fmt, Loading, MoneyInput, useAction } from '../ui';
+import { SplitPreview } from './SplitPreview';
 
 export interface IncidentRow {
   id: number; kind: string; kind_label: string; source_label: string; status: string; status_label: string;
@@ -139,10 +140,11 @@ const STATUS_TONE: Record<string, 'ok' | 'warn' | 'danger' | 'info' | undefined>
 };
 
 /** Documento fiscal da expedição: emitir NF-e pela Focus NFe, acompanhar, baixar DANFE/XML, cancelar ou registrar à mão. */
-export function FiscalEditor({ doc, canEdit, canIssue, canPrint, onChange }: {
-  doc: FiscalRow; canEdit: boolean; canIssue: boolean; canPrint: boolean; onChange: () => Promise<void>;
+export function FiscalEditor({ doc, isBox, canEdit, canIssue, canPrint, onChange }: {
+  doc: FiscalRow; isBox: boolean; canEdit: boolean; canIssue: boolean; canPrint: boolean; onChange: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const [split, setSplit] = useState(false);
   const { busy, run } = useAction();
   const act = (verb: string, body: unknown, message: string) => run(async () => {
     await adminApi.post(`/fiscal/${doc.id}/${verb}/`, body);
@@ -160,7 +162,7 @@ export function FiscalEditor({ doc, canEdit, canIssue, canPrint, onChange }: {
       {doc.is_test && doc.status === 'authorized' && <p className="adm-muted" style={{ margin: 0 }}>Nota de teste, sem valor fiscal: não libera etiqueta nem envio.{production && ' Emita de novo para gerar a nota real.'}</p>}
       {canIssue && doc.can_issue && (doc.notices?.length ?? 0) > 0 && <div className="adm-callout">Antes de emitir, confira: <ul>{doc.notices!.map((p) => <li key={p}>{p}</li>)}</ul></div>}
       {canIssue && doc.can_issue && doc.problems.length > 0 && <div className="adm-callout adm-callout--warn">Para emitir a NF-e, falta: <ul>{doc.problems.map((p) => <li key={p}>{p}</li>)}</ul></div>}
-      {canIssue && !doc.emitter.configured && doc.status === 'pending' && <p className="adm-muted" style={{ margin: 0 }}>Emissão automática ainda não configurada (Configurações › Integrações › Nota fiscal). Por enquanto, registre a nota à mão.</p>}
+      {canIssue && !doc.emitter.configured && doc.status === 'pending' && <p className="adm-muted" style={{ margin: 0 }}>Emissão automática ainda não configurada (Configurações › Fiscal). Por enquanto, registre a nota à mão.</p>}
       {doc.payment && <CyclePaymentInfo doc={doc} payment={doc.payment} canEdit={canEdit} onChange={onChange} />}
       {doc.danfe_print && <p style={{ margin: 0 }}>DANFE simplificada: <Badge tone={doc.danfe_print.status === 'printed' ? 'ok' : doc.danfe_print.status === 'failed' ? 'danger' : 'warn'}>{doc.danfe_print.status_label}</Badge>
         {doc.danfe_print.printed_at && <span className="adm-muted"> · {dateTime(doc.danfe_print.printed_at)}</span>}
@@ -184,6 +186,8 @@ export function FiscalEditor({ doc, canEdit, canIssue, canPrint, onChange }: {
         }}>Cancelar NF-e</Btn>}
         {canEdit && <button type="button" className="adm-link" onClick={() => setOpen(!open)}>{open ? 'Fechar registro manual' : 'Registrar à mão'}</button>}
       </div>
+      {isBox && <button type="button" className="adm-link" style={{ justifySelf: 'start' }} aria-expanded={split} onClick={() => setSplit(!split)}>{split ? 'Fechar rateio do box' : ['pending', 'rejected'].includes(doc.status) ? 'Ver prévia do rateio do box' : 'Ver rateio do box'}</button>}
+      {isBox && split && <SplitPreview key={`${doc.status}-${doc.provider_ref}`} docId={doc.id} />}
       {open && <FiscalForm id={doc.id} onSaved={async () => { setOpen(false); await onChange(); }} />}
     </div>
   );
