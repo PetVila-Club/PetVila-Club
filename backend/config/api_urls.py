@@ -13,6 +13,7 @@ from apps.catalog.views import CategoryViewSet, ProductViewSet, StoreDepartmentV
 from apps.core.ops import export_view, metrics_view
 from apps.fiscal.views import focusnfe_webhook
 from apps.marketing import views as marketing
+from apps.whatsapp.views import webhook as whatsapp_webhook
 from apps.logistics.views import DeliveryViewSet, melhorenvio_callback, melhorenvio_webhook
 from apps.orders.views import OrderViewSet, checkout, quote
 from apps.payments.views import MyPaymentViewSet, asaas_webhook, simulate_payment
@@ -83,6 +84,7 @@ urlpatterns = [
     path("payments/simulate/", simulate_payment, name="simulate-payment"),
     path("logistics/melhorenvio/callback/", melhorenvio_callback, name="melhorenvio-callback"),
     path("logistics/melhorenvio/webhook/", melhorenvio_webhook, name="melhorenvio-webhook"),
+    path("whatsapp/webhook/", whatsapp_webhook, name="whatsapp-webhook"),
     path("fiscal/focusnfe/webhook/", focusnfe_webhook, name="focusnfe-webhook"),
     path("ops/metrics/", metrics_view, name="ops-metrics"),
     path("ops/export/", export_view, name="ops-export"),

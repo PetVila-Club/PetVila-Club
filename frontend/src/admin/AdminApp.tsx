@@ -48,6 +48,7 @@ import Contacts from './pages/Contacts';
 import ClubAdmission from './pages/ClubAdmission';
 import Crm, { Waitlist } from './pages/Crm';
 import Team from './pages/Team';
+import WhatsApp from './pages/WhatsApp';
 import { AdminContext, Loading, Section, type SectionTab, useToasts } from './ui';
 
 interface NavItem { to: string; label: string; icon: string; show?: (me: AdminMe) => boolean }
@@ -78,6 +79,7 @@ const SECTIONS: Record<string, SectionTab[]> = {
   ],
   atendimento: [
     { path: '', label: 'Atendimento', element: <Support />, show: (me) => !!me.can.support_view },
+    { path: 'whatsapp', label: 'WhatsApp', element: <WhatsApp />, show: (me) => !!me.can.whatsapp_view },
     { path: 'avaliacoes', label: 'Avaliações', element: <Reviews />, show: (me) => !!me.can.reviews_view },
   ],
   produtos: [

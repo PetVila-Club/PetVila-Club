@@ -76,6 +76,7 @@ INSTALLED_APPS = [
     "apps.purchasing",
     "apps.community",
     "apps.marketing",
+    "apps.whatsapp",
 ]
 
 MIDDLEWARE = [
@@ -265,6 +266,20 @@ PASSWORD_RESET_TIMEOUT = int(env("PASSWORD_RESET_TIMEOUT", str(2 * 60 * 60)))  #
 # Sem a chave, as sugestões vêm só do nome do arquivo e do código de barras.
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
 PHOTO_VISION_MODEL = env("PHOTO_VISION_MODEL", "claude-haiku-5-5")
+
+# ---------- WhatsApp (docs/whatsapp-bot.md) ----------
+# WHATSAPP_BOT_ENABLED libera os envios. É separado do WHATSAPP_ENABLED da LP antiga, que deve continuar desligado.
+WHATSAPP_BOT_ENABLED = env_bool("WHATSAPP_BOT_ENABLED", False)
+WHATSAPP_ACCESS_TOKEN = env("WHATSAPP_ACCESS_TOKEN")
+WHATSAPP_PHONE_NUMBER_ID = env("WHATSAPP_PHONE_NUMBER_ID")
+WHATSAPP_BUSINESS_ACCOUNT_ID = env("WHATSAPP_BUSINESS_ACCOUNT_ID")  # só para o whatsapp_setup
+WHATSAPP_API_VERSION = env("WHATSAPP_API_VERSION")
+WHATSAPP_VERIFY_TOKEN = env("WHATSAPP_VERIFY_TOKEN")
+WHATSAPP_APP_SECRET = env("WHATSAPP_APP_SECRET")
+WHATSAPP_WELCOME_TEMPLATE_NAME = env("WHATSAPP_WELCOME_TEMPLATE_NAME")
+WHATSAPP_WELCOME_TEMPLATE_LANGUAGE = env("WHATSAPP_WELCOME_TEMPLATE_LANGUAGE", "pt_BR")
+WHATSAPP_WELCOME_TEMPLATE_PARAM_NAME = env("WHATSAPP_WELCOME_TEMPLATE_PARAM_NAME")
+WHATSAPP_BOT_MODEL = env("WHATSAPP_BOT_MODEL", "claude-opus-5-6")
 
 # ---------- Segurança em produção ----------
 SESSION_COOKIE_SECURE = not DEBUG

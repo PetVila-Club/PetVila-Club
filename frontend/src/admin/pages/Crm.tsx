@@ -113,6 +113,7 @@ export default function Crm() {
 
 function ContactDrawer({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: () => void }) {
   const { data, error, reload, setData } = useAdminApi<Detail>(`/admin/crm/contacts/${id}/`);
+  const { me } = useAdmin();
   const [notes, setNotes] = useState<string | null>(null);
   const { busy, run } = useAction();
   const patch = (body: Record<string, unknown>, msg: string) => run(async () => {
@@ -145,6 +146,12 @@ function ContactDrawer({ id, onClose, onChanged }: { id: number; onClose: () => 
             <div className="adm-row">
               <Btn size="sm" variant="ghost" busy={busy} onClick={() => patch({ opt_out: 'all', reason: 'pedido do contato' }, 'Comunicações desligadas')}>Descadastrar de comunicações</Btn>
               <span className="adm-muted">Não tira da lista de espera.</span>
+            </div>
+          )}
+          {data.whatsapp_opt_in && data.phone && me.can.whatsapp_view && (
+            <div className="adm-row">
+              <Btn size="sm" busy={busy} onClick={() => run(() => adminApi.post(`/whatsapp/welcome/${id}/`), 'Boas-vindas enviadas')}>Mandar boas-vindas no WhatsApp</Btn>
+              <span className="adm-muted">Uma vez por número. A conversa segue em Atendimento › WhatsApp.</span>
             </div>
           )}
           {data.subscriptions.length > 0 && (

@@ -1,5 +1,7 @@
 # Integração WhatsApp (Meta Cloud API)
 
+> Integração da LP antiga. O bot e as conversas agora ficam na loja: veja [whatsapp-bot.md](whatsapp-bot.md). Mantenha `WHATSAPP_ENABLED=false`.
+
 Fundação da comunicação 1:1 pela API oficial da Meta: opt-in no cadastro dos
 Primeiros da Vila, boas-vindas por template aprovado e status de entrega pelo
 webhook. Sem grupos, Comunidades, campanhas em massa ou chatbot.

@@ -83,6 +83,11 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                "fornecedor. Somado ao prazo do fornecedor e do frete só na primeira entrega."),
     "on_demand_confirmation_days": (7, "Rações sob demanda: dias sem nova confirmação de disponibilidade do fornecedor "
                                        "até a ração aparecer como \"confirmar de novo\" no painel (não bloqueia a venda)."),
+    "whatsapp_bot_active": (False, "WhatsApp: o bot responde sozinho às mensagens recebidas. Desligado, elas esperam a "
+                                   "equipe em Atendimento › WhatsApp."),
+    "whatsapp_welcome_active": (False, "WhatsApp: mandar as boas-vindas a cada cadastro novo do site que aceitar "
+                                       "receber mensagens."),
+    "whatsapp_bot_notes": ("", "WhatsApp: informações extras que o bot pode usar nas respostas."),
     "originals_enabled": (False, "PetVila Originals: exibir, vender e usar na curadoria. Desligado até haver produto "
                                  "próprio disponível; o cadastro dos Originals é preservado."),
 }
