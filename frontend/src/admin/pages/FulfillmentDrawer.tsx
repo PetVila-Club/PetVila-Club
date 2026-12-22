@@ -18,6 +18,7 @@ type ShipmentDetail = {
   allowed_actions: string[]; label: LabelInfo; blocked_reason: string;
   ship_on?: string | null; expected_delivery_on?: string | null; fiscal_ready: boolean; fiscal_reason: string;
   fiscal_documents: FiscalRow[];
+  can_print: boolean;
   history: { action: string; label: string; at: string; actor: string; reason: string }[];
   incidents: IncidentRow[]; can_incident: boolean; can_resend: boolean; can_return: boolean; can_fiscal: boolean; can_issue_fiscal: boolean;
 };
@@ -77,7 +78,7 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
     {s.checked_by && <p className="adm-muted">Última conferência: {s.checked_by}</p>}
     <section><h4>Documento fiscal</h4>
       {!s.fiscal_ready && <div className="adm-callout adm-callout--warn">{s.fiscal_reason} A separação pode continuar; o envio aguarda a liberação fiscal.</div>}
-      {s.fiscal_documents.map((d) => <FiscalEditor key={d.id} doc={d} canEdit={s.can_fiscal} canIssue={s.can_issue_fiscal} onChange={onChange} />)}
+      {s.fiscal_documents.map((d) => <FiscalEditor key={d.id} doc={d} canEdit={s.can_fiscal} canIssue={s.can_issue_fiscal} canPrint={s.can_print} onChange={onChange} />)}
       {!s.fiscal_ready && !s.can_fiscal && !s.can_issue_fiscal && <p className="adm-muted">O financeiro registra a autorização da nota antes da expedição.</p>}
     </section>
     {s.label.package && <BoxPackageInfo pkg={s.label.package} />}

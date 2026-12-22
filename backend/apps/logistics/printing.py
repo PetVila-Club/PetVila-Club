@@ -4,6 +4,7 @@ Fluxo (Felipe, 13/12/2026): a NF-e é autorizada → (opcional) a etiqueta do Me
 a etiqueta entra na fila de impressão → o /admin aberto no computador da expedição (com o QZ Tray instalado)
 busca a fila, baixa o arquivo 10x15 e manda direto para a impressora. Se o computador estiver desligado, a
 etiqueta espera na fila e sai quando o /admin abrir de novo; dá para reimprimir a qualquer momento.
+Desde 22/12/2026 a DANFE simplificada da NF-e (PDF da Focus NFe) entra na mesma fila, logo depois da etiqueta.
 
 O QZ Tray só imprime sem perguntar quando cada pedido vem assinado por um certificado em que ele confia
 (override.crt no computador da expedição). Este módulo guarda esse certificado e assina os pedidos; a chave
@@ -24,6 +25,7 @@ from django.utils import timezone
 from apps.core.exceptions import DomainError
 from apps.core.models import OperationalAlert
 from apps.core.services import audit, raise_alert
+from apps.fiscal.services import danfe_label, danfe_label_document
 
 from . import melhorenvio as me
 from .models import LabelPrintJob, LabelPrintSettings, Shipment
@@ -125,21 +127,25 @@ def sign(message: str) -> str:
 # ---------------------------------------------------------------- fila
 
 
-def enqueue(shipment: Shipment, *, source: str, actor=None) -> LabelPrintJob:
-    """Põe a etiqueta na fila. Se já houver uma esperando, devolve a mesma (nunca imprime duas vezes por engano)."""
-    if not (shipment.label_provider == "melhorenvio" and shipment.label_external_id and shipment.label_registered_at):
+def enqueue(shipment: Shipment, *, source: str, actor=None, kind: str = LabelPrintJob.Kind.LABEL) -> LabelPrintJob:
+    """Põe a etiqueta (ou a DANFE simplificada) na fila. Se já houver uma esperando, devolve a mesma (nunca imprime
+    duas vezes por engano)."""
+    if kind == LabelPrintJob.Kind.DANFE:
+        if danfe_label_document(shipment) is None:
+            raise DomainError("Esta expedição não tem NF-e autorizada pela Focus NFe para imprimir a DANFE simplificada.")
+    elif not (shipment.label_provider == "melhorenvio" and shipment.label_external_id and shipment.label_registered_at):
         raise DomainError("Esta expedição não tem etiqueta comprada pelo Melhor Envio para imprimir.")
-    if shipment.label_external_status in ("canceled", "cancelled"):
+    elif shipment.label_external_status in ("canceled", "cancelled"):
         raise DomainError("A etiqueta desta expedição foi cancelada.")
     with transaction.atomic():
         Shipment.objects.select_for_update().filter(pk=shipment.pk).first()
-        existing = LabelPrintJob.objects.filter(shipment=shipment, status__in=OPEN).first()
+        existing = LabelPrintJob.objects.filter(shipment=shipment, kind=kind, status__in=OPEN).first()
         if existing:
             return existing
         job = LabelPrintJob.objects.create(
-            shipment=shipment, source=source,
+            shipment=shipment, kind=kind, source=source,
             requested_by=actor if actor is not None and getattr(actor, "is_authenticated", False) else None)
-    audit(actor, "label_print_queued", shipment, changes={"job": job.pk, "source": source})
+    audit(actor, "label_print_queued", shipment, changes={"job": job.pk, "source": source, "kind": kind})
     return job
 
 
@@ -149,7 +155,7 @@ def queue() -> list[LabelPrintJob]:
     LabelPrintJob.objects.filter(status=LabelPrintJob.Status.PRINTING, claimed_at__lt=stale).update(
         status=LabelPrintJob.Status.PENDING, claimed_at=None)
     return list(LabelPrintJob.objects.filter(status=LabelPrintJob.Status.PENDING)
-                .select_related("shipment").order_by("created_at")[:20])
+                .select_related("shipment").order_by("created_at", "pk")[:20])
 
 
 def claim(job: LabelPrintJob, *, actor, printer: str = "") -> bool:
@@ -169,17 +175,18 @@ def finish(job: LabelPrintJob, *, actor, ok: bool, error: str = "") -> LabelPrin
         job.save(update_fields=["status", "printed_at", "error", "updated_at"])
         audit(actor, "label_printed", job.shipment, changes={"job": job.pk, "printer": job.printer})
         return job
+    what = "DANFE simplificada" if job.kind == LabelPrintJob.Kind.DANFE else "Etiqueta"
     job.error = (error or "Falha sem detalhe")[:500]
     job.status = LabelPrintJob.Status.FAILED
     job.save(update_fields=["status", "error", "updated_at"])
-    raise_alert(OperationalAlert.Kind.LOGISTICS, f"Etiqueta de {job.shipment.number} não imprimiu",
+    raise_alert(OperationalAlert.Kind.LOGISTICS, f"{what} de {job.shipment.number} não imprimiu",
                 detail=f"{job.error} Confira a impressora e use Reimprimir na aba Expedição › Impressora.",
                 obj=job.shipment, dedupe_key=f"label-print:{job.pk}:{job.attempts}")
     return job
 
 
 def reprint(job: LabelPrintJob, *, actor) -> LabelPrintJob:
-    return enqueue(job.shipment, source=LabelPrintJob.Source.MANUAL, actor=actor)
+    return enqueue(job.shipment, source=LabelPrintJob.Source.MANUAL, actor=actor, kind=job.kind)
 
 
 def cancel(job: LabelPrintJob, *, actor) -> LabelPrintJob:
@@ -192,7 +199,12 @@ def cancel(job: LabelPrintJob, *, actor) -> LabelPrintJob:
 
 
 def label_file(job: LabelPrintJob) -> tuple[str, bytes]:
-    """(formato, arquivo) da etiqueta no formato escolhido (PDF ou ZPL)."""
+    """(formato, arquivo) da etiqueta no formato escolhido (PDF ou ZPL). A DANFE simplificada é sempre PDF."""
+    if job.kind == LabelPrintJob.Kind.DANFE:
+        doc = danfe_label_document(job.shipment)
+        if doc is None:
+            raise DomainError("A NF-e desta expedição não está mais autorizada.")
+        return "pdf", danfe_label(doc)
     fmt = LabelPrintSettings.load().file_format
     shipment = job.shipment
     if not shipment.label_external_id:
@@ -213,8 +225,9 @@ def label_file(job: LabelPrintJob) -> tuple[str, bytes]:
 
 
 def after_label_registered(shipment_id: int) -> None:
-    """Etiqueta comprada: entra na fila se a impressão automática estiver ligada."""
-    if not LabelPrintSettings.load().auto_print:
+    """Etiqueta comprada: entra na fila se a impressão automática estiver ligada, com a DANFE simplificada em seguida."""
+    cfg = LabelPrintSettings.load()
+    if not cfg.auto_print:
         return
     shipment = Shipment.objects.filter(pk=shipment_id).first()
     if shipment is None:
@@ -223,6 +236,12 @@ def after_label_registered(shipment_id: int) -> None:
         enqueue(shipment, source=LabelPrintJob.Source.AUTO)
     except DomainError:
         logger.info("Etiqueta de %s não entrou na fila de impressão", shipment.number)
+        return
+    if not cfg.auto_print_danfe:
+        return
+    doc = danfe_label_document(shipment)
+    if doc is not None and not doc.is_test:  # nota de teste não acompanha pacote
+        enqueue(shipment, source=LabelPrintJob.Source.AUTO, kind=LabelPrintJob.Kind.DANFE)
 
 
 def after_invoice_authorized(shipment_id: int) -> None:

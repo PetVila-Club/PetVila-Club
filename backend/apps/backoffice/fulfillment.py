@@ -257,14 +257,17 @@ class FiscalInput(serializers.Serializer):
 
 def fiscal_row(d) -> dict:
     from apps.fiscal import focusnfe
-    from apps.fiscal.services import notices, problems
+    from apps.fiscal.services import has_danfe_label, notices, problems
+
+    from .label_printing import last_job
 
     issuable = d.status in ("pending", "rejected") or (d.status == "authorized" and d.is_test
                                                       and focusnfe.environment() == "producao")
     return {"id": d.pk, "status": d.status, "status_label": d.get_status_display(), "procedure": d.procedure,
             "procedure_label": d.get_procedure_display(),
             "document_type": d.document_type, "number": d.number, "series": d.series, "access_key": d.access_key,
-            "file_url": d.file_url, "xml_url": d.xml_url, "amount_cents": d.amount_cents,
+            "file_url": d.file_url, "xml_url": d.xml_url, "has_danfe_label": has_danfe_label(d),
+            "danfe_print": last_job(d.shipment, "danfe") if has_danfe_label(d) else None, "amount_cents": d.amount_cents,
             "rejection_reason": d.rejection_reason, "decision_note": d.decision_note,
             "provider_ref": d.provider_ref, "provider_environment": d.provider_environment, "is_test": d.is_test,
             "provider_message": d.provider_message, "issued_at": d.issued_at,

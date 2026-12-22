@@ -87,6 +87,7 @@ def shipment_data(shipment, user):
         "can_return": s.status in ("shipped", "delivered", "exception") and has_role(user, Roles.GESTOR, Roles.OPERACAO),
         "can_fiscal": has_role(user, Roles.GESTOR, Roles.FINANCEIRO),
         "can_issue_fiscal": has_role(user, Roles.GESTOR, Roles.FINANCEIRO, Roles.OPERACAO),
+        "can_print": has_role(user, Roles.GESTOR, Roles.OPERACAO),
         "archived": s.archived_at is not None, "can_archive": board_cleanup.can_archive(s),
         # Dia de receber: postar a partir deste dia para chegar na data que o assinante escolheu.
         "ship_on": s.cycle.ship_on if s.cycle_id else None,

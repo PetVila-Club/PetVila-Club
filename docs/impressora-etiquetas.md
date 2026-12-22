@@ -11,6 +11,8 @@ rodando no computador ligado à impressora (Mac ou Windows).
 3. Com **Comprar a etiqueta sozinha** ligado, a loja compra a etiqueta no Melhor Envio com a chave da nota e a
    transportadora que o cliente escolheu no checkout. O valor sai do saldo da carteira do Melhor Envio.
 4. Com **Mandar para a impressora** ligado, a etiqueta entra na fila de impressão.
+   Com **Imprimir a DANFE simplificada logo depois da etiqueta** ligado (padrão), a DANFE da NF-e entra em seguida e
+   sai em uma segunda etiqueta. Vale só para NF-e real emitida pela Focus.
 5. O /admin aberto no computador da expedição olha a fila a cada 10 segundos, baixa o arquivo (PDF ou ZPL) e manda
    para a térmica pelo QZ Tray.
 
@@ -54,3 +56,7 @@ Deixe uma aba do /admin aberta nesse computador. No canto da tela aparece "Impre
 
 O arquivo vem do Melhor Envio (`/me/imprimir/{pdf|zpl}/{id}`). O botão "Abrir etiqueta" continua abrindo o link de
 impressão do Melhor Envio no navegador, como alternativa manual.
+
+A **DANFE simplificada** (modelo etiqueta) vem pronta da Focus NFe em PDF (`GET /v2/nfe/{ref}/danfe_etiqueta.pdf`), seja
+qual for o formato escolhido para a etiqueta, e também é ajustada a 100 x 150 mm. No documento fiscal de cada
+expedição há os botões **Baixar DANFE simplificada** e **Imprimir DANFE na térmica**.
