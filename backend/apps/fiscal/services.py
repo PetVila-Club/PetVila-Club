@@ -24,6 +24,7 @@ from apps.core.models import OperationalAlert
 from apps.core.services import Roles, audit, raise_alert, require_role
 
 from . import focusnfe
+from .danfe_label import fit_to_label
 from .models import FiscalDocument, FiscalEvent, FiscalSettings
 
 logger = logging.getLogger(__name__)
@@ -357,7 +358,7 @@ def danfe_label(doc: FiscalDocument) -> bytes:
     if not content.lstrip().startswith(b"%PDF"):
         raise DomainError("A Focus NFe não devolveu um PDF para a DANFE simplificada. Tente de novo em instantes.",
                           status_code=502)
-    return content
+    return fit_to_label(content)
 
 
 def auto_issue(shipment_id: int) -> None:
