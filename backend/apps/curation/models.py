@@ -4,8 +4,32 @@ from django.db import models
 from apps.catalog.models import SKU, Category
 from apps.core.models import TimeStampedModel
 from apps.pets.models import Dog, DogProfileVersion
-from apps.plans.models import CompositionLine, CompositionVersion, KitModel
+from apps.plans.models import CompositionLine, CompositionVersion, KitModel, Plan
 from apps.subscriptions.models import Cycle
+
+
+class BoxTemplate(TimeStampedModel):
+    """Modelo de box: uma composição que a curadoria já validou e quer reusar (Felipe, 23/12/2026).
+
+    É só uma lista de produtos com nome. Custo, valor na loja e estoque são sempre os do dia, calculados na hora, e as
+    vagas saem da composição vigente do box. A sugestão automática não olha para os modelos: alguém aplica no kit.
+    """
+
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="box_templates", verbose_name="box")
+    name = models.CharField("nome", max_length=80)
+    notes = models.TextField("observação", blank=True)
+    skus = models.ManyToManyField(SKU, related_name="box_templates", verbose_name="produtos")
+    is_active = models.BooleanField("ativo", default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                   verbose_name="criado por")
+
+    class Meta:
+        verbose_name = "modelo de box"
+        verbose_name_plural = "modelos de box"
+        ordering = ["plan__sort", "name"]
+
+    def __str__(self):
+        return f"{self.plan.name} · {self.name}"
 
 
 class CycleKit(TimeStampedModel):
@@ -28,6 +52,8 @@ class CycleKit(TimeStampedModel):
     profile_version = models.ForeignKey(DogProfileVersion, on_delete=models.PROTECT, related_name="+", verbose_name="versão do perfil")
     composition = models.ForeignKey(CompositionVersion, on_delete=models.PROTECT, related_name="+", verbose_name="composição")
     kit_model = models.ForeignKey(KitModel, null=True, blank=True, on_delete=models.PROTECT, related_name="+", verbose_name="modelo")
+    box_template = models.ForeignKey(BoxTemplate, null=True, blank=True, on_delete=models.SET_NULL, related_name="kits",
+                                     verbose_name="modelo de box aplicado")
     engine_version = models.CharField("versão das regras", max_length=20)
     trace = models.JSONField("rastro da sugestão", default=dict, blank=True)
     review_reasons = models.JSONField("motivos de revisão", default=list, blank=True)

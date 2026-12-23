@@ -160,6 +160,7 @@ as tarefas raras (editar vagas da composição, trocar itens do kit, estornos, L
 | --- | --- | --- |
 | Visão geral | MRR, faturamento do mês, assinantes por box e modalidade, churn, inadimplência, filas do dia, gráficos de 6/12/24 meses | toda a equipe (margem e resultado só gestor e financeiro) |
 | Pedidos, Curadoria, Expedição | Boards por etapa com as ações dos serviços (aprovar/rejeitar/fechar kit, separar, conferir, etiqueta, expedir, entregar) | gestor, operação, curadoria, atendimento |
+| Modelos de box (Boxes e preços) | Composições validadas para reusar: "Salvar como modelo" no kit da Curadoria ou "Novo modelo" na aba; mostra custo, valor na loja, limite e estoque do dia. "Usar este modelo" troca o conteúdo de um kit ainda não aprovado, tudo ou nada, com as conferências de porte, restrição e estoque. A sugestão automática não usa os modelos | gestor e curadoria (operação aplica no kit; financeiro consulta) |
 | Assinantes | Lista com box, modalidade, fidelidade e próxima cobrança | toda a equipe |
 | Produtos e estoque | Cadastro de produto e SKU com preço, preço de membro, custo e margem; até 5 fotos por produto (a primeira é a principal; ordem e remoção no painel); quantidade disponível editável na tabela e no SKU (vira ajuste auditado); excluir produto ou SKU (sem histórico apaga, com histórico arquiva) | gestor, operação, curadoria (estoque: gestor e operação) |
 | Boxes e preços | Tabela por modalidade, teto de custo, margem teórica, nova versão de oferta (rascunho → aprovar → publicar), ações da composição | gestor |

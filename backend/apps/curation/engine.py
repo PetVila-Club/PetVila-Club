@@ -145,6 +145,15 @@ def _allocate(evaluated: list[dict], quantity: int, *, prefer_cost: bool) -> tup
     return allocation, remaining
 
 
+def health_reason(profile: dict) -> str:
+    return ("Condição de saúde declarada (" + ", ".join(profile["health_conditions"]) + "): revisão humana obrigatória. "
+            "A PetVila não faz recomendação clínica.")
+
+
+def incomplete_dog_reason(missing: list[str]) -> str:
+    return "Cadastro do cão incompleto: " + ", ".join(missing)
+
+
 def _listed(items: list[str], limit: int = 3) -> str:
     extra = len(items) - limit
     return "; ".join(items[:limit]) + (f"; e mais {extra}" if extra > 0 else "")
@@ -293,8 +302,7 @@ def suggest(*, profile: dict, composition, kit_models: list, history_dog: set[in
     best = results[0]
     review = list(best["review"])
     if profile.get("health_conditions"):
-        review.insert(0, "Condição de saúde declarada (" + ", ".join(profile["health_conditions"]) + "): revisão humana "
-                         "obrigatória. A PetVila não faz recomendação clínica.")
+        review.insert(0, health_reason(profile))
     return {
         "engine_version": ENGINE_VERSION,
         "weights": WEIGHTS,

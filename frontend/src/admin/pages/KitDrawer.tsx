@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { adminApi, type KitValue, useAdminApi } from '../api';
+import { adminApi, type BoxTemplateItem, type KitValue, useAdminApi } from '../api';
 import { Badge, Btn, Drawer, ErrorBox, Field, fmt, Loading, statusTone, useAction } from '../ui';
 import { DeleteTestDrawer } from './CleanupDrawer';
 
@@ -14,6 +14,67 @@ interface KitDetail {
   cost_cents: number; max_cost_cents: number | null; review_reasons: string[]; lines: KitLineRow[]; can_swap: boolean;
   archived: boolean; can_archive: boolean; can_delete: boolean;
   value: KitValue; can_edit_items: boolean; slots: { id: number; label: string; items: number; options: Candidate[] }[];
+  template: string | null; templates: TemplateOption[]; can_save_template: boolean;
+}
+interface TemplateOption {
+  id: number; name: string; notes: string; items: BoxTemplateItem[]; value_cents: number; target_cents: number | null;
+  cost_cents: number; max_cost_cents: number | null; within_budget: boolean; reaches_value: boolean; blocks: string[];
+}
+
+/** Usar um modelo já validado: troca o conteúdo do kit de uma vez. Modelo que não serve para o cão mostra o motivo. */
+function UseTemplate({ kit, onDone }: { kit: KitDetail; onDone: () => Promise<void> }) {
+  const { busy, run } = useAction();
+  const [id, setId] = useState('');
+  const chosen = kit.templates.find((t) => String(t.id) === id);
+  const blocked = kit.templates.filter((t) => t.blocks.length > 0);
+  return (
+    <section className="adm-sub-card">
+      <strong>Usar um modelo de box</strong>
+      {blocked.length < kit.templates.length && (
+        <div className="adm-row" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <Field label="Modelos que servem para este cão">
+            <select value={id} onChange={(e) => setId(e.target.value)}>
+              <option value="">Escolha um modelo</option>
+              {kit.templates.filter((t) => !t.blocks.length).map((t) => <option key={t.id} value={t.id}>
+                {t.name} · {fmt.money(t.value_cents)} na loja · custo {fmt.money(t.cost_cents)}</option>)}
+            </select>
+          </Field>
+          <Btn variant="primary" busy={busy} disabled={!chosen} onClick={() => run(async () => {
+            await adminApi.post(`/kits/${kit.id}/apply-template/`, { template_id: chosen!.id }); setId(''); await onDone();
+          }, 'Modelo aplicado no kit')}>Usar este modelo</Btn>
+        </div>
+      )}
+      {chosen && <>
+        <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>{chosen.items.map((i) => <li key={i.sku_id}>{i.name}</li>)}</ul>
+        {chosen.notes && <p className="adm-cell-sub" style={{ margin: 0 }}>{chosen.notes}</p>}
+        {!chosen.reaches_value && <div className="adm-callout adm-callout--warn">Os itens valem menos que o preço do box ({fmt.money(chosen.target_cents)}). O kit vai para revisão.</div>}
+        {!chosen.within_budget && <div className="adm-callout adm-callout--warn">Custo acima do limite de {fmt.money(chosen.max_cost_cents)}. O kit vai para revisão.</div>}
+        <p className="adm-cell-sub" style={{ margin: 0 }}>Os itens atuais saem do kit e estes entram no lugar. Depois ainda dá para trocar um item.</p>
+      </>}
+      {blocked.length > 0 && <details><summary className="adm-cell-sub">{blocked.length === 1 ? '1 modelo não serve' : `${blocked.length} modelos não servem`} para este kit agora</summary>
+        <ul style={{ margin: '0.3rem 0 0', paddingLeft: '1.1rem' }}>{blocked.map((t) => <li key={t.id} className="adm-cell-sub"><strong>{t.name}</strong>: {t.blocks.join('; ')}</li>)}</ul></details>}
+    </section>
+  );
+}
+
+/** Guardar o conteúdo deste kit como modelo do box, para reusar nos próximos. */
+function SaveTemplate({ kit, onClose }: { kit: KitDetail; onClose: () => void }) {
+  const { busy, run } = useAction();
+  const [name, setName] = useState('');
+  const [notes, setNotes] = useState('');
+  const save = () => run(async () => { await adminApi.post('/box-templates/', { kit_id: kit.id, name, notes }); onClose(); },
+    `Modelo salvo em Boxes e preços › Modelos de box`);
+  return (
+    <section className="adm-sub-card">
+      <strong>Salvar como modelo do {kit.plan}</strong>
+      <div className="adm-form">
+        <Field label="Nome do modelo"><input autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Corda e mordedor" /></Field>
+        <Field label="Observação (opcional)"><input value={notes} maxLength={1000} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: bom para cão que rói tudo" /></Field>
+      </div>
+      <p className="adm-cell-sub" style={{ margin: 0 }}>Entram os itens de agora: {kit.lines.filter((l) => l.status === 'active').map((l) => l.name).join(', ')}.</p>
+      <div className="adm-row"><Btn variant="primary" busy={busy} disabled={!name.trim()} onClick={save}>Salvar modelo</Btn><Btn variant="ghost" onClick={onClose}>Cancelar</Btn></div>
+    </section>
+  );
 }
 
 /** Incluir item no kit montado pelo valor: escolhe o produto (já filtrado pela vaga, pelo cão e pelo estoque). */
@@ -67,6 +128,7 @@ export default function KitDrawer({ id, onClose, onChange }: { id: number; onClo
   const { data, error, loading, reload } = useAdminApi<KitDetail>(`/admin/kits/${id}/`);
   const [open, setOpen] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const { busy, run } = useAction();
   const refresh = async () => { setOpen(null); await reload(); onChange(); };
   const archive = (verb: 'archive' | 'unarchive') => run(async () => { await adminApi.post(`/kits/${id}/${verb}/`); await refresh(); },
@@ -77,6 +139,7 @@ export default function KitDrawer({ id, onClose, onChange }: { id: number; onClo
   return (
     <Drawer open wide title={data ? `Kit ${data.code} · ${data.dog}` : 'Kit'} onClose={onClose} footer={<>
       <Btn onClick={refresh} busy={loading}>Atualizar</Btn>
+      {data?.can_save_template && !saving && <Btn onClick={() => setSaving(true)}>Salvar como modelo</Btn>}
       <span className="adm-spacer" />
       {data?.archived && <Btn variant="ghost" busy={busy} onClick={() => archive('unarchive')}>Voltar ao board</Btn>}
       {data?.can_archive && <Btn variant="ghost" busy={busy} onClick={() => archive('archive')}>Tirar do board</Btn>}
@@ -93,9 +156,12 @@ export default function KitDrawer({ id, onClose, onChange }: { id: number; onClo
               ? <p><Badge tone={data.value.missing_cents ? 'danger' : 'ok'}>{data.value.missing_cents ? `Faltam ${fmt.money(data.value.missing_cents)}` : 'Vale o preço do box'}</Badge>
                 {' '}Itens na loja: <strong>{fmt.money(data.value.value_cents)}</strong> · mínimo {fmt.money(data.value.target_cents)} (preço do Mensal)</p>
               : <p className="adm-cell-sub">Itens na loja: {fmt.money(data.value.value_cents)}</p>}
+            {data.template && <p className="adm-cell-sub">Montado a partir do modelo “{data.template}”.</p>}
             {data.review_reasons.length > 0 && <div className="adm-callout adm-callout--warn"><strong>Revisão</strong>{data.review_reasons.map((r) => <div key={r}>{r}</div>)}</div>}
             {!data.can_swap && <p className="adm-muted">Kit já expedido: para mudar o conteúdo, registre uma ocorrência com reenvio na expedição.</p>}
           </section>
+          {saving && <SaveTemplate kit={data} onClose={() => setSaving(false)} />}
+          {data.templates.length > 0 && <UseTemplate kit={data} onDone={refresh} />}
           <section className="adm-grid">
             <h3>Itens</h3>
             {active.map((l) => (

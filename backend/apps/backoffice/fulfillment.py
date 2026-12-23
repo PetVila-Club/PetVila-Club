@@ -327,7 +327,8 @@ def kit_detail(request, pk: int):
     from apps.curation.services import _slot_categories, by_value, kit_cost_cents, kit_plan, kit_value
 
     require_role(request.user, *CURATION, Roles.ATENDIMENTO)
-    kit = get_object_or_404(CycleKit.objects.select_related("dog", "cycle__subscription__user", "profile_version"), pk=pk)
+    kit = get_object_or_404(CycleKit.objects.select_related("dog", "cycle__subscription__user", "profile_version",
+                                                               "box_template"), pk=pk)
     profile = kit.profile_version.data if kit.profile_version_id else {}
     can_swap = has_role(request.user, *CURATION) and kit.cycle.status not in ("shipped", "delivered")
     stock = {s.sku_id: s.available for s in StockLevel.objects.all()}
@@ -368,11 +369,17 @@ def kit_detail(request, pk: int):
                                        "available": stock.get(s.pk, 0), "price_cents": value_fill.sku_price(s)}
                                       for s in options]})
     plan = kit_plan(kit)
+    from apps.curation import box_templates
+    from .box_templates import EDIT as TEMPLATE_EDIT
+
     return Response({"id": kit.pk, "code": kit.cycle.code, "status": kit.status, "status_label": kit.get_status_display(),
                      "dog": kit.dog.name, "customer": _name(kit.cycle.subscription.user), "plan": plan.name if plan else "",
                      "cost_cents": kit_cost_cents(kit), "max_cost_cents": plan.max_cost_cents if plan else None,
                      "review_reasons": kit.review_reasons, "profile": profile, "lines": lines, "can_swap": can_swap,
                      "value": kit_value(kit), "can_edit_items": can_edit_items, "slots": slots,
+                     "template": kit.box_template.name if kit.box_template_id else None,
+                     "templates": box_templates.options_for_kit(kit) if can_edit_items else [],
+                     "can_save_template": has_role(request.user, *TEMPLATE_EDIT) and kit.active_lines.exists(),
                      "archived": kit.archived_at is not None, "can_archive": board_cleanup.can_archive(kit),
                      "can_delete": has_role(request.user, Roles.GESTOR)})
 

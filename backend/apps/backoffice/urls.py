@@ -8,7 +8,7 @@ from apps.notifications import admin_api as emails
 from apps.subscriptions import admin_api as club_admission
 from apps.visits import admin_api as visits
 
-from . import box_split_admin, food_admin, api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
+from . import box_split_admin, box_templates, food_admin, api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -91,6 +91,9 @@ urlpatterns = [
     path("orders/<int:pk>/cancel/", views.order_cancel, name="admin-order-cancel"),
     path("orders/<int:pk>/cancel-paid/", views.order_cancel_paid, name="admin-order-cancel-paid"),
     path("kits/<int:pk>/items/", fulfillment.kit_item_add, name="admin-kit-item-add"),
+    path("kits/<int:pk>/apply-template/", box_templates.kit_apply_template, name="admin-kit-apply-template"),
+    path("box-templates/", box_templates.box_templates, name="admin-box-templates"),
+    path("box-templates/<int:pk>/", box_templates.box_template_detail, name="admin-box-template"),
     path("kits/<int:pk>/<str:verb>/", views.kit_action, name="admin-kit-action"),
     path("label-printing/", label_printing.overview, name="admin-label-printing"),
     path("label-printing/certificate/", label_printing.certificate, name="admin-label-printing-certificate"),

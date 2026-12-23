@@ -12,6 +12,7 @@ import Boards from './pages/Boards';
 import ShortcutIcons from './pages/ShortcutIcons';
 import SiteFunnel from './pages/SiteFunnel';
 import Banners, { BANNER_SECTIONS } from './pages/Banners';
+import BoxTemplates from './pages/BoxTemplates';
 import Campaigns from './pages/Campaigns';
 import Centers from './pages/Centers';
 import LabelDrafts from './pages/LabelDrafts';
@@ -57,6 +58,7 @@ interface NavItem { to: string; label: string; icon: string; show?: (me: AdminMe
 const SECTIONS: Record<string, SectionTab[]> = {
   planos: [
     { path: '', label: 'Boxes e preços', element: <Plans /> },
+    { path: 'modelos', label: 'Modelos de box', element: <BoxTemplates />, show: (me) => !!me.can.stock_view },
     { path: 'vagas', label: 'Vagas do Club', element: <ClubAdmission />, show: (me) => me.can.marketing_view || me.can.operations || me.can.plans_edit },
   ],
   campanhas: [

@@ -450,6 +450,26 @@ export interface BoxStock {
   finance?: CompositionPanel; preview?: boolean; fill?: BoxFill | null;
 }
 
+/** Modelos de box: composições validadas para reusar, com os números de hoje. */
+export interface BoxTemplateItem {
+  sku_id: number; code: string; name: string; slot: string | null; price_cents: number; cost_cents: number; available: number;
+  problem: string | null;
+}
+export interface BoxTemplate {
+  id: number; plan_id: number; name: string; notes: string; is_active: boolean; items: BoxTemplateItem[];
+  value_cents: number; target_cents: number | null; cost_cents: number; max_cost_cents: number | null;
+  within_budget: boolean; reaches_value: boolean; problems: string[]; boxes_possible: number; times_used: number | null;
+  created_at: string; created_by: string | null;
+}
+export interface BoxTemplateProduct {
+  sku_id: number; code: string; name: string; category: string; price_cents: number; cost_cents: number; available: number;
+  problem: string | null;
+}
+export interface BoxTemplatePlan {
+  id: number; code: string; name: string; target_cents: number | null; max_cost_cents: number | null;
+  slots: { id: number; label: string; products: BoxTemplateProduct[] }[]; templates: BoxTemplate[];
+}
+
 export interface OrderCard {
   id: number; number: string; status: string; status_label: string; customer: string; total_cents: number; items: number;
   coupon_code: string; member_pricing: boolean; created_at: string; paid_at: string | null; billing_type: string;

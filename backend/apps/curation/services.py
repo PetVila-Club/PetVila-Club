@@ -73,7 +73,7 @@ def generate_kit(cycle: Cycle, *, actor=None, regenerate: bool = False) -> Cycle
     review = list(result["review"])
     missing = dog.missing_required_fields()
     if missing:
-        review.insert(0, "Cadastro do cão incompleto: " + ", ".join(missing))
+        review.insert(0, engine.incomplete_dog_reason(missing))
 
     if existing:
         before = [(line.sku.code, line.quantity) for line in existing.lines.all()]
@@ -85,6 +85,7 @@ def generate_kit(cycle: Cycle, *, actor=None, regenerate: bool = False) -> Cycle
     kit.profile_version = profile_version
     kit.composition = composition
     kit.kit_model_id = result["chosen_model_id"]
+    kit.box_template = None  # sugestão nova: o modelo aplicado antes não vale mais
     kit.engine_version = result["engine_version"]
     kit.trace = result
     kit.review_reasons = review
@@ -347,6 +348,7 @@ def build_snapshot(kit: CycleKit) -> dict:
         "offer": kit.cycle.offer_snapshot,
         "composition": kit.composition.snapshot(),
         "kit_model": kit.kit_model.name if kit.kit_model else None,
+        "box_template": kit.box_template.name if kit.box_template else None,
         "profile": {"version": kit.profile_version.version, **kit.profile_version.data},
         "engine_version": kit.engine_version,
         "lines": [
