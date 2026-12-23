@@ -32,7 +32,7 @@ export default function About() {
         <p>No Club, um box com curadoria chega todo mês, montado a partir do perfil do seu cão. Na Store, você encontra produtos avulsos escolhidos com o mesmo olhar, para todo mundo, assinante ou não.</p>
         <div className="btn-row">
           <Link to="/club" className="btn btn--brand">Conheça o Club</Link>
-          <Link to="/store" className="btn btn--ghost">Explore a Store</Link>
+          <Link to="/" className="btn btn--ghost">Explore a Store</Link>
         </div>
       </section>
     </>

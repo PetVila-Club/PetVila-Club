@@ -12,6 +12,9 @@ Tela: `/admin` › Visão geral › **Visitas e funil** (`/admin/funil`), para g
   pedido ou assinatura da própria conta, feitos nas últimas 24 h. "Pagou" vem do pedido real, não do navegador.
 - Visita: até 30 minutos sem atividade, ou até chegar por outro link com UTM. Origem: UTM, depois o site anterior,
   depois o aplicativo.
+- A loja é a página inicial (`/`). `/store`, `/planos` e `/q/` só redirecionam e não contam como página vista: quem
+  entra por eles conta uma vez, no destino, com a origem do link mantida. Em "Páginas mais vistas", os registros antigos
+  de `/` são da home institucional (até a troca de dezembro de 2026) e os de `/store`, da loja no endereço antigo.
 - Funil: conta pessoas (navegadores). Quem chega a um passo conta nos anteriores.
 - Carrinho abandonado: tem itens e está parado há mais de 1 hora, sem pedido da mesma conta depois.
 - Ficam fora: robôs e navegadores que já entraram na loja com conta da equipe.

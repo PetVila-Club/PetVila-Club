@@ -26,7 +26,7 @@ describe('visita', () => {
 
 describe('páginas e compras', () => {
   it('não conta o painel nem endereços que só redirecionam', () => {
-    expect(['/admin', '/admin/funil', '/q/ativacao', '/planos'].map(countsAsPage)).toEqual([false, false, false, false]);
+    expect(['/admin', '/admin/funil', '/q/ativacao', '/planos', '/store'].map(countsAsPage)).toEqual([false, false, false, false, false]);
     expect(['/', '/loja/bolinha', '/club', '/checkout'].map(countsAsPage)).toEqual([true, true, true, true]);
   });
 

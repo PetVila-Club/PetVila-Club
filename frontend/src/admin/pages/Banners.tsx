@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { HomeBanner, StoreSection } from '../../api/types';
 import { CampaignSlide } from '../../components/CampaignCarousel';
-import { adminApi, type AdminHomeBanner, type BannerImageSlot, type AdminHomeBanners, type Campaign, type PromoMenu, type HomeHero, uploadBannerImage, useAdminApi } from '../api';
+import { adminApi, type AdminHomeBanner, type BannerImageSlot, type AdminHomeBanners, type Campaign, type PromoMenu, uploadBannerImage, useAdminApi } from '../api';
 import { Badge, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Loading, PageHeader, useAction, useAdmin } from '../ui';
 
 const THEMES = [
@@ -24,7 +24,7 @@ type Draft = Partial<AdminHomeBanner>;
 
 /** Seções da store com banners próprios: onde aparecem e o que a loja mostra quando não há nenhum no ar. */
 export const BANNER_SECTIONS: { value: StoreSection; path: string; label: string; where: string; empty: string }[] = [
-  { value: 'home', path: '', label: 'Home', where: 'O carrossel grande do topo da página inicial do site (/) e da Store (/store).', empty: 'Sem nenhum banner no ar, a página inicial mostra o cabeçalho padrão, editável em “Topo da home sem banner” abaixo, e a Store mostra os banners padrão (Loja e Club).' },
+  { value: 'home', path: '', label: 'Home', where: 'O carrossel grande do topo da página inicial do site, que é a loja.', empty: 'Sem nenhum banner no ar, a página inicial mostra os banners padrão (Loja e Club).' },
   { value: 'loja', path: 'loja', label: 'Loja', where: 'No topo da página Loja (todos os produtos) e dos departamentos. Um departamento sem banner próprio usa os da loja toda. Na busca não aparecem.', empty: 'Sem banner no ar, a página mostra o cabeçalho padrão (título e ilustração).' },
   { value: 'club', path: 'club', label: 'Club', where: 'No topo da página do Club (escolha do box), no lugar do cabeçalho.', empty: 'Sem banner no ar, a página mostra o cabeçalho padrão “Escolha o box do seu cão”.' },
   { value: 'produto', path: 'produto', label: 'Produto', where: 'Em todas as páginas de produto, numa faixa abaixo do produto, antes de “Você também pode gostar”.', empty: 'Sem banner no ar, a faixa não aparece.' },
@@ -158,57 +158,6 @@ function PromoMenuCard({ data, canEdit, onSaved }: { data: AdminHomeBanners; can
   );
 }
 
-/** Topo da página inicial do site quando não há banner da aba Home no ar. */
-function HomeHeroCard({ data, canEdit, onSaved }: { data: AdminHomeBanners; canEdit: boolean; onSaved: (d: AdminHomeBanners) => void }) {
-  const [form, setForm] = useState<HomeHero>(data.home_hero);
-  const { busy, run } = useAction();
-  useEffect(() => setForm(data.home_hero), [data.home_hero]);
-  const set = (patch: Partial<HomeHero>) => setForm((f) => ({ ...f, ...patch }));
-  const changed = JSON.stringify(form) !== JSON.stringify(data.home_hero);
-  const save = () => run(async () => onSaved(await adminApi.post<AdminHomeBanners>('/home-banners/home-hero/', { section: 'home', ...form })),
-    'Topo da home atualizado no site');
-  const live = data.sections.find((s) => s.value === 'home')?.live ?? 0;
-  return (
-    <Card className="adm-section" title="Topo da home sem banner"
-      subtitle={live
-        ? `Agora há ${live} ${live === 1 ? 'banner' : 'banners'} no ar nesta aba, então a página inicial mostra o carrossel. Este cabeçalho volta sozinho quando nenhum banner estiver no ar.`
-        : 'Nenhum banner no ar nesta aba: é este cabeçalho que aparece no topo da página inicial do site.'}>
-      <div className="adm-form">
-        <Field label="Etiqueta" hint="A linha pequena acima do título. Pode ficar vazia.">
-          <input value={form.label} maxLength={40} disabled={!canEdit} onChange={(e) => set({ label: e.target.value })} />
-        </Field>
-        <Field label="Título" hint="Vazio volta para o padrão.">
-          <input value={form.title} maxLength={60} disabled={!canEdit} onChange={(e) => set({ title: e.target.value })} />
-        </Field>
-        <Field label="Destaque do título" hint="A parte colorida depois do título (ex.: da rotina.). Pode ficar vazia.">
-          <input value={form.emphasis} maxLength={60} disabled={!canEdit} onChange={(e) => set({ emphasis: e.target.value })} />
-        </Field>
-        <Field label="Texto" hint="Pode ficar vazio." wide>
-          <textarea value={form.text} maxLength={400} rows={3} disabled={!canEdit} onChange={(e) => set({ text: e.target.value })} />
-        </Field>
-        <Field label="Botão principal">
-          <input value={form.cta_label} maxLength={40} disabled={!canEdit} onChange={(e) => set({ cta_label: e.target.value })} />
-        </Field>
-        <Field label="Link do botão principal" hint="Página do site (/club, /store, /loja, /sobre) ou https://…">
-          <input value={form.cta_url} maxLength={300} disabled={!canEdit} onChange={(e) => set({ cta_url: e.target.value })} />
-        </Field>
-        <Field label="Segundo botão" hint="Vazio esconde o segundo botão.">
-          <input value={form.secondary_label} maxLength={40} disabled={!canEdit} onChange={(e) => set({ secondary_label: e.target.value })} />
-        </Field>
-        <Field label="Link do segundo botão">
-          <input value={form.secondary_url} maxLength={300} disabled={!canEdit} onChange={(e) => set({ secondary_url: e.target.value })} />
-        </Field>
-      </div>
-      {canEdit && (
-        <div className="adm-row" style={{ marginTop: '0.75rem' }}>
-          <Btn variant="primary" disabled={busy || !changed} onClick={save}>Salvar</Btn>
-          {changed && <Btn variant="ghost" disabled={busy} onClick={() => setForm(data.home_hero)}>Desfazer</Btn>}
-        </div>
-      )}
-    </Card>
-  );
-}
-
 export default function Banners({ section = 'home' }: { section?: StoreSection }) {
   const { me } = useAdmin();
   const canEdit = me.can.marketing_edit;
@@ -274,7 +223,6 @@ export default function Banners({ section = 'home' }: { section?: StoreSection }
             </Card>
           )}
           {section === 'promocoes' && <PromoMenuCard data={list.data} canEdit={canEdit} onSaved={list.setData} />}
-          {section === 'home' && <HomeHeroCard data={list.data} canEdit={canEdit} onSaved={list.setData} />}
           <Card className="adm-section" title="Passagem automática"
             subtitle={`${live} ${live === 1 ? 'banner no ar' : 'banners no ar'} em ${scopeName}. O intervalo vale para os carrosséis de todas as seções. A passagem pausa sozinha quando o cliente põe o mouse em cima, navega pelo teclado ou prefere menos movimento, e tem botão de pausa.`}>
             <div className="adm-row" role="group" aria-label="Intervalo da passagem automática">

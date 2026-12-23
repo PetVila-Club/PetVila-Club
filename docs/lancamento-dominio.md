@@ -1,5 +1,9 @@
 # Lançamento: site único em petvilaclub.com.br, vagas do Club e CRM
 
+> Depois do lançamento, a pedido do Felipe (23/12/2026), a loja virou a página inicial: `/` mostra a loja e `/store`
+> redireciona para `/` com os parâmetros. A home institucional descrita abaixo saiu; a história da marca está em
+> `/sobre` e o Club em `/club`. O Caddy não muda: `store…/` segue indo para `/store`, que leva à página inicial.
+
 Runbook do PDR de pré-lançamento (18/12/2026). Nada aqui é feito sozinho pelo deploy: cada passo marcado
 **[Felipe]** precisa da autorização dele. O merge do PR só publica o código; o site continua como está até a virada.
 
