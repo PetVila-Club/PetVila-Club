@@ -302,6 +302,26 @@ export interface CampaignFunnel {
   daily?: { day: string; visits: number; scans: number; leads: number }[];
 }
 
+/** Visão geral › Visitas e funil. */
+export interface FunnelStep { key: string; label: string; people: number; rate?: number | null }
+export interface AbandonedCart {
+  id: number; value_cents: number; created_at: string; active_at: string; reached_checkout: boolean;
+  items: { name: string; quantity: number; recurring: boolean; total_cents: number }[];
+  contact: { name: string; email: string; phone: string; customer_id: number | null; marketing_opt_in: boolean } | null;
+}
+export interface SiteFunnel {
+  enabled: boolean; days: number; from: string; to: string; measuring_since: string | null;
+  kpis: { people: number; people_before: number | null; visits: number; page_views: number; buyers: number; conversion: number | null };
+  sales: { total: number; unlinked: number };
+  daily: { day: string; people: number; buyers: number }[];
+  store_funnel: FunnelStep[]; club_funnel: FunnelStep[];
+  sources: { source: string; people: number; cart: number; buyers: number; revenue_cents: number }[];
+  products: { id: number; name: string; views: number; people: number; cart: number }[];
+  pages: { path: string; views: number; people: number }[];
+  devices: { device: string; people: number }[];
+  carts: { count: number; value_cents: number; rate: number | null; with_contact: number; active_now: number; rows: AbandonedCart[] };
+}
+
 export interface CampaignLead {
   id: number; campaign: number | null; campaign_name: string | null; name: string; email: string; phone: string;
   email_opt_in: boolean; whatsapp_opt_in: boolean; whatsapp_url: string | null; coupon_code: string; gift: string;

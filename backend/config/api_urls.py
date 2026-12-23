@@ -30,6 +30,7 @@ from apps.subscriptions.views import (
     subscription_shipping_view,
 )
 from apps.support.views import TicketViewSet
+from apps.visits.views import visit as site_visit
 
 router = DefaultRouter()
 router.register("catalog/categories", CategoryViewSet, basename="category")
@@ -72,6 +73,7 @@ urlpatterns = [
     path("marketing/leads/", marketing.create_lead, name="marketing-lead"),
     path("crm/signup/", marketing.crm_signup, name="crm-signup"),
     path("marketing/subscription-promo/", marketing.subscription_promo, name="marketing-subscription-promo"),
+    path("site/visita/", site_visit, name="site-visit"),
     path("checkout/quote/", quote, name="quote"),
     path("checkout/store/", checkout, name="checkout-store"),
     path("checkout/subscription/", contract_kit_view, name="checkout-subscription"),

@@ -8,6 +8,7 @@ import { PageHero } from '../components/PageHero';
 import { PaymentBox } from '../components/PaymentBox';
 import { useAuth } from '../lib/auth';
 import { MailLink, useContacts } from '../lib/contacts';
+import { metricsOff, setMetricsOff } from '../lib/siteMetrics';
 
 export const FAQ = [
   { q: 'Como funciona a assinatura?', a: 'Você escolhe um dos três boxes (Vila Happy, para brincar; Vila Essential, para a rotina; Vila Care, para cuidar), a modalidade, cadastra seus cães e autoriza a cobrança mensal no cartão. A cada ciclo pago, a curadoria monta o box de cada cão a partir do perfil, revisa e envia com frete grátis. Tudo aparece na Minha Vila.' },
@@ -70,6 +71,9 @@ export function Privacy() {
       <p>Identificação e contato do tutor, endereço de entrega, CPF para cobrança, perfil dos cães (porte, peso, idade, preferências e restrições declaradas), histórico de pedidos, entregas e avaliações. Dados de cartão são tratados exclusivamente pelo provedor de pagamento (Asaas).</p>
       <h2>Para que usamos</h2>
       <p>Executar a assinatura e as compras, montar a curadoria de cada cão, emitir cobranças e documentos fiscais, entregar, prestar atendimento e cumprir obrigações legais. Comunicações de marketing só com o seu consentimento, que pode ser alterado a qualquer momento em Minha Vila &gt; Meus dados, sem afetar o serviço.</p>
+      <h2>Medição de visitas</h2>
+      <p>Para entender como o site é usado e melhorar a loja, registramos as páginas visitadas, os produtos vistos, os itens postos no carrinho, a origem da visita (por exemplo, Instagram ou Google) e o tipo de aparelho, junto de um código aleatório guardado no seu navegador. Se você entrar na sua conta ou se identificar no checkout, esse registro fica ligado ao seu cadastro e podemos usá-lo para ajudar com uma compra que não foi concluída. A medição é nossa: não usa cookies de terceiros, não guarda o seu endereço IP e não é vendida nem usada por outras empresas. Os registros são apagados depois de 13 meses.</p>
+      <MetricsChoice />
       <h2>Com quem compartilhamos</h2>
       <p>Provedor de pagamento, transportadoras, emissor fiscal e serviços de hospedagem, apenas no necessário para cada finalidade.</p>
       <h2>Seus direitos</h2>
@@ -77,6 +81,18 @@ export function Privacy() {
       <p className="small muted">Pet Vila Club LTDA · CNPJ 69.194.320/0001-26 · <MailLink to={contacts.email('contato')} /></p>
     </div>
     </>
+  );
+}
+
+/** Direito de oposição (LGPD): vale para este navegador. A equipe também usa para não contar as próprias visitas. */
+function MetricsChoice() {
+  const [off, setOff] = useState(metricsOff);
+  const toggle = () => { setMetricsOff(!off); setOff(metricsOff()); };
+  return (
+    <p>
+      <button type="button" className="btn btn--ghost btn--sm" onClick={toggle}>{off ? 'Voltar a contar minhas visitas' : 'Não contar minhas visitas'}</button>{' '}
+      <span className="small muted" role="status">{off ? 'As visitas deste navegador não são registradas.' : 'A escolha vale para este navegador.'}</span>
+    </p>
   );
 }
 
