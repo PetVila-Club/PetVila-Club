@@ -55,7 +55,8 @@ def _archive_sku(sku: SKU) -> None:
     sku.sellable_in_store = False
     sku.save(update_fields=["is_active", "sellable_in_store"])
     for rel in SKU._meta.related_objects:
-        if rel.many_to_many:  # sai dos SKUs elegíveis dos modelos de box
+        # Sai dos SKUs elegíveis do box. Nos modelos de box continua, e o modelo avisa "produto inativo".
+        if rel.many_to_many and rel.get_accessor_name() != "box_templates":
             getattr(sku, rel.get_accessor_name()).clear()
 
 
