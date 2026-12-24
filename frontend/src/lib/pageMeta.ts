@@ -3,9 +3,8 @@ import { isSiteHost } from './hosts';
 
 /** Título e canonical por página (SPA). O canonical só sai no domínio principal, para não apontar para a landing antiga. */
 const TITLES: [RegExp, string][] = [
-  [/^\/$/, 'PetVila: cuidado que faz parte da rotina'],
+  [/^\/$/, 'PetVila Store: produtos selecionados para cães'],
   [/^\/club/, 'Club PetVila: boxes com curadoria para o seu cão'],
-  [/^\/store/, 'PetVila Store: produtos selecionados para cães'],
   [/^\/loja/, 'Loja PetVila'],
   [/^\/sobre/, 'Sobre a PetVila'],
   [/^\/promocoes/, 'Promoções PetVila'],

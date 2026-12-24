@@ -22,7 +22,7 @@ interface VisitSource { utm_source: string; utm_medium: string; utm_campaign: st
 interface StoredVisit { id: string; at: number; source: VisitSource }
 
 /** Endereços que só redirecionam (a página de destino é que conta) ou que não são da loja. */
-const SKIP = [/^\/admin(\/|$)/, /^\/q\//, /^\/planos\/?$/, /^\/assinar-racao\//];
+const SKIP = [/^\/admin(\/|$)/, /^\/q\//, /^\/planos\/?$/, /^\/store\/?$/, /^\/assinar-racao\//];
 export const countsAsPage = (path: string) => !SKIP.some((r) => r.test(path));
 
 /** Compra recém-fechada: o checkout sempre termina em /pedido/:id ou /assinatura/confirmada com ?pagar=1 (ou pedido=). */

@@ -96,6 +96,8 @@ export function Layout() {
   }, []);
 
   const close = () => { setHover(null); setOpen(false); };
+  // Logo e "Store" levam à página inicial. Já nela, a rota não muda: fecha o menu e volta ao topo.
+  const goHome = () => { close(); if (location.pathname === '/') window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
   return (
     <>
@@ -119,17 +121,17 @@ export function Layout() {
           ))}
         </div>
       </div>
-      <header className={`hdr ${['/', '/store'].includes(location.pathname) ? 'hdr--home' : ''}`} onMouseLeave={() => setHover(null)}>
+      <header className={`hdr ${location.pathname === '/' ? 'hdr--home' : ''}`} onMouseLeave={() => setHover(null)}>
         <div className="hdr__in wrap">
           <button type="button" className="hdr__icon hdr__menu" aria-expanded={open} aria-controls="menu-mobile" onClick={() => setOpen((v) => !v)}>
             <span className="visually-hidden">Categorias</span>
             <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
           </button>
-          <Link to="/" className="hdr__home" aria-label="PetVila Club, início"><Logo height="2.1rem" /></Link>
+          <Link to="/" className="hdr__home" onClick={goHome} aria-label="PetVila Club, início"><Logo height="2.1rem" /></Link>
           <div className="hdr__search"><SearchBox id="busca-topo" /></div>
           <div className="hdr__actions">
             <NavLink to="/club" className="hdr__club">Club</NavLink>
-            <NavLink to="/store" className="hdr__club hdr__store">Store</NavLink>
+            <NavLink to="/" className="hdr__club hdr__store" onClick={goHome}>Store</NavLink>
             <NavLink to={user ? '/minha-vila' : '/entrar'} className="hdr__icon" aria-label={user ? 'Minha Vila' : 'Entrar'}>
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
               <span className="hdr__icon-label">{user ? 'Minha Vila' : 'Entrar'}</span>
@@ -177,7 +179,7 @@ export function Layout() {
             ))}
             {hasPromo && <Link to="/promocoes" className="mmenu__single mmenu__promo">{promoMenu.label}</Link>}
             <Link to="/club" className="mmenu__single mmenu__club">Club PetVila</Link>
-            <Link to="/store" className="mmenu__single">Store PetVila</Link>
+            <Link to="/" className="mmenu__single" onClick={goHome}>Store PetVila</Link>
             <Link to="/sobre" className="mmenu__single">Sobre a PetVila</Link>
           </div>
         </nav>
@@ -201,7 +203,7 @@ export function Layout() {
           <nav aria-label="Club" className="ftr__col">
             <p className="ftr__title">Club</p>
             <Link to="/club">Club e planos</Link>
-            <Link to="/store">Store</Link>
+            <Link to="/" onClick={goHome}>Store</Link>
             <Link to="/sobre">Sobre a PetVila</Link>
             <Link to="/minha-vila">Minha Vila</Link>
           </nav>

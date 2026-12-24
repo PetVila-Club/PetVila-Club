@@ -10,7 +10,7 @@ const DEVICE: Record<string, { name: string; color: string }> = {
   celular: { name: 'Celular', color: 'var(--s1)' }, computador: { name: 'Computador', color: 'var(--s2)' }, outro: { name: 'Outro', color: 'var(--s3)' },
 };
 const PAGE_NAME: Record<string, string> = {
-  '/': 'Home', '/store': 'Store', '/loja': 'Catálogo da loja', '/club': 'Club', '/sobre': 'Sobre', '/carrinho': 'Carrinho', '/checkout': 'Checkout',
+  '/': 'Página inicial', '/store': 'Store (endereço antigo)', '/loja': 'Catálogo da loja', '/club': 'Club', '/sobre': 'Sobre', '/carrinho': 'Carrinho', '/checkout': 'Checkout',
   '/promocoes': 'Promoções', '/minha-vila': 'Minha Vila', '/pedido': 'Pedido confirmado', '/entrar': 'Entrar', '/cadastro': 'Cadastro', '/ajuda': 'Ajuda',
   '/assinatura/confirmada': 'Assinatura confirmada', '/pagamento/concluido': 'Volta do pagamento',
 };

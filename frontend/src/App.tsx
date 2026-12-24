@@ -10,7 +10,6 @@ import { ConfirmEmail, CreatePassword, ForgotPassword, Login, Register, ResetPas
 import PaymentReturn from './pages/PaymentReturn';
 import Cart from './pages/Cart';
 import Checkout from './pages/Checkout';
-import Home from './pages/Home';
 import StoreHome from './pages/StoreHome';
 import About from './pages/About';
 import OrderConfirmation from './pages/OrderConfirmation';
@@ -43,8 +42,9 @@ export default function App() {
             <Route path="admin/*" element={<Suspense fallback={null}><AdminApp /></Suspense>} />
             <Route path="q/:code" element={<QrLanding />} />
             <Route element={<Layout />}>
-              <Route index element={<Home />} />
-              <Route path="store" element={<StoreHome />} />
+              {/* A loja é a entrada do site (23/12/2026). /store segue valendo: links antigos e o redirecionamento de store.petvilaclub.com.br. */}
+              <Route index element={<StoreHome />} />
+              <Route path="store" element={<KeepQuery to="/" />} />
               <Route path="club" element={<Plans />} />
               <Route path="sobre" element={<About />} />
               {/* /planos virou /club (PDR pré-lançamento): links antigos, e-mails e QR Codes continuam valendo. */}
