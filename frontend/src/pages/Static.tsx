@@ -1,9 +1,10 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { Payment, Subscription } from '../api/types';
 import { Alert, Spinner } from '../components/common';
 import { SectionBanners } from '../components/CampaignCarousel';
+import { CookieChoice } from '../components/MarketingTracker';
 import { PageHero } from '../components/PageHero';
 import { PaymentBox } from '../components/PaymentBox';
 import { useAuth } from '../lib/auth';
@@ -62,6 +63,12 @@ export function FaqList({ items }: { items: { q: string; a: string }[] }) {
 
 export function Privacy() {
   const contacts = useContacts();
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash !== '#cookies') return;
+    const timer = window.setTimeout(() => document.getElementById('cookies')?.scrollIntoView(), 50); // depois de a página subir ao topo
+    return () => window.clearTimeout(timer);
+  }, [hash]);
   return (
     <>
     <PageHero tone="chamego" label="Documentos" title="Política de" emphasis="privacidade" compact art={null} />
@@ -72,10 +79,14 @@ export function Privacy() {
       <h2>Para que usamos</h2>
       <p>Executar a assinatura e as compras, montar a curadoria de cada cão, emitir cobranças e documentos fiscais, entregar, prestar atendimento e cumprir obrigações legais. Comunicações de marketing só com o seu consentimento, que pode ser alterado a qualquer momento em Minha Vila &gt; Meus dados, sem afetar o serviço.</p>
       <h2>Medição de visitas</h2>
-      <p>Para entender como o site é usado e melhorar a loja, registramos as páginas visitadas, os produtos vistos, os itens postos no carrinho, a origem da visita (por exemplo, Instagram ou Google) e o tipo de aparelho, junto de um código aleatório guardado no seu navegador. Se você entrar na sua conta ou se identificar no checkout, esse registro fica ligado ao seu cadastro e podemos usá-lo para ajudar com uma compra que não foi concluída. A medição é nossa: não usa cookies de terceiros, não guarda o seu endereço IP e não é vendida nem usada por outras empresas. Os registros são apagados depois de 13 meses.</p>
+      <p>Para entender como o site é usado e melhorar a loja, registramos as páginas visitadas, os produtos vistos, os itens postos no carrinho, a origem da visita (por exemplo, Instagram ou Google) e o tipo de aparelho, junto de um código aleatório guardado no seu navegador. Se você entrar na sua conta ou se identificar no checkout, esse registro fica ligado ao seu cadastro e podemos usá-lo para ajudar com uma compra que não foi concluída. Quando você compra, assina ou se cadastra, guardamos junto a origem da visita (o anúncio, a campanha ou o site que trouxe você). A medição é nossa: não usa cookies de terceiros, não guarda o seu endereço IP e não é vendida nem usada por outras empresas. Os registros são apagados depois de 13 meses.</p>
       <MetricsChoice />
+      <h2 id="cookies">Cookies de marketing (Meta)</h2>
+      <p>Só com o seu aceite, usamos o Pixel e a API de Conversões da Meta (Facebook e Instagram) para saber quais anúncios funcionam e mostrar anúncios mais adequados. Nesse caso, a Meta recebe as páginas e os produtos vistos, buscas, carrinho, compras e assinaturas confirmadas (itens e valor), identificadores de navegador e de clique em anúncio, endereço IP e tipo de navegador. E-mail e celular vão apenas codificados (hash), para a Meta reconhecer quem já tem conta lá. Nunca enviamos CPF, endereço de entrega, dados de cartão ou o perfil do seu cão.</p>
+      <p>A Meta pode tratar esses dados fora do Brasil, conforme a política dela. Do nosso lado, os identificadores ligados à compra são apagados em 30 dias (o de clique em anúncio do Google, em 90) e os dados de um navegador que não volta, em 90 dias. Recusar não muda nada na loja, nos preços ou no atendimento, e você pode trocar a escolha quando quiser:</p>
+      <CookieChoice />
       <h2>Com quem compartilhamos</h2>
-      <p>Provedor de pagamento, transportadoras, emissor fiscal e serviços de hospedagem, apenas no necessário para cada finalidade.</p>
+      <p>Provedor de pagamento, transportadoras, emissor fiscal e serviços de hospedagem, apenas no necessário para cada finalidade. Só com o seu aceite dos cookies de marketing, também a Meta (Facebook e Instagram), como explicado acima.</p>
       <h2>Seus direitos</h2>
       <p>Acesso, correção, portabilidade, exclusão e revogação de consentimento, solicitados em Minha Vila &gt; Atendimento, com protocolo e resposta rastreável, ou pelo e-mail <MailLink to={contacts.email('atendimento')} />. Registros sujeitos a retenção legal (por exemplo, fiscais) são preservados pelo prazo exigido, e a resposta explica o tratamento aplicado.</p>
       <p className="small muted">Pet Vila Club LTDA · CNPJ 69.194.320/0001-26 · <MailLink to={contacts.email('contato')} /></p>

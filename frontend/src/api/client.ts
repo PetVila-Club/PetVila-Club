@@ -4,6 +4,7 @@
  */
 
 import { refHeader } from '../lib/attribution';
+import { CONVERSION_EVENT, createsConversion, visitorHeader } from '../lib/marketing';
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '';
 const ACCESS = 'pv.access';
@@ -139,6 +140,8 @@ export function createSession(accessKey: string, refreshKey: string, refreshPath
     if (accessKey === ACCESS) {
       const ref = refHeader();
       if (ref) headers['X-PV-Ref'] = ref;
+      const visitor = createsConversion(path) || path === '/auth/register/' ? visitorHeader() : null;
+      if (visitor) headers['X-PV-Visitor'] = visitor;
     }
     let res: Response;
     try {
@@ -156,6 +159,7 @@ export function createSession(accessKey: string, refreshKey: string, refreshPath
     if (res.status === 204) return undefined as T;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new ApiError(res.status, messageFrom(data, res.status), data);
+    if (accessKey === ACCESS && createsConversion(path)) window.dispatchEvent(new Event(CONVERSION_EVENT));
     return data as T;
   }
 

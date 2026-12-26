@@ -9,6 +9,7 @@ import { useApi } from '../lib/useApi';
 import { useContacts } from '../lib/contacts';
 import { DogArt, Logo } from './Brand';
 import { CampaignInvite } from './CampaignInvite';
+import { CookieNotice, useMarketing } from './MarketingTracker';
 import { SearchBox } from './SearchBox';
 import { usePromoMenu } from '../lib/promoMenu';
 import { usePageMeta } from '../lib/pageMeta';
@@ -62,6 +63,7 @@ export function Layout() {
   const [params] = useSearchParams();
   const departments = useApi<Department[]>('/catalog/departments/');
   const contacts = useContacts();
+  const marketing = useMarketing();
   const products = useApi<ProductSummary[]>('/catalog/products/');
   const section = location.pathname === '/loja' ? params.get('section') || '' : '';
   // Link "Promoções": texto e quando aparece vêm do /admin (Banners da store › Promoções). No modo automático
@@ -188,6 +190,7 @@ export function Layout() {
         <Outlet />
       </main>
       <CampaignInvite />
+      <CookieNotice />
       <footer className="ftr dark">
         <div className="wrap ftr__in">
           <div className="ftr__brand">
@@ -211,6 +214,7 @@ export function Layout() {
             <p className="ftr__title">Ajuda</p>
             <Link to="/ajuda">Ajuda e atendimento</Link>
             <Link to="/privacidade">Privacidade</Link>
+            {marketing.active && <Link to="/privacidade#cookies">Cookies</Link>}
             <Link to="/termos">Termos de contratação</Link>
           </nav>
           <p className="ftr__legal small">Pet Vila Club LTDA · CNPJ 69.194.320/0001-26 · Atendimento: <a href={`mailto:${contacts.email('atendimento')}`}>{contacts.email('atendimento')}</a> · Contato: <a href={`mailto:${contacts.email('contato')}`}>{contacts.email('contato')}</a></p>

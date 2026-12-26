@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { api } from '../api/client';
 import type { ProductSummary } from '../api/types';
 import { money } from '../lib/format';
+import { trackMarketing } from '../lib/marketing';
 import { DogArt } from './Brand';
 
 interface CategoryHit { slug: string; name: string; department: string | null }
@@ -91,6 +92,8 @@ export function SearchBox({ id }: { id: string }) {
     if (!res) {
       try { res = await api<SearchResult>(`/catalog/search/?q=${encodeURIComponent(q)}`); } catch { res = null; }
     }
+    // Busca que abre direto a categoria não passa por /loja?q=, onde as outras são contadas.
+    if (res?.section) trackMarketing({ name: 'Search', search: q }, `search:${q.toLowerCase()}`);
     go(searchTarget(q, res));
   };
 

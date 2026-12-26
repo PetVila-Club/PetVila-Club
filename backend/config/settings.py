@@ -77,6 +77,7 @@ INSTALLED_APPS = [
     "apps.community",
     "apps.marketing",
     "apps.visits",
+    "apps.tracking",
 ]
 
 MIDDLEWARE = [
@@ -173,7 +174,18 @@ CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173,h
 # X-PV-Ref: visitante + campanha (QR Code / UTM) para atribuir cadastro, pedido e assinatura.
 from corsheaders.defaults import default_headers  # noqa: E402
 
-CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key", "x-pv-ref")
+CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key", "x-pv-ref", "x-pv-visitor")
+
+# ---------- Meta Ads (docs/meta-ads.md) ----------
+# Tudo pode ser preenchido em Marketing › Campanhas › Meta Ads. As variáveis abaixo são opcionais e, quando
+# preenchidas, valem mais que o painel. Ligar, desligar e escolher Teste ou Produção é sempre no painel.
+META_PIXEL_ID = env("META_PIXEL_ID")
+META_CAPI_ACCESS_TOKEN = env("META_CAPI_ACCESS_TOKEN")
+META_TEST_EVENT_CODE = env("META_TEST_EVENT_CODE")  # só no modo Teste; ignorado em produção
+META_GRAPH_VERSION = env("META_GRAPH_VERSION") or "v27.0"
+META_TIMEOUT_SECONDS = float(env("META_TIMEOUT_SECONDS") or "10")
+# Cifra o token guardado no banco. Vazia, usa a DJANGO_SECRET_KEY; trocar a chave pede para colar o token de novo.
+TRACKING_ENCRYPTION_KEY = env("TRACKING_ENCRYPTION_KEY")
 
 # ---------- Asaas ----------
 # Sem ASAAS_API_KEY o backend usa um provedor simulado (somente desenvolvimento),

@@ -13,6 +13,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from apps.catalog.views import OptionalJWTAuthentication
 
 from apps.orders.views import client_ip
+from apps.tracking.services import lead as track_lead
 
 from . import services
 
@@ -105,6 +106,8 @@ def create_lead(request):
         whatsapp_opt_in=v["whatsapp_opt_in"], visitor=services.clean_visitor(v.get("visitor")),
         ip=client_ip(request) or None, now=timezone.now(),
     )
+    if created:
+        track_lead(request, f"offer.{lead.pk}", email=lead.email, phone=lead.phone, interest="convite", page="/")
     coupon_summary = ""
     if lead.coupon_code and campaign and campaign.lead_coupon_id:
         from apps.backoffice.coupons import describe_store
@@ -186,4 +189,9 @@ def crm_signup(request):
         campaign=campaign, utm=v.get("utm") or {},
         heard_from=v.get("heard_from", ""), heard_from_detail=v.get("heard_from_detail", ""),
     )
+    kind = "waitlist" if v["waitlist"] else "contact"
+    if v["waitlist"] or result["created"]:
+        track_lead(request, f"{kind}.{result['contact'].pk}", email=v["email"], phone=v.get("phone", ""),
+                   interest="lista de espera" if v["waitlist"] else "novidades", page=v.get("page", ""),
+                   plan=v.get("plan", ""))
     return Response({"ok": True, "waitlist": result["waitlist"]}, status=201)

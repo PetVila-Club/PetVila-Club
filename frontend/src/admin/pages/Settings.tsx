@@ -29,6 +29,7 @@ const LABELS: Record<string, string> = {
   low_stock_threshold: 'Estoque baixo: até quantas unidades',
   originals_enabled: 'PetVila Originals ligados',
   site_metrics_enabled: 'Medição de visitas e funil do site',
+  conversion_tracking_enabled: 'Meta Ads: medir origem e conversões',
   melhorenvio_quote_enabled: 'Frete pelo Melhor Envio no checkout',
   melhorenvio_handling_days: 'Dias de separação somados ao prazo do frete',
   shipping_reserve_price_cents: 'Frete de reserva (Melhor Envio fora do ar)',

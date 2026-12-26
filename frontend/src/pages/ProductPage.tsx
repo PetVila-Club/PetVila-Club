@@ -9,6 +9,7 @@ import { VilaPerks } from '../components/PageHero';
 import { useAuth } from '../lib/auth';
 import { freqText, pct, RecurringChoiceDialog } from '../components/Recurring';
 import { useCart } from '../lib/cart';
+import { trackMarketing } from '../lib/marketing';
 import { money, SIZE_LABEL } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { offPct, PromoPrice } from '../components/PromoPrice';
@@ -33,6 +34,12 @@ export default function ProductPage() {
     if (product && skuId === null) setSkuId(product.skus.find((s) => s.sellable)?.id ?? product.skus[0]?.id ?? null);
   }, [product, skuId]);
 
+  useEffect(() => {
+    // Produto visto: conta uma vez, pela variante que abre selecionada (trocar de variante não é outra visita).
+    const first = product?.skus.find((s) => s.sellable) ?? product?.skus[0];
+    if (product && first) trackMarketing({ name: 'ViewContent', items: [{ sku_id: first.id, quantity: 1 }] }, `view:${product.id}`);
+  }, [product?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (loading) return <Spinner />;
   if (error || !product) return <div className="wrap page"><Alert tone="error">{error?.message || 'Produto não encontrado.'}</Alert></div>;
 
@@ -56,6 +63,7 @@ export default function ProductPage() {
     if (!sku) return;
     const recurring = frequency !== null;
     cart.add({ sku_id: sku.id, quantity: recurring ? Math.min(qty, 10) : qty, name: itemName, recurring, frequency_days: frequency ?? undefined });
+    trackMarketing({ name: 'AddToCart', items: [{ sku_id: sku.id, quantity: recurring ? Math.min(qty, 10) : qty }] });
     setChoosing(null);
     if (mode === 'buy') { navigate('/checkout'); return; }
     setAdded(recurring ? frequency : 'once');
