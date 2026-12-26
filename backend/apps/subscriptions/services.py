@@ -643,6 +643,7 @@ def on_cycle_paid(payment) -> None:
         if sub.status in (Subscription.Status.PENDING, Subscription.Status.PAST_DUE):
             sub.status = Subscription.Status.ACTIVE
         sub.card_refused_at = None  # pago: some o aviso de cartão recusado
+        first_payment = sub.started_at is None
         if sub.started_at is None:
             sub.started_at = timezone.now()
             if sub.kind == Subscription.Kind.KIT and (sub.commitment_months or 0) > 1 and sub.commitment_ends_on is None:
@@ -674,6 +675,9 @@ def on_cycle_paid(payment) -> None:
         from .delivery_day import realign_after_first
 
         realign_after_first(sub)
+    from apps.tracking.services import cycle_paid as track_payment
+
+    track_payment(sub, cycle, payment, first=first_payment)  # só registra; nunca falha nem espera a Meta
 
 
 def _generate_kit_now(cycle: Cycle) -> None:

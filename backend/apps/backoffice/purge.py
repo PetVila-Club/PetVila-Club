@@ -56,7 +56,8 @@ LABELS = [
 ]
 # Linhas internas (vão junto com o documento, não precisam de destaque na prévia).
 QUIET = {"orders.orderline", "curation.kitline", "logistics.shipmentline", "subscriptions.subscriptionevent",
-         "reviews.reviewedit", "fiscal.fiscalcalculation", "fiscal.skufiscalreference"}
+         "reviews.reviewedit", "fiscal.fiscalcalculation", "fiscal.skufiscalreference",
+         "tracking.acquisition"}
 
 
 def _label(model) -> str:

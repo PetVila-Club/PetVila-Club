@@ -159,6 +159,9 @@ def mark_order_paid(order_id: int, payment) -> None:
     from apps.notifications import services as emails
 
     emails.order_paid(order)
+    from apps.tracking.services import order_paid as track_purchase
+
+    track_purchase(order, payment)  # só registra; nunca falha nem espera a Meta
 
 
 def cancel_unpaid_order(order_id: int, *, reason: str, actor=None) -> bool:

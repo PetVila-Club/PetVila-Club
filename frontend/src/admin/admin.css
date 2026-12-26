@@ -626,3 +626,10 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-funnel__track span { display: block; height: 100%; background: var(--s1); border-radius: 0 4px 4px 0; }
 .adm-funnel__rate { grid-column: 1 / -1; font-size: 0.78rem; color: var(--a-ink-3); min-height: 1em; }
 .adm-funnel li:first-child .adm-funnel__rate { display: none; }
+
+/* Marketing › Campanhas › Meta Ads */
+.adm-meta__set { border: 0; padding: 0; margin: 0 0 1rem; display: grid; gap: 0.55rem; align-content: start; }
+.adm-meta__set legend { font-weight: 600; font-size: 0.88rem; padding: 0; margin-bottom: 0.45rem; }
+.adm-meta__link { overflow-wrap: anywhere; }
+.adm-meta__detail { max-width: 22rem; white-space: normal; }
+.adm-meta__missing { margin: 0.6rem 0; padding-left: 1.1rem; max-height: 14rem; overflow-y: auto; font-size: 0.86rem; }

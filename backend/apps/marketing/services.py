@@ -183,6 +183,9 @@ def ref_from_request(request) -> tuple[str, Campaign | None]:
 
 def attribute(request, kind: str, *, user=None, order=None, subscriptions=()) -> None:
     """Registra a conversão da campanha que trouxe o visitante. Nunca derruba o fluxo de compra/cadastro."""
+    from apps.tracking.services import capture
+
+    capture(request, user=user, order=order, subscriptions=subscriptions)
     try:
         if user is not None:
             link_user(user)

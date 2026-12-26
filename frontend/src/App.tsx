@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from '
 import { Layout } from './components/Layout';
 import { QrLanding } from './components/CampaignInvite';
 import { RequireAuth } from './components/common';
+import { MarketingTracker } from './components/MarketingTracker';
 import { SiteMetrics } from './components/SiteMetrics';
 import { AuthProvider } from './lib/auth';
 import { CartProvider } from './lib/cart';
@@ -38,6 +39,7 @@ export default function App() {
       <CartProvider>
         <BrowserRouter>
           <SiteMetrics />
+          <MarketingTracker />
           <Routes>
             <Route path="admin/*" element={<Suspense fallback={null}><AdminApp /></Suspense>} />
             <Route path="q/:code" element={<QrLanding />} />

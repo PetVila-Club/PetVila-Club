@@ -25,6 +25,7 @@ from django.db import transaction
 
 from apps.core.exceptions import DomainError
 from apps.core.services import audit
+from apps.tracking.services import forget_user as forget_tracking
 
 from . import purge
 from .purge import CONFIRM_WORD
@@ -176,6 +177,7 @@ def delete_customer(user, actor, confirm: str) -> dict:
     _stop_provider(user)
     label = f"{user.full_name or '—'} <{user.email}>"
     with transaction.atomic():
+        forget_tracking(user)  # antes da cópia: IP e identificadores de anúncio não ficam nem na cópia guardada
         bag = collect(user)
         snapshot = []
         for model, pks in bag.items():
@@ -222,6 +224,7 @@ def anonymize_customer(user, actor, confirm: str) -> dict:
         raise DomainError("Este cadastro já foi anonimizado.")
     _payment, _sub, OutboundEmail = _models()
     with transaction.atomic():
+        forget_tracking(user)
         _delete_leads(user)
         user.full_name = "Cliente removido"
         user.email = f"removido-{user.pk}@{ANON_DOMAIN}"

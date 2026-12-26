@@ -10,6 +10,7 @@ import Alerts from './pages/Alerts';
 import Audit from './pages/Audit';
 import Boards from './pages/Boards';
 import ShortcutIcons from './pages/ShortcutIcons';
+import MetaAds from './pages/MetaAds';
 import SiteFunnel from './pages/SiteFunnel';
 import Banners, { BANNER_SECTIONS } from './pages/Banners';
 import BoxTemplates from './pages/BoxTemplates';
@@ -65,6 +66,7 @@ const SECTIONS: Record<string, SectionTab[]> = {
     { path: '', label: 'Campanhas e cupons', element: <Campaigns />, show: (me) => me.can.marketing_view },
     { path: 'crm', label: 'CRM', element: <Crm />, show: (me) => me.can.marketing_view },
     { path: 'lista-de-espera', label: 'Lista de espera', element: <Waitlist />, show: (me) => me.can.marketing_view },
+    { path: 'meta-ads', label: 'Meta Ads', element: <MetaAds />, show: (me) => me.can.marketing_view },
   ],
   home: [
     { path: '', label: 'Resumo', element: <Dashboard /> },
