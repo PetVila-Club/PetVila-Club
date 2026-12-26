@@ -23,7 +23,7 @@ export const CONVERSION_EVENT = 'pv:conversion';
 
 export type Consent = 'granted' | 'denied' | '';
 export interface MarketingState { active: boolean; consent: Consent }
-interface Config { active: boolean; pixel_id: string; test: boolean; consent_version: string }
+interface Config { tracking: boolean; active: boolean; pixel_id: string; test: boolean; consent_version: string }
 interface PixelEvent { name: string; event_id: string; data: Record<string, unknown> }
 export type BrowserEvent =
   | { name: 'ViewContent' | 'AddToCart' | 'InitiateCheckout'; items: { sku_id: number; quantity: number }[] }
@@ -78,9 +78,9 @@ const canTrack = () => !!config?.active && consent === 'granted';
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto
   ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`.padEnd(16, '0'));
 
-/** Cabeçalho que liga pedido, assinatura e cadastro à origem. Só depois de o servidor responder que conhece a medição. */
+/** Cabeçalho que liga pedido, assinatura e cadastro à origem. Só com a medição ligada no painel; quem recusou os cookies fica de fora. */
 export function visitorHeader(): string | null {
-  if (!config || isAdminHost() || (metricsOff() && consent !== 'granted')) return null;
+  if (!config || consent === 'denied' || isAdminHost() || (metricsOff() && consent !== 'granted')) return null;
   return visitorId();
 }
 
@@ -120,7 +120,7 @@ function sendTouch(withArrival: boolean) {
   if (metricsOff() && !consent) return;
   const body = {
     visitor: visitorId(), consent, test_key: read(TEST) || '',
-    touch: withArrival && !metricsOff() ? arrival?.touch : undefined,
+    touch: withArrival && consent !== 'denied' && !metricsOff() ? arrival?.touch : undefined,
     clicks: granted ? { ...arrival?.clicks, fbp: cookie('_fbp'), fbc: cookie('_fbc') } : undefined,
   };
   touched = touched.then(() => post('touch', body));
@@ -272,7 +272,8 @@ export async function startMarketing() {
   }
   arrival = arrivalFrom(url, document.referrer);
   const answer = await post<Config>('config', { test_key: read(TEST) || '' });
-  if (!answer || typeof answer.consent_version !== 'string') return;
+  // Medição desligada no painel: nada é guardado, enviado nem perguntado.
+  if (!answer?.tracking || typeof answer.consent_version !== 'string') return;
   config = answer;
   consent = storedConsent(read(CONSENT), answer.consent_version);
   sendTouch(true);

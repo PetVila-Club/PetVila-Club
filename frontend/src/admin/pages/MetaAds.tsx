@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { adminApi, useAdminApi } from '../api';
 import { BulkBar, Badge, Btn, Card, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, PageHeader, SelectAllBox, SelectBox, useAction, useSelection } from '../ui';
 
@@ -10,13 +9,15 @@ interface MetaConfig {
   live_allowed: boolean; tracking_enabled: boolean; tester_link: string; catalog_url: string;
   checked_at: string | null; check_ok: boolean | null; check_message: string; updated_at: string | null; updated_by: string;
 }
-interface NameCount { name: string; count: number }
+interface NameCount { name: string; count: number; net_cents: number }
+interface RevenueRow { key: string; label: string; count: number; gross_cents: number; refunded_cents: number; net_cents: number }
 interface Rate { visitors: number; buyers: number; rate: number | null }
 interface Overview {
   config: MetaConfig; can_edit: boolean;
   status: { sent: number; failed: number; pending: number; skipped: number; last_sent_at: string | null; by_event: { name: string; sent: number; failed: number; pending: number; skipped: number }[] };
   indicators: {
-    product_views: number; carts: number; checkouts: number; purchases: number; subscriptions: number; food_subscriptions: number;
+    product_views: number; carts: number; checkouts: number; purchases: number; subscriptions: number; food_subscriptions: number; canceled_subscriptions: number;
+    revenue: { rows: RevenueRow[]; gross_cents: number; refunded_cents: number; net_cents: number };
     conversion: { store: Rate; club: Rate }; origins: NameCount[]; campaigns: NameCount[];
   };
 }
@@ -54,9 +55,9 @@ export default function MetaAds() {
           <Btn onClick={reload}>Atualizar</Btn>
         </>} />
 
-      {!c.tracking_enabled && <p className="adm-callout adm-callout--warn" style={{ marginBottom: '1rem' }}>A medição de conversões está desligada em <Link to="/admin/configuracoes">Configurações</Link>. Nada é registrado nem enviado.</p>}
-      {c.tracking_enabled && !on && <p className="adm-callout" style={{ marginBottom: '1rem' }}>A integração está desligada: nada vai para a Meta e os clientes não veem aviso de cookies.</p>}
-      {on && c.mode === 'test' && <p className="adm-callout adm-callout--warn" style={{ marginBottom: '1rem' }}>Modo Teste: só navegadores abertos pelo link de teste enviam eventos. A Conversions API vai com o código de teste; os clientes não veem nada.</p>}
+      {!c.tracking_enabled && <p className="adm-callout adm-callout--warn" style={{ marginBottom: '1rem' }}>A medição está desligada: a loja não registra a origem das vendas e nada vai para a Meta{on && ', mesmo com o Pixel ou a Conversions API marcados'}.</p>}
+      {c.tracking_enabled && !on && <p className="adm-callout" style={{ marginBottom: '1rem' }}>Só a medição interna está ligada: nada vai para a Meta e os clientes não veem aviso de cookies.</p>}
+      {c.tracking_enabled && on && c.mode === 'test' && <p className="adm-callout adm-callout--warn" style={{ marginBottom: '1rem' }}>Modo Teste: só navegadores abertos pelo link de teste enviam eventos. A Conversions API vai com o código de teste; os clientes não veem nada.</p>}
 
       <div className="adm-grid adm-grid--kpi">
         <Kpi label="Pixel" value={c.pixel_enabled ? 'Ligado' : 'Desligado'} tone={c.pixel_enabled ? 'ok' : undefined} hint={c.pixel_id || 'sem ID'} />
@@ -68,16 +69,17 @@ export default function MetaAds() {
       </div>
       {c.check_ok === false && <p className="adm-callout adm-callout--warn" style={{ marginTop: '0.8rem' }}>Resposta da Meta: {c.check_message}</p>}
 
-      <Card className="adm-section" title="Resultados na loja" subtitle="Pessoas, pela medição própria do site; vendas e assinaturas, só com pagamento confirmado. Sem a equipe.">
+      <Card className="adm-section" title="Resultados na loja" subtitle="Pessoas, pela medição própria do site; vendas e assinaturas, só com pagamento confirmado. Cancelado ou devolvido por inteiro não conta. Sem a equipe.">
         <div className="adm-grid adm-grid--kpi">
           <Kpi label="Viram um produto" value={fmt.num(i.product_views)} />
           <Kpi label="Carrinhos" value={fmt.num(i.carts)} />
           <Kpi label="Checkouts" value={fmt.num(i.checkouts)} />
           <Kpi label="Compras confirmadas" value={fmt.num(i.purchases)} hint={`Store: ${fmt.pct(i.conversion.store.rate)} de quem entrou`} />
-          <Kpi label="Novas assinaturas" value={fmt.num(i.subscriptions)} hint={`Club: ${fmt.pct(i.conversion.club.rate)} de quem entrou`} />
+          <Kpi label="Novas assinaturas" value={fmt.num(i.subscriptions)} hint={`Club: ${fmt.pct(i.conversion.club.rate)} de quem entrou${i.canceled_subscriptions ? ` · ${fmt.num(i.canceled_subscriptions)} já canceladas` : ''}`} />
           <Kpi label="Rações recorrentes novas" value={fmt.num(i.food_subscriptions)} />
         </div>
       </Card>
+      <RevenueCard revenue={i.revenue} />
       <div className="adm-grid adm-grid--2 adm-section">
         <CountTable title="Origem das vendas e assinaturas" subtitle="Última origem conhecida em 30 dias." head="Origem" rows={i.origins} empty="Nenhuma venda no período" />
         <CountTable title="Campanhas que venderam" subtitle="Pelo utm_campaign do link do anúncio." head="Campanha" rows={i.campaigns} empty="Nenhuma venda com campanha no período" />
@@ -90,12 +92,27 @@ export default function MetaAds() {
   );
 }
 
+function RevenueCard({ revenue: r }: { revenue: Overview['indicators']['revenue'] }) {
+  return (
+    <Card className="adm-section" flush title="Receita das vendas do período"
+      subtitle="Cobranças pagas no período, menos o que foi devolvido ou contestado delas até hoje. A Meta não desconta estornos: compare as campanhas por aqui.">
+      {!r.rows.length ? <EmptyState title="Nenhuma cobrança paga no período" /> : <div className="adm-table-wrap"><table className="adm-table">
+        <thead><tr><th>Tipo</th><th className="r">Cobranças</th><th className="r">Recebido</th><th className="r">Devolvido</th><th className="r">Ficou com a loja</th></tr></thead>
+        <tbody>
+          {r.rows.map((x) => <tr key={x.key}><td>{x.label}</td><td className="r">{fmt.num(x.count)}</td><td className="r">{fmt.money(x.gross_cents)}</td><td className="r">{fmt.money(x.refunded_cents)}</td><td className="r">{fmt.money(x.net_cents)}</td></tr>)}
+          <tr><td><strong>Total</strong></td><td /><td className="r">{fmt.money(r.gross_cents)}</td><td className="r">{fmt.money(r.refunded_cents)}</td><td className="r"><strong>{fmt.money(r.net_cents)}</strong></td></tr>
+        </tbody>
+      </table></div>}
+    </Card>
+  );
+}
+
 function CountTable({ title, subtitle, head, rows, empty }: { title: string; subtitle: string; head: string; rows: NameCount[]; empty: string }) {
   return (
     <Card flush title={title} subtitle={subtitle}>
       {!rows.length ? <EmptyState title={empty} /> : <div className="adm-table-wrap"><table className="adm-table">
-        <thead><tr><th>{head}</th><th className="r">Vendas</th></tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.name}><td>{r.name}</td><td className="r">{fmt.num(r.count)}</td></tr>)}</tbody>
+        <thead><tr><th>{head}</th><th className="r">Vendas</th><th className="r">Receita líquida</th></tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.name}><td>{r.name}</td><td className="r">{fmt.num(r.count)}</td><td className="r">{fmt.money(r.net_cents)}</td></tr>)}</tbody>
       </table></div>}
     </Card>
   );
@@ -108,7 +125,7 @@ const tokenHint = (t: TokenInfo) => (t.from_env ? `Definido no servidor (termina
 
 function ConfigForm({ config: c, onSaved }: { config: MetaConfig; onSaved: () => void }) {
   const [form, setForm] = useState({
-    mode: c.mode, pixel_enabled: c.pixel_enabled, capi_enabled: c.capi_enabled, send_renewals: c.send_renewals,
+    mode: c.mode, tracking_enabled: c.tracking_enabled, pixel_enabled: c.pixel_enabled, capi_enabled: c.capi_enabled, send_renewals: c.send_renewals,
     pixel_id: c.pixel_id, test_event_code: c.test_event_code, token: '',
   });
   const save = useAction();
@@ -137,6 +154,7 @@ function ConfigForm({ config: c, onSaved }: { config: MetaConfig; onSaved: () =>
         </fieldset>
         <fieldset className="adm-meta__set">
           <legend>O que está ligado</legend>
+          <label className="adm-check"><input type="checkbox" checked={form.tracking_enabled} onChange={(e) => set('tracking_enabled', e.target.checked)} /> Medição de origem e conversões (interna). Chave geral: sem ela, o Pixel e a Conversions API não funcionam</label>
           <label className="adm-check"><input type="checkbox" checked={form.pixel_enabled} onChange={(e) => set('pixel_enabled', e.target.checked)} /> Pixel (navegador)</label>
           <label className="adm-check"><input type="checkbox" checked={form.capi_enabled} onChange={(e) => set('capi_enabled', e.target.checked)} /> Conversions API (servidor)</label>
           <label className="adm-check"><input type="checkbox" checked={form.send_renewals} onChange={(e) => set('send_renewals', e.target.checked)} /> Enviar renovações, como evento próprio (nunca como compra nova)</label>
@@ -166,13 +184,17 @@ function CatalogCard({ config: c, canEdit, onSaved }: { config: MetaConfig; canE
   const { busy, run } = useAction();
   const toggle = () => run(async () => { await adminApi.post('/meta-ads/config/', { catalog_enabled: !c.catalog_enabled }); onSaved(); },
     c.catalog_enabled ? 'Catálogo fora do ar' : 'Catálogo publicado');
+  const newLink = () => {
+    if (!window.confirm('O endereço atual para de funcionar na hora. Você vai precisar trocar no Gerenciador de Comércio. Gerar outro?')) return;
+    void run(async () => { await adminApi.post('/meta-ads/config/', { new_catalog_link: true }); onSaved(); }, 'Endereço novo criado; troque no Gerenciador de Comércio');
+  };
   return (
-    <Card className="adm-section" title="Catálogo de produtos" subtitle="Arquivo que a Meta lê para os anúncios com produtos. Preço e estoque saem na hora, sempre iguais aos da loja. Os planos do Club ficam de fora até a Meta confirmar que aceita."
+    <Card className="adm-section" title="Catálogo de produtos" subtitle="Arquivo que a Meta lê para os anúncios com produtos. Um item por variante, com o link que abre nela. Preço e estoque são os da loja na hora da leitura. Os planos do Club ficam de fora até a Meta confirmar que aceita."
       actions={canEdit && <Btn busy={busy} onClick={toggle}>{c.catalog_enabled ? 'Tirar do ar' : 'Publicar catálogo'}</Btn>}>
       {error ? <ErrorBox error={error} retry={reload} /> : !data ? <Loading /> : <>
         <p>{fmt.num(data.ready)} de {fmt.num(data.total)} itens prontos, {fmt.num(data.in_stock)} com estoque.{data.missing_total > 0 && <> {fmt.num(data.missing_total)} com algo faltando. <button type="button" className="adm-link" onClick={() => setOpen(!open)}>{open ? 'Esconder' : 'Ver quais'}</button></>}</p>
         {open && <ul className="adm-meta__missing">{data.missing.map((m) => <li key={m.id}>{m.name}: {m.problems.join(', ')}</li>)}</ul>}
-        {c.catalog_url && <p className="adm-note">Endereço para o Gerenciador de Comércio: <code className="adm-meta__link">{c.catalog_url}</code> <Btn size="sm" onClick={() => copy(c.catalog_url)}>Copiar</Btn></p>}
+        {c.catalog_url && <p className="adm-note">Endereço para o Gerenciador de Comércio: <code className="adm-meta__link">{c.catalog_url}</code> <Btn size="sm" onClick={() => copy(c.catalog_url)}>Copiar</Btn> <Btn size="sm" variant="ghost" busy={busy} onClick={newLink}>Gerar outro endereço</Btn></p>}
       </>}
     </Card>
   );

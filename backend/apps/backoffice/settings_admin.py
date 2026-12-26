@@ -23,6 +23,7 @@ from apps.core.models import AuditLog, OperationalAlert, OperationalSetting
 from apps.core.services import DEFAULT_SETTINGS, Roles, audit, get_setting, has_role, require_role
 
 CONFIG_EDIT = (Roles.GESTOR,)
+TRACKING_KEY = "conversion_tracking_enabled"
 CATALOG_EDIT = (Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR)
 
 
@@ -38,7 +39,9 @@ def settings_list(request):
     require_role(request.user, *Roles.ALL)
     stored = {s.key: s for s in OperationalSetting.objects.all()}
     # O desconto fixo de membro tem tela própria: mudar por aqui não refaria os preços.
-    keys = list(DEFAULT_SETTINGS) + [k for k in stored if k not in DEFAULT_SETTINGS and k != MEMBER_DISCOUNT_KEY]
+    # A medição de conversões liga e desliga junto do Pixel, em Marketing › Campanhas › Meta Ads.
+    keys = [k for k in DEFAULT_SETTINGS if k != TRACKING_KEY]
+    keys += [k for k in stored if k not in DEFAULT_SETTINGS and k != MEMBER_DISCOUNT_KEY]
     rows = []
     for key in keys:
         default, description = DEFAULT_SETTINGS.get(key, (None, ""))
@@ -60,6 +63,8 @@ def setting_detail(request, key: str):
     current = OperationalSetting.objects.filter(key=key).first()
     if key == MEMBER_DISCOUNT_KEY:
         raise DomainError("Mude o desconto de membro em Financeiro › Preço dos produtos.")
+    if key == TRACKING_KEY:
+        raise DomainError("Mude em Marketing › Campanhas › Meta Ads.")
     if default is None and current is None:
         raise DomainError("Parâmetro desconhecido.")
     ref = default if default is not None else current.value

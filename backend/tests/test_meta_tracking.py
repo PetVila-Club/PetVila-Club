@@ -19,7 +19,7 @@ from apps.catalog.models import SKU
 from apps.core.models import AuditLog, OperationalAlert, OperationalSetting
 from apps.marketing.models import Contact
 from apps.orders.models import Order
-from apps.payments.models import Payment
+from apps.payments.models import Payment, Refund
 from apps.subscriptions.models import Subscription
 from apps.tracking import crypto, dispatch, meta, services
 from apps.tracking.models import Acquisition, Delivery, Event, MetaConfig, Visitor
@@ -36,8 +36,13 @@ TOKEN = "EAAB" + "x" * 60 + "WXYZ"
 FBP = "fb.1.1766750000000.1234567890"
 
 
+def tracking_on(value=True):
+    OperationalSetting.objects.update_or_create(key="conversion_tracking_enabled", defaults={"value": value})
+
+
 @pytest.fixture
 def live(db, settings):
+    tracking_on()
     settings.PAYMENTS_FAKE_MODE = True  # o provedor segue simulado; só a trava de ambiente é liberada
     settings.FRONTEND_URL = "https://loja.teste"
     return MetaConfig.objects.create(pk=1, mode="live", pixel_enabled=True, capi_enabled=True, pixel_id="1111111111",
@@ -229,10 +234,76 @@ def test_unpaid_and_canceled_orders_never_become_purchase(live, tutor, auth, api
 def test_refunded_before_sending_is_not_sent(live, tutor, auth, api, fb):
     order, payment = store_order(browser(auth(tutor)), tutor)
     pay(api, payment, event_id="evt-1")
-    Order.objects.filter(pk=order.pk).update(status="refunded")
+    pay(api, payment, "PAYMENT_REFUNDED", "REFUNDED", event_id="evt-2")
+    order.refresh_from_db()
+    assert order.status == "refunded"
+    assert conversions(api)["events"] == []  # nem pelo Pixel
     dispatch.run_once()
     assert "Purchase" not in [e["event_name"] for e in fb.events]
     assert Delivery.objects.get(event__name="Purchase").status == "skipped"
+
+
+def refund(payment, cents, actor):
+    from apps.payments.services import request_refund
+
+    return request_refund(Payment.objects.get(pk=payment.pk), cents, actor=actor, reason="teste", key=uuid.uuid4().hex)
+
+
+def revenue(client):
+    body = client.get(ADMIN).json()["indicators"]
+    return body, {r["key"]: (r["gross_cents"], r["refunded_cents"], r["net_cents"]) for r in body["revenue"]["rows"]}
+
+
+def test_canceled_before_sending_is_not_sent(live, tutor, auth, api, fb, staff):
+    order, payment = store_order(browser(auth(tutor)), tutor)
+    pay(api, payment)
+    Order.objects.filter(pk=order.pk).update(status="canceled")
+    dispatch.run_once()
+    assert fb.events == [] and revenue(auth(staff["gestor"]))[0]["purchases"] == 0
+
+
+def test_partial_refund_before_sending_goes_with_what_was_kept(live, tutor, auth, api, fb, staff):
+    order, payment = store_order(browser(auth(tutor), utm_source="instagram", utm_campaign="verao"), tutor)
+    pay(api, payment)
+    refund(payment, 1000, staff["gestor"])
+    kept = payment.value_cents - 1000
+    pixel = next(e for e in conversions(api)["events"] if e["name"] == "Purchase")
+    dispatch.run_once()
+    dispatch.run_once()
+    sent = [e for e in fb.events if e["event_name"] == "Purchase"]
+    assert len(sent) == 1 and sent[0]["custom_data"]["value"] == pixel["data"]["value"] == kept / 100
+    assert Event.objects.get(name="Purchase").value_cents == kept
+    body, rows = revenue(auth(staff["gestor"]))
+    assert rows == {"store": (payment.value_cents, 1000, kept)} and body["purchases"] == 1
+    assert body["campaigns"] == [{"name": "verao", "count": 1, "net_cents": kept}]
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_refund_after_sending_changes_only_our_numbers(live, tutor, auth, api, fb, staff, full):
+    _order, payment = store_order(browser(auth(tutor), utm_source="instagram"), tutor)
+    pay(api, payment, event_id="evt-1")
+    dispatch.run_once()
+    before = len(fb.events)
+    value = payment.value_cents if full else 1500
+    refund(payment, value, staff["gestor"])
+    if full:
+        pay(api, payment, "PAYMENT_REFUNDED", "REFUNDED", event_id="evt-2")
+    dispatch.run_once()
+    assert len(fb.events) == before  # nenhum evento de compra negativa ou artificial
+    body, rows = revenue(auth(staff["gestor"]))
+    assert rows["store"] == (payment.value_cents, value, payment.value_cents - value)
+    assert body["purchases"] == (0 if full else 1)
+    assert body["revenue"]["net_cents"] == payment.value_cents - value
+    assert Refund.objects.filter(status="done").count() == 1
+
+
+def test_chargeback_leaves_the_net_revenue(live, tutor, auth, api, staff, fb):
+    _order, payment = store_order(browser(auth(tutor), utm_source="instagram"), tutor)
+    pay(api, payment, event_id="evt-1")
+    pay(api, payment, "PAYMENT_CHARGEBACK_REQUESTED", "CHARGEBACK_REQUESTED", event_id="evt-2")
+    dispatch.run_once()
+    assert "Purchase" not in [e["event_name"] for e in fb.events]
+    assert revenue(auth(staff["gestor"]))[1]["store"][2] == 0
 
 
 def test_team_purchase_is_not_a_result(live, tutor, auth, api, staff):
@@ -297,6 +368,27 @@ def test_cancellation_sends_nothing(live, tutor, auth, api):
     assert Event.objects.count() == before
 
 
+def test_subscription_canceled_or_refunded(live, tutor, auth, api, staff, fb):
+    sub = first_box(auth, api, tutor)
+    paid = Payment.objects.get(subscription=sub)
+    webhook(api, "PAYMENT_CONFIRMED", "pay_renovacao", "CONFIRMED", event_id="evt-ren", value=sub.price_cents / 100,
+            subscription=sub.asaas_subscription_id, due_date="2027-02-10")
+    Payment.objects.filter(pk=paid.pk).update(confirmed_at=timezone.now() - timedelta(minutes=5))
+    renewal = Payment.objects.get(external_id="pay_renovacao")
+    Subscription.objects.filter(pk=sub.pk).update(status="canceled")
+    gestor = auth(staff["gestor"])
+    body, rows = revenue(gestor)
+    # cancelar não devolve dinheiro: a venda conta, com o aviso de que já foi cancelada
+    assert (body["subscriptions"], body["canceled_subscriptions"]) == (1, 1)
+    assert rows == {"club_new": (paid.value_cents, 0, paid.value_cents),
+                    "club_renewal": (renewal.value_cents, 0, renewal.value_cents)}  # sem somar Purchase com Subscribe
+    dispatch.run_once()
+    assert sorted(e["event_name"] for e in fb.events) == ["AddPaymentInfo", "Purchase"]  # cancelada antes: sem Subscribe
+    refund(paid, paid.value_cents, staff["gestor"])
+    body, rows = revenue(gestor)
+    assert body["subscriptions"] == 0 and rows["club_new"][2] == 0 and rows["club_renewal"][2] == renewal.value_cents
+
+
 # ---------------------------------------------------------------- Pixel e CAPI juntos
 
 
@@ -339,21 +431,25 @@ def test_without_consent_nothing_goes_to_meta(live, tutor, auth, api, fb, choice
     pay(api, payment)
     dispatch.run_once()
     assert fb.calls == [] and not Delivery.objects.exists() and conversions(api)["events"] == []
+    assert not Event.objects.exists()
+    row = Visitor.objects.get()
+    assert not any([row.fbclid, row.gclid, row.fbp, row.fbc])
+    if choice == "denied":  # recusou: nem a origem própria é guardada
+        assert not Acquisition.objects.exists() and not any([row.utm_campaign, row.landing, row.first_touch])
+        return
     acq = Acquisition.objects.get(order=order)
     assert acq.utm_campaign == "verao"  # origem própria da loja, sem identificador de anúncio
     assert not any([acq.fbclid, acq.gclid, acq.fbp, acq.fbc, acq.client_ip, acq.user_agent, acq.consent])
-    row = Visitor.objects.get()
-    assert not any([row.fbclid, row.gclid, row.fbp, row.fbc])
 
 
 def test_order_without_visitor_header_sends_nothing(live, tutor, auth, api):
     _order, payment = store_order(auth(tutor), tutor)
     pay(api, payment)
-    assert Event.objects.filter(name="Purchase", consent=False).exists() and not Delivery.objects.exists()
+    assert not Event.objects.exists() and not Acquisition.objects.exists()
 
 
 def test_withdrawing_consent_cancels_the_queue(live, tutor, auth, api, fb):
-    client = browser(auth(tutor))
+    client = browser(auth(tutor), utm_source="instagram", utm_campaign="verao")
     order, payment = store_order(client, tutor)
     touch(client, consent="denied")
     pay(api, payment)  # pagou depois de retirar o aceite
@@ -362,7 +458,38 @@ def test_withdrawing_consent_cancels_the_queue(live, tutor, auth, api, fb):
     assert set(Delivery.objects.values_list("status", flat=True)) == {"skipped"}
     assert not Delivery.objects.exclude(user_data={}).exists()
     acq = Acquisition.objects.get(order=order)
-    assert not acq.consent and not acq.fbp and not acq.client_ip
+    assert not acq.consent and not acq.fbp and not acq.client_ip and not acq.visitor and acq.utm_campaign == "verao"
+    row = Visitor.objects.get()
+    assert (row.consent, row.utm_campaign, row.fbp, row.first_touch) == ("denied", "", "", {})
+    events, acquisitions = Event.objects.count(), Acquisition.objects.count()
+    touch(client, consent="denied", utm_source="google", utm_campaign="outra")  # segue navegando e compra de novo
+    fire(client, "ViewContent", items=[{"sku_id": sku().pk}])
+    _order, payment = store_order(client, tutor)
+    pay(api, payment)
+    assert (Event.objects.count(), Acquisition.objects.count()) == (events, acquisitions)
+    assert Visitor.objects.get().utm_campaign == ""
+
+
+def test_withdrawal_while_the_batch_is_leaving(live, tutor, auth, api, fb):
+    client = browser(auth(tutor))
+    _order, payment = store_order(client, tutor)
+    pay(api, payment)
+    rows = dispatch._claim(False, timezone.now())
+    assert len(rows) == 2
+    touch(client, consent="denied")
+    assert dispatch._send(rows, meta.credentials(MetaConfig.load()), timezone.now())["sent"] == 0
+    assert fb.calls == [] and set(Delivery.objects.values_list("status", flat=True)) == {"skipped"}
+
+
+def test_withdrawal_counts_even_with_tracking_off(live, tutor, auth, api, fb):
+    client = browser(auth(tutor))
+    store_order(client, tutor)
+    tracking_on(False)
+    touch(client, consent="denied")
+    assert Delivery.objects.get().status == "skipped"
+    touch(client, consent="granted")
+    touch(client, consent="denied", visitor="visitante-0002")
+    assert Visitor.objects.get().consent == "denied"  # desligada: nada novo é guardado
 
 
 # ---------------------------------------------------------------- Meta fora do ar
@@ -428,7 +555,9 @@ def test_old_events_expire_and_lose_personal_data(live, tutor, auth, api, fb):
     _order, payment = store_order(browser(auth(tutor)), tutor)
     pay(api, payment)
     Event.objects.update(occurred_at=timezone.now() - timedelta(days=7))
-    assert dispatch.run_once()["expired"] == 2 and fb.calls == []
+    Delivery.objects.filter(event__name="AddPaymentInfo").update(status="failed")  # já tinha falhado antes
+    assert dispatch.run_once()["expired"] == 1 and fb.calls == []
+    services.purge_old()  # rotina de hora em hora
     assert not Delivery.objects.exclude(status="failed", user_data={}).exists()
 
 
@@ -444,13 +573,16 @@ def test_worker_that_died_is_resumed(live, tutor, auth, api, fb):
 
 
 def test_everything_starts_off(seeded, tutor, auth, api, fb):
-    assert api.post(API + "config/", {}, format="json").json()["active"] is False
-    client = browser(auth(tutor))
+    conf = api.post(API + "config/", {}, format="json").json()
+    assert conf["active"] is False and conf["tracking"] is False
+    client = browser(auth(tutor), utm_source="instagram", utm_campaign="verao")
     assert fire(client, "ViewContent", items=[{"sku_id": sku().pk}]) is None
-    _order, payment = store_order(client, tutor)
+    order, payment = store_order(client, tutor)
     pay(api, payment)
-    assert dispatch.run_once()["sent"] == 0 and fb.calls == [] and not Delivery.objects.exists()
-    assert "Purchase" in names()  # registro próprio, sem envio
+    order.refresh_from_db()
+    assert order.status == "paid" and dispatch.run_once()["sent"] == 0 and fb.calls == []
+    for model in (Visitor, Acquisition, Event, Delivery):  # nem o registro interno existe
+        assert not model.objects.exists()
     assert api.get(API + "catalog/meta.csv").status_code == 404
     MetaConfig.objects.create(pk=1, mode="live", capi_enabled=True, pixel_id="1111111111", token_cipher=crypto.encrypt(TOKEN))
     dispatch.run_once()
@@ -516,7 +648,7 @@ def test_real_pixel_requires_real_payments(live, settings, monkeypatch, api):
 
 
 def test_kill_switch(live, tutor, auth, api, fb):
-    OperationalSetting.objects.update_or_create(key="conversion_tracking_enabled", defaults={"value": False})
+    tracking_on(False)
     assert api.post(API + "config/", {}, format="json").json()["active"] is False
     client = auth(tutor)
     client.credentials(HTTP_X_PV_VISITOR=VID)
@@ -541,6 +673,9 @@ def test_lead_and_registration(live, seeded, api, fb):
     assert person["ph"] == [hashlib.sha256(b"5511987654321").hexdigest()]
 
     user = User.objects.create_user("novo@petvila.local", "senha-forte-123", full_name="Novo")
+    services.registration(user)
+    assert names() == ["Lead"]  # sem aceite conhecido, nada é registrado
+    Acquisition.objects.create(signup=user, visitor=VID, consent=True)
     services.registration(user)
     services.registration(user)
     assert names() == ["CompleteRegistration", "Lead"]
@@ -615,6 +750,11 @@ def save(client, **data):
 
 def test_admin_config_hides_token_and_validates(seeded, staff, auth):
     gestor = auth(staff["gestor"])
+    ready = {"pixel_id": "1111111111", "token": TOKEN, "test_event_code": "TEST9"}
+    refused = save(gestor, **ready, capi_enabled=True)
+    assert refused.status_code == 400 and "medição de origem" in refused.content.decode()
+    assert save(gestor, tracking_enabled=True).json()["tracking_enabled"] is True
+    assert AuditLog.objects.filter(action="setting_changed").exists()
     assert save(gestor, capi_enabled=True).status_code == 400
     assert save(gestor, pixel_id="abc").status_code == 400
     assert save(gestor, pixel_id="1111111111", token=TOKEN, capi_enabled=True).status_code == 400  # falta o código
@@ -652,6 +792,21 @@ def test_admin_permissions(live, staff, auth, tutor):
         assert support.post(ADMIN + path, {}, format="json").status_code == 403
 
 
+def test_tracking_switch_lives_only_in_the_meta_ads_page(seeded, staff, auth):
+    gestor = auth(staff["gestor"])
+    key = "conversion_tracking_enabled"
+    assert key not in [r["key"] for r in gestor.get("/api/v1/admin/settings/").json()["settings"]]
+    assert gestor.patch(f"/api/v1/admin/settings/{key}/", {"value": True}, format="json").status_code == 400
+    assert save(auth(staff["atendimento"]), tracking_enabled=True).status_code == 403
+    assert not services.enabled()
+
+
+def test_panel_kill_switch_works_with_pixel_on(live, staff, auth, api):
+    assert save(auth(staff["gestor"]), tracking_enabled=False).json()["pixel_enabled"] is True
+    assert api.post(API + "config/", {}, format="json").json() == {
+        "tracking": False, "active": False, "pixel_id": "", "test": False, "consent_version": services.CONSENT_VERSION}
+
+
 def test_agent_key_cannot_write_meta_config(live, staff):
     from apps.backoffice.agent_auth import _BLOCKED_WRITE
 
@@ -678,8 +833,8 @@ def test_status_history_reprocess_and_indicators(live, tutor, auth, api, staff, 
     body = gestor.get(ADMIN).json()
     assert body["status"]["failed"] == 2 and body["status"]["sent"] == 0
     assert body["indicators"]["purchases"] == 1 and body["indicators"]["subscriptions"] == 0
-    assert body["indicators"]["origins"] == [{"name": "Instagram", "count": 1}]
-    assert body["indicators"]["campaigns"] == [{"name": "verao", "count": 1}]
+    assert body["indicators"]["origins"] == [{"name": "Instagram", "count": 1, "net_cents": payment.value_cents}]
+    assert body["indicators"]["campaigns"] == [{"name": "verao", "count": 1, "net_cents": payment.value_cents}]
     listing = gestor.get(ADMIN + "deliveries/?status=failed&event=Purchase")
     rows = listing.json()["results"]
     assert len(rows) == 1 and rows[0]["can_reprocess"] and rows[0]["reference"] == order.number
@@ -708,7 +863,7 @@ def test_catalog_matches_events_and_store(live, seeded, api, staff, auth):
     rows = {r["id"]: r for r in csv.DictReader(io.StringIO(api.get(url).content.decode()))}
     item = rows[f"pv-{promo.pk}"]
     assert (item["price"], item["sale_price"], item["availability"]) == ("39.90 BRL", "29.90 BRL", "in stock")
-    assert item["link"] == "https://loja.teste/loja/bolinha-vila" and item["condition"] == "new"
+    assert item["link"] == f"https://loja.teste/loja/bolinha-vila?sku={promo.pk}" and item["condition"] == "new"
     assert not any(k.startswith("club") for k in rows)
     browser(api)
     assert fire(api, "ViewContent", items=[{"sku_id": promo.pk}])["data"]["content_ids"] == [item["id"]]
@@ -718,6 +873,148 @@ def test_catalog_matches_events_and_store(live, seeded, api, staff, auth):
     rows = {r["id"]: r for r in csv.DictReader(io.StringIO(api.get(url).content.decode()))}
     assert rows[f"pv-{promo.pk}"]["availability"] == "out of stock"
     assert auth(staff["gestor"]).get(ADMIN + "catalog/").json()["ready"] == len(rows)
+
+
+def feed(api):
+    import csv
+
+    res = api.get(API + "catalog/meta.csv?key=chave-catalogo")
+    assert res.status_code == 200
+    return {r["id"]: r for r in csv.DictReader(io.StringIO(res.content.decode()))}
+
+
+def variant(base, code, name, cents, **extra):
+    from apps.inventory.models import StockLevel
+
+    new = SKU.objects.create(product=base.product, code=code, variant_name=name, unit_description="1 unidade",
+                             price_cents=cents, sellable_in_store=True, purpose="store", **extra)
+    StockLevel.objects.update_or_create(sku=new, defaults={"physical": 5, "reserved": 0})
+    return new
+
+
+@pytest.fixture
+def shop(live, seeded):
+    from apps.catalog.models import Product
+
+    MetaConfig.objects.update(catalog_enabled=True)
+    Product.objects.update(image_url="https://img.teste/p.jpg", brand="PetVila")
+
+
+def test_every_ad_opens_its_own_variant_with_the_same_price_and_stock(shop, api):
+    """Confere o arquivo inteiro com o que a página do produto recebe da API para um visitante."""
+    from urllib.parse import parse_qs, urlsplit
+
+    from apps.inventory.models import StockLevel
+
+    base = sku()
+    big = variant(base, "VAR-3KG", "3 kg", 8990, promo_price_cents=7990)
+    out = variant(base, "VAR-10KG", "10 kg", 19990)
+    StockLevel.objects.filter(sku=out).update(physical=0)
+    rows = feed(api)
+    assert rows[f"pv-{big.pk}"]["sale_price"] == "79.90 BRL" and rows[f"pv-{out.pk}"]["availability"] == "out of stock"
+    assert len({r["link"] for r in rows.values()}) == len(rows) > 5
+    for cid, row in rows.items():
+        url = urlsplit(row["link"])
+        pk = int(parse_qs(url.query)["sku"][0])
+        assert cid == f"pv-{pk}"
+        page = api.get(f"/api/v1/catalog/products/{url.path.rsplit('/', 1)[1]}/")
+        assert page.status_code == 200, row["link"]  # nenhum anúncio leva a uma página que não existe
+        shown = next(s for s in page.json()["skus"] if s["id"] == pk)
+        assert not shown["exclusive"] and not shown["locked"]
+        assert (row["sale_price"] or row["price"]) == f"{shown['price_cents'] / 100:.2f} BRL"
+        assert (row["availability"] == "in stock") is shown["sellable"]
+    browser(api)
+    for one in (base, big):
+        assert fire(api, "ViewContent", items=[{"sku_id": one.pk}])["data"]["content_ids"] == [f"pv-{one.pk}"]
+        assert f"pv-{one.pk}" in rows
+
+
+def test_sizes_weights_and_flavours(shop, api):
+    base = sku()
+    SKU.objects.filter(pk=base.pk).update(variant_name="1 kg")
+    three = variant(base, "V3", "3 kg", 8990)
+    rows = feed(api)
+    assert (rows[f"pv-{base.pk}"]["size"], rows[f"pv-{three.pk}"]["size"]) == ("1 kg", "3 kg")
+    assert rows[f"pv-{base.pk}"]["item_group_id"] == rows[f"pv-{three.pk}"]["item_group_id"]
+    flavour = variant(base, "VF", "Frango, cenoura", 8990)
+    rows = feed(api)  # o grupo inteiro usa o mesmo campo
+    assert [rows[f"pv-{s.pk}"]["additional_variant_attribute"] for s in (base, three, flavour)] == [
+        "Variante:1 kg", "Variante:3 kg", "Variante:Frango. cenoura"]
+    assert not any(rows[f"pv-{s.pk}"]["size"] for s in (base, three, flavour))
+
+
+@pytest.mark.parametrize("label,size", [("300 g", True), ("10,1 kg", True), ("Tamanho M", True), ("G", True), ("PP", True),
+                                        ("Frango", False), ("Azul", False), ("Mordedor", False), ("Grande (até 30 kg)", True)])
+def test_size_or_other_variation(label, size):
+    from apps.tracking.catalog import _SIZE_RE
+
+    assert bool(_SIZE_RE.fullmatch(label)) is size
+
+
+def test_what_the_public_cannot_buy_stays_out(shop, api):
+    from apps.catalog.models import Category, Product
+
+    base = sku()
+    cid = f"pv-{base.pk}"
+    assert cid in feed(api)
+    for purpose in ("box", "members"):
+        SKU.objects.filter(pk=base.pk).update(purpose=purpose)
+        assert cid not in feed(api)
+    SKU.objects.filter(pk=base.pk).update(purpose="store")
+    for change in ({"is_active": False}, {"sellable_in_store": False}, {"price_cents": None}):
+        old = {k: getattr(base, k) for k in change}
+        SKU.objects.filter(pk=base.pk).update(**change)
+        assert cid not in feed(api), change
+        SKU.objects.filter(pk=base.pk).update(**old)
+    Product.objects.filter(pk=base.product_id).update(is_active=False)
+    assert cid not in feed(api)
+    Product.objects.filter(pk=base.product_id).update(is_active=True)
+    Category.objects.filter(pk=base.product.category_id).update(show_in_store=False)
+    assert cid not in feed(api)
+
+
+def test_on_demand_follows_the_supplier_not_the_stock(shop, api):
+    from apps.catalog.models import CommercialStatus
+    from apps.inventory.models import StockLevel
+    from apps.purchasing.models import Supplier, SupplierProductLink
+
+    base = sku()
+    cid = f"pv-{base.pk}"
+    StockLevel.objects.filter(sku=base).update(physical=0, reserved=0)
+    SKU.objects.filter(pk=base.pk).update(supply_mode="on_demand", commercial_status=CommercialStatus.AVAILABLE)
+    assert feed(api)[cid]["availability"] == "out of stock"  # sem fornecedor com custo
+    link = SupplierProductLink.objects.create(supplier=Supplier.objects.create(legal_name="F"), sku=base, cost_cents=1000,
+                                              is_primary=True)
+    assert link.available and feed(api)[cid]["availability"] == "in stock"  # vende sem saldo próprio
+    SKU.objects.filter(pk=base.pk).update(commercial_status=CommercialStatus.UNAVAILABLE)
+    assert feed(api)[cid]["availability"] == "out of stock"
+    SKU.objects.filter(pk=base.pk).update(commercial_status=CommercialStatus.INACTIVE)
+    assert cid not in feed(api)
+
+
+def test_new_feed_address_kills_the_old_one(shop, api, staff, auth):
+    gestor = auth(staff["gestor"])
+    url = save(gestor, new_catalog_link=True).json()["catalog_url"]
+    assert "chave-catalogo" not in url
+    assert api.get(API + "catalog/meta.csv?key=chave-catalogo").status_code == 404
+    assert api.get(url.replace("https://loja.teste", "")).status_code == 200
+    assert api.get(API + "catalog/meta.csv").status_code == 404
+    save(gestor, catalog_enabled=False)
+    assert api.get(url.replace("https://loja.teste", "")).status_code == 404
+
+
+def test_photo_warnings(shop, staff, auth, settings, tmp_path):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from PIL import Image
+
+    settings.MEDIA_ROOT = tmp_path
+    buffer = io.BytesIO()
+    Image.new("RGB", (300, 300)).save(buffer, "WEBP")
+    base = sku()
+    base.image = SimpleUploadedFile("v.webp", buffer.getvalue())
+    base.save()
+    found = auth(staff["gestor"]).get(ADMIN + "catalog/").json()["missing"]
+    assert ["foto em WEBP (a Meta pede JPG ou PNG)"] in [m["problems"] for m in found if m["id"] == f"pv-{base.pk}"]
 
 
 def test_scheduler_sends_between_rounds(monkeypatch):

@@ -8,13 +8,14 @@ from collections import Counter
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Max, Q
+from django.db.models import Count, Max, Min, Q
 from django.utils import timezone
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from apps.core.exceptions import DomainError
-from apps.core.services import Roles, audit, require_role
+from apps.core.models import OperationalSetting
+from apps.core.services import DEFAULT_SETTINGS, Roles, audit, require_role
 from apps.marketing.admin_api import MARKETING_VIEW
 from apps.visits import reports
 
@@ -61,8 +62,52 @@ def _can_edit(user) -> bool:
     return has_role(user, Roles.GESTOR)
 
 
+REVENUE = {"store": "Store, compra avulsa", "club_new": "Club, primeira mensalidade",
+           "club_renewal": "Club, renovações", "food_new": "Ração recorrente, primeira cobrança",
+           "food_renewal": "Ração recorrente, renovações", "adjustment": "Diferença de troca de box"}
+
+
+def _revenue(start, end, team) -> tuple[list[dict], dict, dict]:
+    """O que ficou com a loja das cobranças pagas no período: cada cobrança entra uma vez, menos os estornos dela,
+    mesmo que feitos depois. (O DRE desconta o estorno no mês em que ele aconteceu.)
+
+    Devolve as linhas por tipo e o líquido por pedido e por assinatura, para saber quais vendas valeram.
+    """
+    from apps.payments.models import Payment
+
+    payments = list(Payment.objects.filter(confirmed_at__gte=start, confirmed_at__lt=end)
+                    .exclude(pk__in=Payment.objects.filter(team).values("pk")).select_related("subscription"))
+    first = dict(Payment.objects.filter(subscription__in={p.subscription_id for p in payments if p.subscription_id},
+                                        confirmed_at__isnull=False).order_by().values_list("subscription")
+                 .annotate(at=Min("confirmed_at")))
+    rows = {key: {"key": key, "label": label, "count": 0, "gross_cents": 0, "refunded_cents": 0, "net_cents": 0}
+            for key, label in REVENUE.items()}
+    by_order: Counter = Counter()
+    by_sub: Counter = Counter()
+    for p in payments:
+        gross, net = services.paid_cents(p), services.net_cents(p)
+        if p.purpose == Payment.Purpose.ORDER:
+            key = "store"
+            by_order[p.order_id] += net
+        elif p.purpose == Payment.Purpose.ADJUSTMENT or p.subscription is None:
+            key = "adjustment"
+        else:
+            new = p.confirmed_at == first.get(p.subscription_id)
+            key = f"{'club' if p.subscription.kind == p.subscription.Kind.KIT else 'food'}_{'new' if new else 'renewal'}"
+            if new:
+                by_sub[p.subscription_id] += net
+        row = rows[key]
+        row["count"] += 1
+        row["gross_cents"] += gross
+        row["refunded_cents"] += gross - net
+        row["net_cents"] += net
+    return [r for r in rows.values() if r["count"]], by_order, by_sub
+
+
 def _indicators(days: int) -> dict:
-    """Pessoas no funil vêm da medição própria do site; vendas e assinaturas, dos pagamentos confirmados."""
+    """Pessoas no funil vêm da medição própria do site; vendas e assinaturas, dos pagamentos confirmados.
+
+    Venda cancelada ou estornada por inteiro não conta. Estorno parcial conta pelo que ficou."""
     from apps.orders.models import Order
     from apps.subscriptions.models import Subscription
 
@@ -73,30 +118,45 @@ def _indicators(days: int) -> dict:
               .exclude(pk__in=Order.objects.filter(team).values("pk")))
     subs = (Subscription.objects.filter(started_at__gte=start, started_at__lt=end)
             .exclude(pk__in=Subscription.objects.filter(team).values("pk")))
-    order_ids, sub_ids = set(orders.values_list("pk", flat=True)), dict(subs.values_list("pk", "kind"))
+    revenue, order_net, sub_net = _revenue(start, end, team)
+    # Líquido zero com cobrança no período: devolvido. Sem cobrança: pago com crédito da loja, segue sendo venda.
+    order_ids = {pk for pk in orders.values_list("pk", flat=True) if order_net.get(pk, 1) > 0}
+    sub_rows = {pk: (kind, status) for pk, kind, status in subs.values_list("pk", "kind", "status")
+                if sub_net.get(pk, 1) > 0}
+    sub_ids = {pk: kind for pk, (kind, _status) in sub_rows.items()}
     known = Acquisition.objects.filter(Q(order__in=order_ids) | Q(subscription__in=sub_ids))
     origins: Counter = Counter()
     campaigns: Counter = Counter()
+    money: Counter = Counter()
     seen = 0
-    for source, campaign in known.values_list("source", "utm_campaign"):
+    for source, campaign, order, sub in known.values_list("source", "utm_campaign", "order", "subscription"):
         seen += 1
+        net = order_net[order] if order else sub_net[sub]
         origins[source] += 1
+        money["origin", source] += net
         if campaign:
             campaigns[campaign] += 1
+            money["campaign", campaign] += net
     missing = len(order_ids) + len(sub_ids) - seen
     if missing > 0:
         origins["Sem registro de origem"] += missing
+        total = sum(order_net[pk] for pk in order_ids) + sum(sub_net[pk] for pk in sub_ids)
+        money["origin", "Sem registro de origem"] = total - sum(v for (kind, _n), v in money.items() if kind == "origin")
     steps = {key: {s["key"]: s["people"] for s in funnel[f"{key}_funnel"]} for key in ("store", "club")}
     kits = sum(kind == Subscription.Kind.KIT for kind in sub_ids.values())
     return {
         "days": days, "product_views": steps["store"].get("product", 0), "carts": steps["store"].get("cart", 0),
         "checkouts": steps["store"].get("checkout", 0), "purchases": len(order_ids), "subscriptions": kits,
         "food_subscriptions": len(sub_ids) - kits,
+        "canceled_subscriptions": sum(kind == Subscription.Kind.KIT and status == Subscription.Status.CANCELED
+                                      for kind, status in sub_rows.values()),
+        "revenue": {"rows": revenue, **{k: sum(r[k] for r in revenue)
+                                        for k in ("gross_cents", "refunded_cents", "net_cents")}},
         "conversion": {key: {"visitors": s.get("visited", 0), "buyers": s.get("paid", 0),
                              "rate": round(s["paid"] / s["visited"], 4) if s.get("visited") and "paid" in s else None}
                        for key, s in steps.items()},
-        "origins": [{"name": k, "count": n} for k, n in origins.most_common(12)],
-        "campaigns": [{"name": k, "count": n} for k, n in campaigns.most_common(12)],
+        "origins": [{"name": k, "count": n, "net_cents": money["origin", k]} for k, n in origins.most_common(12)],
+        "campaigns": [{"name": k, "count": n, "net_cents": money["campaign", k]} for k, n in campaigns.most_common(12)],
     }
 
 
@@ -150,6 +210,13 @@ def _clean(data: dict) -> dict:
     return out
 
 
+def _set_tracking(actor, on: bool) -> None:
+    key = "conversion_tracking_enabled"
+    setting, _ = OperationalSetting.objects.update_or_create(
+        key=key, defaults={"value": on, "description": DEFAULT_SETTINGS[key][1]})
+    audit(actor, "setting_changed", setting, changes={"value": on})
+
+
 def _check(cfg: MetaConfig) -> None:
     if cfg.mode == MetaConfig.Mode.LIVE and not meta.live_allowed():
         raise DomainError("O modo Produção só liga com o Asaas em produção.")
@@ -170,6 +237,11 @@ def save_config(request):
     cfg = MetaConfig.objects.select_for_update().get(pk=1)
     data = request.data if isinstance(request.data, dict) else {}
     changes = _clean(data)
+    if "tracking_enabled" in data and bool(data["tracking_enabled"]) != services.enabled():
+        _set_tracking(request.user, bool(data["tracking_enabled"]))
+    # Desligar a chave geral com o Pixel marcado é permitido: é o botão de emergência.
+    if any(changes.get(f) and not getattr(cfg, f) for f in ("pixel_enabled", "capi_enabled")) and not services.enabled():
+        raise DomainError("Ligue antes a medição de origem e conversões: o Pixel e a Conversions API dependem dela.")
     changed = [k for k, v in changes.items() if getattr(cfg, k) != v]
     for key, value in changes.items():
         setattr(cfg, key, value)

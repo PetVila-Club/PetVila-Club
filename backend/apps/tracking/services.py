@@ -48,6 +48,7 @@ _LIMITS = {"utm_source": 120, "utm_medium": 120, "utm_campaign": 120, "utm_conte
 
 
 def enabled() -> bool:
+    """Chave geral, no painel. Nasce desligada: sem ela, nem a origem das vendas é registrada."""
     return bool(get_setting("conversion_tracking_enabled"))
 
 
@@ -101,8 +102,8 @@ def browser_config(key) -> dict:
     tester = is_tester(cfg, key)
     where = channel(cfg, tester=tester) if enabled() else ""
     pixel = meta.credentials(cfg).pixel_id if where and cfg.pixel_enabled else ""
-    return {"active": bool(pixel or (where and cfg.capi_enabled)), "pixel_id": pixel, "test": where == "test",
-            "consent_version": CONSENT_VERSION}
+    return {"tracking": enabled(), "active": bool(pixel or (where and cfg.capi_enabled)), "pixel_id": pixel,
+            "test": where == "test", "consent_version": CONSENT_VERSION}
 
 
 def _click_ids(raw, now) -> dict:
@@ -118,12 +119,19 @@ def _click_ids(raw, now) -> dict:
 
 
 def save_touch(request) -> None:
-    """Guarda de onde o navegador veio e a escolha dele sobre cookies de marketing."""
+    """Guarda de onde o navegador veio e a escolha dele sobre cookies de marketing.
+
+    Quem recusou fica só com a recusa registrada: sem origem, campanha ou identificador. A recusa vale mesmo com a
+    medição desligada, para o que ainda estiver na fila não sair depois.
+    """
     data = request.data if isinstance(request.data, dict) else {}
     visitor = clean_visitor(text(data.get("visitor"), 60))
     if not visitor or is_bot(request):
         return
     now = timezone.now()
+    if not enabled() and (data.get("consent") != Visitor.Consent.DENIED
+                          or not Visitor.objects.filter(visitor=visitor).exists()):
+        return
     row, _ = Visitor.objects.get_or_create(visitor=visitor, defaults={"seen_at": now})
     row = Visitor.objects.select_for_update().get(pk=row.pk)
     row.seen_at = now
@@ -135,6 +143,9 @@ def save_touch(request) -> None:
         if choice == Visitor.Consent.DENIED:
             _withdraw(row)
 
+    if row.consent == Visitor.Consent.DENIED:
+        row.save()
+        return
     _apply_touch(row, data.get("touch"), now)
     if row.consent == Visitor.Consent.GRANTED:
         clicks = _click_ids(data.get("clicks"), now)
@@ -174,14 +185,18 @@ def _apply_touch(row: Visitor, raw, now) -> None:
 
 
 def _withdraw(row: Visitor) -> None:
-    """Recusou ou mudou de ideia: apaga os identificadores e cancela o que ainda não foi enviado."""
-    for key in Touch.CLICK_IDS:
+    """Recusou ou mudou de ideia: apaga origem e identificadores do navegador e cancela o que ainda não foi enviado.
+
+    O pedido já feito guarda só o canal e a campanha, sem nada que ligue ao navegador."""
+    for key in (*Touch.TOUCH, *Touch.CLICK_IDS):
         setattr(row, key, "")
+    row.first_touch, row.touched_at = {}, None
     Acquisition.objects.filter(visitor=row.visitor).update(consent=False, client_ip="", user_agent="", fbclid="",
-                                                           gclid="", fbp="", fbc="")
+                                                           gclid="", fbp="", fbc="", visitor="", landing="",
+                                                           referrer="", first_touch={}, page="")
     events = Event.objects.filter(visitor=row.visitor)
     _cancel(Delivery.objects.filter(event__in=events), "O cliente retirou o aceite de cookies de marketing.")
-    events.update(consent=False)
+    events.update(consent=False, visitor="", page="")
 
 
 def _cancel(deliveries, message: str) -> None:
@@ -191,7 +206,8 @@ def _cancel(deliveries, message: str) -> None:
 
 def _visitor_row(request) -> Visitor | None:
     visitor = clean_visitor(request.headers.get(VISITOR_HEADER))
-    return Visitor.objects.filter(visitor=visitor).first() if visitor else None
+    # Quem recusou é tratado como quem não tem registro: a venda acontece, a origem não é guardada.
+    return Visitor.objects.filter(visitor=visitor).exclude(consent=Visitor.Consent.DENIED).first() if visitor else None
 
 
 # ------------------------------------------------------------------ origem congelada na conversão
@@ -218,18 +234,18 @@ def capture(request, *, user=None, order=None, subscriptions=()) -> None:
         _acquire(row, context, "/criar-conta", signup=user)
 
 
-def _acquire(row: Visitor | None, context: dict, page: str, **target) -> Acquisition:
+def _acquire(row: Visitor | None, context: dict, page: str, **target) -> Acquisition | None:
+    if row is None:
+        return None
     now = timezone.now()
-    data: dict = {"page": page}
-    if row is not None:
-        consent = row.consent == Visitor.Consent.GRANTED
-        data.update(visitor=row.visitor, consent=consent, tester=row.tester)
-        if row.touched_at and row.touched_at >= now - timedelta(days=ATTRIBUTION_DAYS):
-            data.update({k: getattr(row, k) for k in Touch.TOUCH}, first_touch=row.first_touch)
-            data["source"] = classify_source(utm_source=row.utm_source, utm_medium=row.utm_medium,
-                                             referrer=f"https://{row.referrer}" if row.referrer else "")
-        if consent:
-            data.update({k: getattr(row, k) for k in Touch.CLICK_IDS}, **context)
+    consent = row.consent == Visitor.Consent.GRANTED
+    data: dict = {"page": page, "visitor": row.visitor, "consent": consent, "tester": row.tester}
+    if row.touched_at and row.touched_at >= now - timedelta(days=ATTRIBUTION_DAYS):
+        data.update({k: getattr(row, k) for k in Touch.TOUCH}, first_touch=row.first_touch)
+        data["source"] = classify_source(utm_source=row.utm_source, utm_medium=row.utm_medium,
+                                         referrer=f"https://{row.referrer}" if row.referrer else "")
+    if consent:
+        data.update({k: getattr(row, k) for k in Touch.CLICK_IDS}, **context)
     acq, _ = Acquisition.objects.update_or_create(**target, defaults=data)
     return acq
 
@@ -251,9 +267,12 @@ def _matching(source, user=None, *, email: str = "", phone: str = "", technical:
 
 def _record(name: str, event_id: str, *, acq, data: dict, value_cents=None, user=None, matching=None, page=None,
             origin=Event.Origin.SERVER, **refs) -> Event | None:
-    """Grava o evento uma vez só (event_id único) e, se for o caso, põe o envio na fila."""
-    consent = bool(acq and acq.consent)
-    tester = bool(acq and acq.tester)
+    """Grava o evento uma vez só (event_id único) e, se for o caso, põe o envio na fila.
+
+    Sem o aceite, o evento nem é gravado: os números do painel vêm dos pedidos e pagamentos, não daqui."""
+    if not (acq and acq.consent):
+        return None
+    tester = acq.tester
     if user is not None and not tester and is_team_member(user):
         return None  # compra de alguém da equipe não vira resultado de anúncio
     try:
@@ -261,12 +280,11 @@ def _record(name: str, event_id: str, *, acq, data: dict, value_cents=None, user
             event = Event.objects.create(
                 event_id=event_id, name=name, origin=origin, occurred_at=timezone.now(), data=data,
                 vertical=data.get("business_vertical", ""), purchase_type=data.get("purchase_type", ""),
-                value_cents=value_cents, page=(page if page is not None else acq.page if acq else "") or "",
-                visitor=acq.visitor if acq else "", consent=consent, tester=tester, **refs)
+                value_cents=value_cents, page=(page if page is not None else acq.page) or "",
+                visitor=acq.visitor, consent=True, tester=tester, **refs)
     except IntegrityError:
         return None  # já registrado: webhook repetido, página recarregada, clique duplo
-    if consent:
-        _queue(event, matching if matching is not None else lambda: _matching(acq, user))
+    _queue(event, matching if matching is not None else lambda: _matching(acq, user))
     return event
 
 
@@ -279,6 +297,39 @@ def _queue(event: Event, matching) -> None:
                             user_data=matching() if callable(matching) else matching)
 
 
+# ------------------------------------------------------------------ cancelamento e estorno
+
+_REVERSED = ("REFUND", "CHARGEBACK", "DELETED")
+
+
+def paid_cents(payment) -> int:
+    return payment.paid_value_cents or payment.value_cents
+
+
+def net_cents(payment) -> int:
+    """O que ficou com a loja: valor pago menos estornos. Estorno total, contestação ou cobrança desfeita = zero."""
+    if payment.status.startswith(_REVERSED):
+        return 0
+    return max(0, paid_cents(payment) - payment.refunded_cents)
+
+
+def still_counts(event: Event) -> bool:
+    """Conferido na hora de mandar (Pixel e Conversions API). Cancelado ou estornado por inteiro antes disso: não vai.
+    Estorno parcial antes do envio: vai o valor que ficou com a loja. Depois de enviado, a Meta não oferece ajuste."""
+    order, payment, sub = event.order, event.payment, event.subscription
+    if order and order.status in (order.Status.CANCELED, order.Status.REFUNDED):
+        return False
+    if event.name == SUBSCRIBE and sub and sub.status == sub.Status.CANCELED:
+        return False
+    if payment:
+        net = net_cents(payment)
+        if not net:
+            return False
+        if event.value_cents is not None:
+            event.value_cents = net
+    return True
+
+
 # ------------------------------------------------------------------ conversões confirmadas no servidor
 
 
@@ -289,7 +340,7 @@ def order_paid(order, payment) -> None:
         return
     acq = Acquisition.objects.filter(order=order).first()
     _record(PURCHASE, f"pv.purchase.order.{order.pk}", acq=acq, data=products.order_data(order), user=order.user,
-            value_cents=payment.paid_value_cents or payment.value_cents, order=order, payment=payment)
+            value_cents=paid_cents(payment), order=order, payment=payment)
 
 
 @safely
@@ -299,7 +350,7 @@ def cycle_paid(sub, cycle, payment, *, first: bool) -> None:
     Os pagamentos seguintes são renovação: nunca Purchase, nunca assinante novo.
     """
     acq = Acquisition.objects.filter(subscription=sub).first()
-    value = payment.paid_value_cents or payment.value_cents
+    value = paid_cents(payment)
     refs = {"user": sub.user, "subscription": sub, "payment": payment}
     if not first:
         data = {**products.subscription_data(sub, "subscription_renewal"), "order_id": cycle.code}
@@ -428,7 +479,8 @@ def _waiting(visitor: str):
     """Conversões feitas no servidor que o Pixel deste navegador ainda não disparou."""
     since = timezone.now() - timedelta(hours=24)
     return Event.objects.filter(visitor=visitor, origin=Event.Origin.SERVER, consent=True, browser_at__isnull=True,
-                                occurred_at__gte=since).exclude(name=RENEWAL).order_by("occurred_at", "pk")
+                                occurred_at__gte=since).exclude(name=RENEWAL) \
+        .select_related("order", "payment", "subscription").order_by("occurred_at", "pk")
 
 
 def waiting_conversions(raw_visitor) -> list[dict]:
@@ -438,7 +490,7 @@ def waiting_conversions(raw_visitor) -> list[dict]:
     row = Visitor.objects.filter(visitor=visitor, consent=Visitor.Consent.GRANTED).first()
     if row is None or not channel(MetaConfig.load(), tester=row.tester):
         return []
-    return [pixel_payload(e) for e in _waiting(visitor)[:20]]
+    return [pixel_payload(e) for e in _waiting(visitor)[:20] if still_counts(e)]
 
 
 def claim_conversions(raw_visitor, ids) -> list[str]:
@@ -473,6 +525,9 @@ def forget_user(user) -> None:
 
 
 def purge_old() -> None:
+    from .dispatch import forget_failed
+
+    forget_failed()
     now = timezone.now()
     raw = now - timedelta(days=RAW_DAYS)
     Acquisition.objects.filter(created_at__lt=raw).exclude(client_ip="", user_agent="", fbclid="", fbp="", fbc="") \
@@ -480,4 +535,8 @@ def purge_old() -> None:
     Acquisition.objects.filter(created_at__lt=now - timedelta(days=VISITOR_DAYS)).exclude(gclid="").update(gclid="")
     Visitor.objects.filter(seen_at__lt=now - timedelta(days=VISITOR_DAYS)).delete()
     Event.objects.filter(name__in=BROWSER_EVENTS, occurred_at__lt=now - timedelta(days=BROWSE_EVENT_DAYS)).delete()
-    Event.objects.filter(occurred_at__lt=now - timedelta(days=CONVERSION_DAYS)).delete()
+    old = now - timedelta(days=CONVERSION_DAYS)
+    Event.objects.filter(occurred_at__lt=old).delete()
+    # Com o pedido fica só o canal e a campanha; o que liga ao navegador sai.
+    Acquisition.objects.filter(created_at__lt=old).exclude(visitor="", landing="", referrer="", page="") \
+        .update(visitor="", landing="", referrer="", page="", first_touch={})

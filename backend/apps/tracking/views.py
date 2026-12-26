@@ -32,6 +32,13 @@ class TrackingThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
 
 
+class FeedThrottle(TrackingThrottle):
+    """A Meta busca o arquivo de hora em hora, no máximo. Cada busca lê o catálogo inteiro."""
+
+    scope = "tracking_feed"
+    rate = "20/min"
+
+
 def quiet(empty):
     """Em erro, responde `empty` com 200: a loja trata como "nada a fazer"."""
 
@@ -62,7 +69,7 @@ def public(*methods):
 
 
 @public("POST")
-@quiet({"active": False, "pixel_id": "", "test": False, "consent_version": services.CONSENT_VERSION})
+@quiet({"tracking": False, "active": False, "pixel_id": "", "test": False, "consent_version": services.CONSENT_VERSION})
 def config(request):
     data = request.data if isinstance(request.data, dict) else {}
     return services.browser_config(data.get("test_key"))
@@ -71,8 +78,7 @@ def config(request):
 @public("POST")
 @quiet({"ok": False})
 def touch(request):
-    if services.enabled():
-        services.save_touch(request)
+    services.save_touch(request)
     return {"ok": True}
 
 
@@ -98,7 +104,7 @@ def conversions(request):
 @api_view(["GET"])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
-@throttle_classes([TrackingThrottle])
+@throttle_classes([FeedThrottle])
 def catalog_feed(request):
     cfg = MetaConfig.load()
     key = request.query_params.get("key") or ""

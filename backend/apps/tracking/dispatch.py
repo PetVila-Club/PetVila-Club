@@ -27,7 +27,6 @@ EXPIRES_AFTER = timedelta(days=6, hours=12)
 DEDUP_WINDOW = timedelta(hours=47)
 Status = Delivery.Status
 OPEN = (Status.PENDING, Status.SENDING)
-_UNDONE = ("REFUND", "CHARGEBACK")
 
 
 def _too_old(now) -> Q:
@@ -35,31 +34,30 @@ def _too_old(now) -> Q:
 
 
 def expire(now=None) -> int:
-    """O que passou do prazo não vai mais. Vale também com a integração desligada, para apagar os dados guardados."""
-    now = now or timezone.now()
-    late = Delivery.objects.filter(_too_old(now))
-    late.filter(status=Status.FAILED).exclude(user_data={}).update(user_data={})
-    return late.filter(status__in=OPEN).update(status=Status.FAILED, user_data={}, next_attempt_at=None, lease_until=None,
+    """O que passou do prazo não vai mais. Vale também com a integração desligada, para apagar os dados guardados.
+
+    Roda a cada meio minuto: olha só o que está na fila, pelo índice parcial."""
+    late = Delivery.objects.filter(_too_old(now or timezone.now()), status__in=OPEN)
+    return late.update(status=Status.FAILED, user_data={}, next_attempt_at=None, lease_until=None,
                        message="Passou do prazo aceito pela Meta sem conseguir enviar.")
+
+
+def forget_failed() -> None:
+    """Falha que não dá mais para reenviar perde os dados de correspondência. Na rotina de hora em hora."""
+    Delivery.objects.filter(_too_old(timezone.now()), status=Status.FAILED).exclude(user_data={}).update(user_data={})
 
 
 @transaction.atomic
 def _claim(test: bool, now) -> list[Delivery]:
     due = Q(status=Status.PENDING, next_attempt_at__lte=now) | Q(status=Status.SENDING, lease_until__lt=now)
     rows = list(Delivery.objects.select_for_update(skip_locked=True, of=("self",)).filter(due, test=test)
-                .exclude(_too_old(now)).select_related("event").order_by("next_attempt_at", "pk")[:BATCH])
+                .exclude(_too_old(now)).select_related("event__order", "event__payment", "event__subscription")
+                .order_by("next_attempt_at", "pk")[:BATCH])
     for row in rows:
         row.status, row.lease_until = Status.SENDING, now + LEASE
         row.last_attempt_at, row.attempts = now, row.attempts + 1
     Delivery.objects.bulk_update(rows, ["status", "lease_until", "last_attempt_at", "attempts"])
     return rows
-
-
-def _undone(event: Event) -> bool:
-    """Estornado ou cancelado antes do envio: não é venda."""
-    order, payment = event.order, event.payment
-    return bool((order and order.status in (order.Status.CANCELED, order.Status.REFUNDED))
-                or (payment and payment.status.startswith(_UNDONE)))
 
 
 def _finish(rows, **fields) -> None:
@@ -79,6 +77,12 @@ def _alert(kind: str, title: str, detail: str) -> None:
 
 
 def _send(rows: list[Delivery], creds: meta.Credentials, now) -> dict:
+    # O aceite pode ter sido retirado depois de este lote ser separado: confere de novo na hora de sair.
+    alive = set(Delivery.objects.filter(pk__in=[r.pk for r in rows], status=Status.SENDING, event__consent=True)
+                .values_list("pk", flat=True))
+    rows = [r for r in rows if r.pk in alive]
+    if not rows:
+        return {"sent": 0, "failed": 0, "retry": 0}
     try:
         trace = meta.send(creds, [meta.payload(r.event, r.user_data) for r in rows])
     except meta.MetaError as exc:
@@ -100,6 +104,7 @@ def _send(rows: list[Delivery], creds: meta.Credentials, now) -> dict:
                    f"{exc.message} Os eventos esperam na fila. Gere outro token e salve em Marketing › Campanhas › "
                    "Meta Ads.")
         return {"sent": 0, "failed": 0, "retry": len(rows)}
+    Event.objects.bulk_update([r.event for r in rows], ["value_cents"])  # o histórico mostra o que a Meta recebeu
     _finish(rows, status=Status.SENT, sent_at=timezone.now(), message="Recebido pela Meta", trace_id=trace,
             dataset=creds.pixel_id, user_data={}, next_attempt_at=None)
     return {"sent": len(rows), "failed": 0, "retry": 0}
@@ -117,7 +122,7 @@ def run_once() -> dict:
     if not (cfg.capi_enabled and services.enabled() and creds.ready and services.channel(cfg, tester=creds.test)):
         return out
     rows = _claim(creds.test, now)
-    undone = [r for r in rows if _undone(r.event)]
+    undone = [r for r in rows if not services.still_counts(r.event)]
     if undone:
         _finish(undone, status=Status.SKIPPED, user_data={}, next_attempt_at=None,
                 message="Cancelado ou estornado antes do envio.")

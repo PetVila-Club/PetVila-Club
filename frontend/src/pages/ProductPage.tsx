@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { FoodInfo, Product, ProductSummary } from '../api/types';
 import { boxesLabel, ProductPicture, ProductRow } from '../components/Cards';
 import { ClubNote } from '../components/Club';
@@ -11,6 +11,7 @@ import { freqText, pct, RecurringChoiceDialog } from '../components/Recurring';
 import { useCart } from '../lib/cart';
 import { trackMarketing } from '../lib/marketing';
 import { money, SIZE_LABEL } from '../lib/format';
+import { openingSku } from '../lib/openingSku';
 import { useApi } from '../lib/useApi';
 import { offPct, PromoPrice } from '../components/PromoPrice';
 import { useMemberPricing } from '../lib/memberPricing';
@@ -20,7 +21,11 @@ export default function ProductPage() {
   const memberPricing = useMemberPricing();
   const { slug } = useParams();
   const { data: product, loading, error } = useApi<Product>(`/catalog/products/${slug}/`);
-  const [skuId, setSkuId] = useState<number | null>(null);
+  const [params] = useSearchParams();
+  // Variante escolhida na página. Vale só para o endereço em que foi escolhida (outro produto ou anúncio recomeça).
+  const wanted = Number(params.get('sku')) || null;
+  const address = `${slug}?${wanted ?? ''}`;
+  const [picked, setPicked] = useState<{ address: string; id: number } | null>(null);
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState<null | 'once' | number>(null);
   const [choosing, setChoosing] = useState<null | 'cart' | 'buy'>(null);
@@ -30,20 +35,17 @@ export default function ProductPage() {
   const sc = product?.store_category;
   const related = useApi<ProductSummary[]>(sc ? `/catalog/products/?section=${sc.parent?.slug ?? sc.slug}` : null);
 
-  useEffect(() => {
-    if (product && skuId === null) setSkuId(product.skus.find((s) => s.sellable)?.id ?? product.skus[0]?.id ?? null);
-  }, [product, skuId]);
-
+  // O link do anúncio (?sku=) abre na variante anunciada, mesmo esgotada: preço e aviso são os dela, não os de outra.
+  const opening = product ? openingSku(product.skus, wanted) : undefined;
   useEffect(() => {
     // Produto visto: conta uma vez, pela variante que abre selecionada (trocar de variante não é outra visita).
-    const first = product?.skus.find((s) => s.sellable) ?? product?.skus[0];
-    if (product && first) trackMarketing({ name: 'ViewContent', items: [{ sku_id: first.id, quantity: 1 }] }, `view:${product.id}`);
-  }, [product?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (product?.slug === slug && opening) trackMarketing({ name: 'ViewContent', items: [{ sku_id: opening.id, quantity: 1 }] }, `view:${opening.id}`);
+  }, [product?.slug, slug, opening?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Spinner />;
   if (error || !product) return <div className="wrap page"><Alert tone="error">{error?.message || 'Produto não encontrado.'}</Alert></div>;
 
-  const sku = product.skus.find((s) => s.id === skuId) || product.skus[0];
+  const sku = (picked?.address === address && product.skus.find((s) => s.id === picked.id)) || opening;
   // Promoção vigente e é ela que vale para quem está vendo: "de R$ X por R$ Y", como campanha.
   const promo = !!(sku?.promo_applied && sku.price_cents !== null && sku.list_price_cents !== null && sku.price_cents < sku.list_price_cents);
   const member = !promo && sku && sku.price_cents !== null && sku.list_price_cents !== null && sku.price_cents < sku.list_price_cents;
@@ -115,7 +117,7 @@ export default function ProductPage() {
               <div className="choice-grid">
                 {product.skus.map((s) => (
                   <label className="choice" key={s.id}>
-                    <input type="radio" name="sku" checked={s.id === sku?.id} onChange={() => setSkuId(s.id)} disabled={!s.sellable} />
+                    <input type="radio" name="sku" checked={s.id === sku?.id} onChange={() => setPicked({ address, id: s.id })} disabled={!s.sellable} />
                     <strong>{s.variant_name || s.unit_description}</strong>
                     <span className="small">
                       {s.promo_applied && <><s className="muted">{money(s.list_price_cents)}</s> </>}
