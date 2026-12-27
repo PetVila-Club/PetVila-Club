@@ -85,6 +85,8 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                        "até a ração aparecer como \"confirmar de novo\" no painel (não bloqueia a venda)."),
     "site_metrics_enabled": (True, "Medição do site: registra visitas, passos do funil e carrinhos (Visão geral › "
                                    "Visitas e funil). Desligar não muda nada para o cliente."),
+    "conversion_tracking_enabled": (False, "Meta Ads: registra origem e conversões (Marketing › Campanhas › Meta Ads). "
+                                           "Desligar para tudo de uma vez, sem mudar nada na compra."),
     "originals_enabled": (False, "PetVila Originals: exibir, vender e usar na curadoria. Desligado até haver produto "
                                  "próprio disponível; o cadastro dos Originals é preservado."),
 }

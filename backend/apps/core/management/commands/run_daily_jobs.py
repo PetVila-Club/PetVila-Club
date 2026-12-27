@@ -4,6 +4,8 @@ import time
 
 from django.core.management.base import BaseCommand
 
+CONVERSIONS_EVERY = 30  # segundos
+
 
 class Command(BaseCommand):
     help = "Executa as rotinas operacionais diárias (use --loop para rodar como serviço)."
@@ -17,7 +19,25 @@ class Command(BaseCommand):
             self.run_once()
             if not options["loop"]:
                 break
-            time.sleep(options["interval"])
+            self.wait(options["interval"])
+
+    def wait(self, seconds: int):
+        """Espera a próxima rodada enviando, a cada meio minuto, as conversões que estão na fila da Meta."""
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            time.sleep(min(CONVERSIONS_EVERY, left))
+            self.conversions()
+
+    def conversions(self):
+        from django.db import close_old_connections
+
+        from apps.tracking.dispatch import run_once
+
+        try:
+            close_old_connections()  # banco reiniciado no meio da espera: abre outra conexão
+            run_once()
+        except Exception as exc:  # noqa: BLE001 — a medição nunca para as rotinas da loja
+            self.stderr.write(f"conversões não enviadas: {exc.__class__.__name__}")
 
     def run_once(self):
         from apps.curation.services import generate_pending_kits
@@ -62,6 +82,12 @@ class Command(BaseCommand):
             purge_old()
         except Exception as exc:  # noqa: BLE001 — a medição do site nunca para a rotina
             self.stderr.write(f"visitas antigas não removidas: {exc}")
+        try:
+            from apps.tracking.services import purge_old as purge_conversions
+
+            purge_conversions()
+        except Exception as exc:  # noqa: BLE001 — idem
+            self.stderr.write(f"conversões antigas não removidas: {exc}")
         self.stdout.write(
             f"cobranças conciliadas={reconciled['checked']} pagas={reconciled['paid']} falhas={reconciled['failed']} "
             f"estornos do Asaas registrados={refunds['refunds']} (de {refunds['checked']} pagas conferidas) "

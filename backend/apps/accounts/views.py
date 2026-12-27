@@ -57,6 +57,12 @@ class RegisterView(AuthThrottleMixin, generics.CreateAPIView):
         attribute(self.request, Conversion.Kind.SIGNUP, user=user)
 
 
+def _track_registration(user) -> None:
+    from apps.tracking.services import registration  # aqui dentro: evita importação circular com o login da equipe
+
+    registration(user)
+
+
 CONFIRMATION_SALT = "petvila.email-confirmation"
 
 
@@ -87,6 +93,7 @@ class ConfirmEmailView(AuthThrottleMixin, APIView):
         user.save(update_fields=["is_active", "email_confirmation_pending"])
         emails.notify(OutboundEmail.Kind.WELCOME, user, dedupe_key=f"welcome:{user.pk}",
                       url=emails.site_url("/minha-vila"), plans_url=emails.site_url("/planos"))
+        _track_registration(user)
         return Response({"detail": "E-mail confirmado. Você já pode entrar."})
 
 
@@ -146,6 +153,7 @@ class CheckoutAccountView(AuthThrottleMixin, APIView):
         audit(user, "account_created_at_checkout", user)
         send_set_password(user)
         attribute(request, Conversion.Kind.SIGNUP, user=user)
+        _track_registration(user)
         return Response({**session_for(user), "created": True}, status=201)
 
     @staticmethod

@@ -1,0 +1,17 @@
+/* Aviso de cookies de marketing: faixa discreta no rodapé da tela. Só aparece com a integração ligada. */
+.cookies {
+  position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 70; width: min(46rem, calc(100vw - 2rem));
+  display: flex; align-items: center; gap: 1.25rem; padding: 0.95rem 1.15rem;
+  background: var(--card-strong); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  box-shadow: 0 12px 36px rgb(48 31 3 / 0.22);
+}
+.cookies p { margin: 0; font-size: 0.92rem; line-height: 1.4; }
+.cookies a { color: inherit; text-decoration: underline; }
+.cookies__actions { display: flex; gap: 0.5rem; flex: none; }
+.cookies__actions .btn { min-width: 6.5rem; justify-content: center; }
+/* Um aviso por vez: o convite da campanha espera a resposta. */
+body:has(.cookies) .invite { display: none; }
+@media (max-width: 640px) {
+  .cookies { bottom: 0.6rem; width: calc(100vw - 1.2rem); flex-direction: column; align-items: stretch; gap: 0.7rem; padding: 0.85rem 0.95rem; }
+  .cookies__actions .btn { flex: 1; }
+}

@@ -30,6 +30,7 @@ from apps.subscriptions.views import (
     subscription_shipping_view,
 )
 from apps.support.views import TicketViewSet
+from apps.tracking import views as tracking
 from apps.visits.views import visit as site_visit
 
 router = DefaultRouter()
@@ -74,6 +75,11 @@ urlpatterns = [
     path("crm/signup/", marketing.crm_signup, name="crm-signup"),
     path("marketing/subscription-promo/", marketing.subscription_promo, name="marketing-subscription-promo"),
     path("site/visita/", site_visit, name="site-visit"),
+    path("tracking/config/", tracking.config, name="tracking-config"),
+    path("tracking/touch/", tracking.touch, name="tracking-touch"),
+    path("tracking/events/", tracking.events, name="tracking-events"),
+    path("tracking/conversions/", tracking.conversions, name="tracking-conversions"),
+    path("tracking/catalog/meta.csv", tracking.catalog_feed, name="tracking-catalog"),
     path("checkout/quote/", quote, name="quote"),
     path("checkout/store/", checkout, name="checkout-store"),
     path("checkout/subscription/", contract_kit_view, name="checkout-subscription"),
