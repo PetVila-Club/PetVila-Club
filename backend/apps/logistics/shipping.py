@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from django.core.cache import cache
+from django.utils import timezone
 
 from apps.core.services import get_setting
 
@@ -29,6 +30,7 @@ class ShippingOption:
     full_price_cents: int = 0
     company_id: int | None = None
     free_rule: str = ""
+    quoted_at: str = ""  # quando o Melhor Envio respondeu (a cotação pode vir do cache)
 
     @property
     def label(self) -> str:
@@ -112,23 +114,27 @@ def quote(cep: str, items: list[tuple], *, use_cache: bool = True, box=None) -> 
     box: plano (Plan) quando o envio é um box do Club: os itens vão dentro da caixa, num volume só, com o peso
     da caixa vazia somado ao dos itens. Levanta MelhorEnvioError se a API falhar ou se faltar o CEP de origem.
     """
+    products = ([box_product_payload(box, items)] if box is not None
+                else [product_payload(sku, qty, price) for sku, qty, price in items])
+    return _options(cep, products, use_cache=use_cache)
+
+
+def _options(cep: str, products: list[dict], *, use_cache: bool) -> list[ShippingOption]:
     destination = "".join(ch for ch in cep if ch.isdigit())
     origin = origin_cep()
     if len(origin) != 8:
         raise me.MelhorEnvioError("Cadastre o endereço de postagem (CEP de origem) em Configurações › Integrações.")
-    products = ([box_product_payload(box, items)] if box is not None
-                else [product_payload(sku, qty, price) for sku, qty, price in items])
     body = {"from": {"postal_code": origin}, "to": {"postal_code": destination},
             "products": products,
             "options": {"receipt": False, "own_hand": False}}
-    key = "me-quote:" + hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
-    raw = cache.get(key) if use_cache else None
-    if raw is None:
-        raw = me.get_client().calculate(body)
-        cache.set(key, raw, QUOTE_CACHE_SECONDS)
+    key = "me-quote2:" + hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+    cached = cache.get(key) if use_cache else None
+    if cached is None:
+        cached = {"at": timezone.now().isoformat(), "rows": me.get_client().calculate(body)}
+        cache.set(key, cached, QUOTE_CACHE_SECONDS)
     handling = int(get_setting("melhorenvio_handling_days") or 0)
     options = []
-    for row in raw:
+    for row in cached["rows"]:
         if not isinstance(row, dict) or row.get("error") or not row.get("id"):
             continue
         price = row.get("custom_price") or row.get("price")
@@ -140,11 +146,74 @@ def quote(cep: str, items: list[tuple], *, use_cache: bool = True, box=None) -> 
             id=int(row["id"]), name=str(row.get("name", "")), company=str((row.get("company") or {}).get("name", "")),
             picture=str((row.get("company") or {}).get("picture", "")), price_cents=cents, full_price_cents=cents,
             eta_days=(int(days) + handling) if days not in (None, "") else None,
-            company_id=_int((row.get("company") or {}).get("id")),
+            company_id=_int((row.get("company") or {}).get("id")), quoted_at=cached["at"],
             packages=row.get("packages") or ([row["volumes"]] if isinstance(row.get("volumes"), dict) else row.get("volumes") or []),
         ))
     options.sort(key=lambda o: (o.price_cents, o.eta_days or 99))
     return options
+
+
+def insurance_cents(items: list[dict], prices: dict[int, int]) -> int:
+    return sum(prices.get(i["sku_id"], 0) * i["quantity"] for i in items) or 100
+
+
+def quote_volumes(cep: str, volumes: list[dict], prices: dict[int, int], *, use_cache: bool = True) -> list[ShippingOption]:
+    """Cota os volumes já fechados (peso bruto e medidas externas de cada um), um envio por volume.
+
+    volumes: dicionários de packing.Volume.as_dict() ou da conferência; prices: preço unitário em centavos por SKU.
+    Cada volume vai como um produto só, o mesmo formato já usado na caixa do box. Correios, J&T e Loggi não aceitam
+    vários volumes numa etiqueta, então cada volume tem a sua: o preço é a soma e o prazo, o do mais lento. Só
+    aparecem serviços que atendem todos os volumes. Volumes iguais custam uma consulta só.
+    """
+    groups: dict[tuple, int] = {}
+    for v in volumes:
+        key = (float(v["length_cm"]), float(v["width_cm"]), float(v["height_cm"]), int(v["gross_weight_g"]),
+               insurance_cents(v["items"], prices))
+        groups[key] = groups.get(key, 0) + 1
+    total: list[ShippingOption] | None = None
+    for (length, width, height, weight, insurance), count in groups.items():
+        options = _options(cep, [{"id": "VOLUME", "width": width, "height": height, "length": length,
+                                  "weight": float(Decimal(weight) / 1000), "insurance_value": me.cents_to_money(insurance),
+                                  "quantity": 1}], use_cache=use_cache)
+        for o in options:
+            o.price_cents *= count
+            o.full_price_cents *= count
+        if not options:
+            return []
+        if total is None:
+            total = options
+            continue
+        by_id = {o.id: o for o in options}
+        total = [o for o in total if o.id in by_id]
+        for o in total:
+            other = by_id[o.id]
+            o.price_cents += other.price_cents
+            o.full_price_cents += other.full_price_cents
+            o.eta_days = max(o.eta_days, other.eta_days) if o.eta_days and other.eta_days else None
+            o.quoted_at = min(o.quoted_at, other.quoted_at)
+    return sorted(total or [], key=lambda o: (o.price_cents, o.eta_days or 99))
+
+
+def quote_best(cep: str, plans: list, prices: dict[int, int]) -> tuple[list[ShippingOption], object]:
+    """Cota as primeiras composições do motor e fica com a de menor frete + embalagem. Devolve (opções, composição)."""
+    limit = max(1, int(get_setting("packing_quote_alternatives") or 1))
+    best = None
+    for index, plan in enumerate(plans):
+        if index >= limit and best is not None:
+            break
+        if index >= limit + 3:
+            break  # nenhuma das primeiras tem transportadora: não insiste indefinidamente
+        try:
+            options = quote_volumes(cep, [v.as_dict() for v in plan.volumes], prices)
+        except me.MelhorEnvioError:
+            if best is None:
+                raise
+            break
+        if options:
+            cost = options[0].price_cents + plan.packaging_cost_cents
+            if best is None or cost < best[0]:
+                best = (cost, options, plan)
+    return (best[1], best[2]) if best else ([], plans[0])
 
 
 def pick(options: list[ShippingOption], service_id) -> ShippingOption | None:

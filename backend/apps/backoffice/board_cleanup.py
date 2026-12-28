@@ -136,10 +136,13 @@ def preview(obj) -> dict:
     elif paid:
         notes.append(f"{paid} cobrança(s) paga(s) no ambiente de testes do Asaas, sem dinheiro real.")
 
+    from apps.logistics import labels
+
     shipments = Shipment.objects.filter(pk__in=bag.get(Shipment, set()))
     for s in shipments:
-        if s.label_provider and s.label_external_id:
-            if s.label_external_status in LIVE_LABEL:
+        active = labels.active_labels(s)
+        if active:
+            if any(x.external_status in LIVE_LABEL for x in active):
                 blockers.append(f"A etiqueta do Melhor Envio de {s.number} já foi postada ({s.label_external_status}): "
                                 "é um pacote real na transportadora. Use Arquivar.")
             else:
@@ -172,19 +175,20 @@ def _stop_providers(bag, actor) -> None:
             if exc.status != 404:
                 raise DomainError(f"O Asaas não removeu a cobrança {payment.external_id}: {exc}. Nada foi excluído; "
                                   "tente de novo.", status_code=502) from exc
-    for s in Shipment.objects.filter(pk__in=bag.get(Shipment, set())).exclude(label_external_id=""):
-        if s.label_provider != labels.PROVIDER or s.label_external_status in labels.FINAL_PROVIDER_STATUS:
-            continue
-        try:
-            if s.label_external_status in ("", "pending"):
-                labels.me.get_client().remove_from_cart(s.label_external_id)
-            else:
-                labels.me.get_client().cancel(s.label_external_id, "Envio de teste excluído")
-        except labels.me.MelhorEnvioError as exc:
-            raise DomainError(f"O Melhor Envio não cancelou a etiqueta de {s.number}: {exc.message}. Nada foi "
-                              "excluído; tente de novo.", status_code=502) from exc
-        audit(actor, "label_canceled", s, reason="Documento de teste excluído pelo painel",
-              changes={"id": s.label_external_id})
+    for s in Shipment.objects.filter(pk__in=bag.get(Shipment, set())):
+        for label in labels.active_labels(s):
+            if label.external_status in labels.FINAL_PROVIDER_STATUS:
+                continue
+            try:
+                if label.external_status in ("", "pending"):
+                    labels.me.get_client().remove_from_cart(label.external_id)
+                else:
+                    labels.me.get_client().cancel(label.external_id, "Envio de teste excluído")
+            except labels.me.MelhorEnvioError as exc:
+                raise DomainError(f"O Melhor Envio não cancelou a etiqueta de {s.number}: {exc.message}. Nada foi "
+                                  "excluído; tente de novo.", status_code=502) from exc
+            audit(actor, "label_canceled", s, reason="Documento de teste excluído pelo painel",
+                  changes={"id": label.external_id})
 
 
 def delete(obj, actor, confirm: str) -> dict:

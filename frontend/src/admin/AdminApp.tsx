@@ -30,6 +30,8 @@ import Emails from './pages/Emails';
 import Finance from './pages/Finance';
 import Incidents from './pages/Incidents';
 import LabelPrinter from './pages/LabelPrinter';
+import ShippingLabels from './pages/ShippingLabels';
+import ShippingPackages from './pages/ShippingPackages';
 import { StationPill } from './printing/StationPill';
 import Payments from './pages/Payments';
 import Plans from './pages/Plans';
@@ -76,6 +78,8 @@ const SECTIONS: Record<string, SectionTab[]> = {
   expedicao: [
     { path: '', label: 'Envios', element: <Boards kind="shipping" /> },
     { path: 'ocorrencias', label: 'Ocorrências', element: <Incidents />, show: (me) => !!me.can.incidents_view },
+    { path: 'embalagens', label: 'Embalagens', element: <ShippingPackages />, show: (me) => !!me.can.packages_view },
+    { path: 'etiquetas', label: 'Etiquetas', element: <ShippingLabels />, show: (me) => !!me.can.packages_view },
     { path: 'impressora', label: 'Impressora', element: <LabelPrinter />, show: (me) => !!me.can.label_print },
   ],
   clientes: [

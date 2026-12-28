@@ -24,7 +24,8 @@ def job_row(job) -> dict:
             "status_label": job.get_status_display(), "source": job.source, "source_label": job.get_source_display(),
             "attempts": job.attempts, "printer": job.printer, "error": job.error, "created_at": job.created_at,
             "printed_at": job.printed_at, "carrier": " ".join(x for x in (s.carrier, s.service) if x),
-            "tracking_code": s.tracking_code,
+            "tracking_code": job.label.tracking_code if job.label_id else s.tracking_code,
+            "volume": job.label.volume_position if job.label_id else None,
             "recipient": (s.shipping_address or {}).get("recipient") or s.user.full_name or s.user.email}
 
 

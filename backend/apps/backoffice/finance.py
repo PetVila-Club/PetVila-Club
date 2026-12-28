@@ -261,6 +261,8 @@ def month_result(month: date) -> dict:
     # Compras (D7): com a receita de embalagem ligada, a embalagem entra pelo consumo real do estoque de insumos e
     # os custos de embalagem por box/pedido cadastrados deixam de somar (senão a embalagem contaria duas vezes).
     packaging_by_stock = bool(get_setting("packaging_consumption_enabled", False))
+    # Com a baixa de insumos ligada, o custo da embalagem vem só do estoque.
+    packaging = {"cost_cents": 0, "orders": 0} if packaging_by_stock else store_packaging(store_orders)
     for item in items:
         kind = item.kind
         if packaging_by_stock and item.category == CostItem.Category.PACKAGING and kind in (
@@ -277,7 +279,9 @@ def month_result(month: date) -> dict:
             per_box_by_plan[item.plan_id] += item.amount_cents
             add_variable("subscriptions", item, item.amount_cents * count)
         elif kind == CostItem.Kind.PER_ORDER:
-            add_variable("store", item, item.amount_cents * orders_count)
+            # Embalagem: o custo médio só vale para os pedidos sem embalagem real conferida na expedição.
+            count = orders_count - (packaging["orders"] if item.category == CostItem.Category.PACKAGING else 0)
+            add_variable("store", item, item.amount_cents * count)
         elif kind in (CostItem.Kind.PER_ITEM, CostItem.Kind.PER_SHIPMENT):
             value, estimated = _counted_cost(item, counts)
             add_variable("store" if kind == CostItem.Kind.PER_ITEM else "subscriptions", item, value, estimated)
@@ -312,6 +316,9 @@ def month_result(month: date) -> dict:
     if freight["cost_cents"] and not freight["manual_per_order"]:
         ops["store"]["variable"].append({"name": "Frete das entregas da loja (etiquetas)",
                                          "category": CostItem.Category.LOGISTICS, "value_cents": freight["cost_cents"]})
+    if packaging["cost_cents"]:
+        ops["store"]["variable"].append({"name": "Embalagens usadas nos pedidos da loja",
+                                         "category": CostItem.Category.PACKAGING, "value_cents": packaging["cost_cents"]})
     for op, row in stock_consumption(first, last, {o: ops[o]["revenue"] for o in OPERATIONS}):
         ops[op]["variable"].append(row)
     campaigns = campaign_spend_for(first)
@@ -442,7 +449,7 @@ def month_result(month: date) -> dict:
         "allocation_bases": bases,
         "boxes": sorted(boxes, key=lambda b: b["plan"]),
         "estimated_cogs_cents": estimated_cogs,
-        "store_freight": freight,
+        "store_freight": freight, "store_packaging": packaging,
     }
 
 
@@ -562,8 +569,9 @@ def store_freight(orders) -> dict:
     """Frete das entregas da loja: custo da etiqueta comprada ou, antes dela, a cotação cheia do checkout.
 
     absorbed = parte do frete que a PetVila pagou sozinha por causa do frete grátis (cotação − frete cobrado).
+    lost = etiquetas canceladas que o Melhor Envio não devolveu. Reembolso pendente fica fora do custo.
     """
-    from apps.logistics.models import Shipment
+    from apps.logistics.models import Shipment, ShipmentLabel
 
     orders = list(orders.only("id", "shipping_cents", "shipping_quoted_cents", "free_shipping_rule"))
     labels = dict(Shipment.objects.filter(order_id__in=[o.pk for o in orders], resend_of__isnull=True,
@@ -579,7 +587,25 @@ def store_freight(orders) -> dict:
         if o.free_shipping_rule:
             free_orders += 1
             absorbed += max(0, labels.get(o.pk, quoted) - o.shipping_cents)
-    return {"cost_cents": cost, "estimated_cents": estimated, "absorbed_cents": absorbed, "free_orders": free_orders}
+    canceled = list(ShipmentLabel.objects.filter(shipment__order_id__in=[o.pk for o in orders], canceled_at__isnull=False,
+                                                 shipment__resend_of__isnull=True))
+    lost = sum(label.lost_cents for label in canceled)
+    pending = sum(label.refund_cents for label in canceled if label.refund_status == ShipmentLabel.Refund.PENDING)
+    return {"cost_cents": cost + lost, "estimated_cents": estimated, "absorbed_cents": absorbed,
+            "free_orders": free_orders, "lost_cents": lost, "refund_pending_cents": pending}
+
+
+def store_packaging(orders) -> dict:
+    """Embalagem e proteção confirmadas na Conferência de expedição. orders = pedidos que têm esse custo real."""
+    from apps.logistics.models import ShipmentVolume
+
+    by_order: dict[int, int] = defaultdict(int)
+    for order_id, package, protection in ShipmentVolume.objects.filter(
+            shipment__order__in=orders, shipment__resend_of__isnull=True, shipment__packing_confirmed_at__isnull=False,
+    ).values_list("shipment__order_id", "package_cost_cents", "protection_cost_cents"):
+        by_order[order_id] += package + protection
+    real = [value for value in by_order.values() if value]
+    return {"cost_cents": sum(real), "orders": len(real)}
 
 
 def results_series(months: list[date]) -> list[dict]:

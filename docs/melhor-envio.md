@@ -35,4 +35,6 @@ pelo webhook. Sandbox e produção são contas e aplicativos separados no Melhor
 6. Habilitar as transportadoras desejadas no painel do Melhor Envio e colocar saldo na carteira.
 7. Ligar "Frete pelo Melhor Envio no checkout" em Parâmetros.
 
-Peso e dimensões vêm do cadastro de cada SKU; sem eles a cotação usa 300 g e 16×11×6 cm.
+Loja avulsa: o frete usa a embalagem escolhida, com o peso bruto e as medidas externas dela, e a etiqueta só sai depois da
+Conferência de expedição. Regras em `embalagens-e-expedicao.md`. Ração recorrente segue com peso e medidas de cada SKU (sem
+eles, 300 g e 16×11×6 cm).

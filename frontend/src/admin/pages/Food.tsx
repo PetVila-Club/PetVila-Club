@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { adminApi, MAX_PRODUCT_IMAGES, type RemoveResult, uploadProductImages, useAdminApi } from '../api';
+import { adminApi, MAX_PRODUCT_IMAGES, PACKING_FLAGS, type PackingFlags, type RemoveResult, uploadProductImages, useAdminApi } from '../api';
 import {
   Badge, Btn, BulkBar, Card, ConfirmDelete, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader,
   SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useSelection,
@@ -16,7 +16,7 @@ interface Offer {
   lead_time_unit?: 'hours' | 'days'; lead_time_business?: boolean; lead_time_label: string; available: boolean;
   min_order_qty?: number | null; commercial_terms?: string; cost_updated_at?: string | null; cost_updated_by?: string;
 }
-interface FoodSku {
+interface FoodSku extends PackingFlags {
   id: number; code: string; variant_name: string; net_weight_g: number | null; weight_g: number | null;
   length_cm: string | null; width_cm: string | null; height_cm: string | null; gtin: string;
   price_cents: number | null; member_price_cents: number | null; promo_price_cents: number | null;
@@ -356,10 +356,12 @@ function SkuCard({ sku, lookups, can, onChange }: { sku: FoodSku; lookups: FoodL
       </>}>
       <div className="adm-form">
         <Field label="Peso líquido (g)" hint="2,5 kg = 2500">{num('net_weight_g')}</Field>
-        <Field label="Peso bruto (g)" hint="Usado no frete">{num('weight_g')}</Field>
+        <Field label="Peso bruto (g)" hint="Com o saco, sem a caixa de envio">{num('weight_g')}</Field>
         <Field label="Comprimento (cm)">{num('length_cm')}</Field>
         <Field label="Largura (cm)">{num('width_cm')}</Field>
         <Field label="Altura (cm)">{num('height_cm')}</Field>
+        <Field label="Na expedição" wide><span className="adm-row">{PACKING_FLAGS.map((x) => <label key={x.key} className="adm-check">
+          <input type="checkbox" disabled={!can.catalog} checked={v[x.key] ?? x.standard} onChange={(e) => setF({ ...f, [x.key]: e.target.checked })} /> {x.label}</label>)}</span></Field>
         <Field label="EAN/GTIN"><input disabled={!can.catalog} value={v.gtin ?? ''} onChange={(e) => setF({ ...f, gtin: e.target.value })} /></Field>
         <Field label="Preço de venda"><MoneyInput disabled={!can.commercial} value={v.price_cents} onChange={(c) => setF({ ...f, price_cents: c })} /></Field>
         <MemberPriceField value={v} saved={sku} discountBp={sku.member_discount_bp} disabled={!can.commercial} onChange={(p) => setF({ ...f, ...p })} />

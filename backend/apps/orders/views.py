@@ -43,7 +43,8 @@ class OrderSerializer(serializers.ModelSerializer):
 
     def get_shipments(self, obj):
         return [{"id": s.pk, "number": s.number, "status": s.status, "status_label": s.get_status_display(),
-                 "tracking_code": s.tracking_code, "tracking_url": s.tracking_url} for s in obj.shipments.all()]
+                 "tracking_code": s.tracking_code, "tracking_url": s.tracking_url,
+                 "trackings": s.trackings()} for s in obj.shipments.all()]
 
 
 @api_view(["POST"])
@@ -87,7 +88,7 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = OrderSerializer
 
     def get_queryset(self):
-        return Order.objects.filter(user=self.request.user).prefetch_related("lines", "payments", "shipments")
+        return Order.objects.filter(user=self.request.user).prefetch_related("lines", "payments", "shipments__labels")
 
     @action(detail=True, methods=["post"], url_path="billing")
     def change_billing(self, request, pk=None):

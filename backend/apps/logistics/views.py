@@ -36,11 +36,12 @@ class DeliverySerializer(serializers.ModelSerializer):
     content_status = serializers.SerializerMethodField()
     lines = DeliveryLineSerializer(many=True, read_only=True)
     can_review = serializers.SerializerMethodField()
+    trackings = serializers.SerializerMethodField()
 
     class Meta:
         model = Shipment
         fields = ["id", "number", "kind", "kind_label", "status", "status_label", "reference", "content_status",
-                  "carrier", "tracking_code", "tracking_url", "shipped_at", "delivered_at", "lines", "can_review",
+                  "carrier", "tracking_code", "tracking_url", "trackings", "shipped_at", "delivered_at", "lines", "can_review",
                   "created_at"]
 
     def get_reference(self, obj):
@@ -55,6 +56,9 @@ class DeliverySerializer(serializers.ModelSerializer):
             return "confirmado"
         return "previsto"
 
+    def get_trackings(self, obj) -> list[dict]:
+        return obj.trackings()
+
     def get_can_review(self, obj) -> bool:
         return obj.status == Shipment.Status.DELIVERED
 
@@ -67,7 +71,7 @@ class DeliveryViewSet(viewsets.ReadOnlyModelViewSet):
             Shipment.objects.filter(user=self.request.user)
             .exclude(status=Shipment.Status.CANCELED)
             .select_related("cycle__subscription", "order")
-            .prefetch_related("lines__dog", "lines__review", "lines__kit_line__replaces__sku__product")
+            .prefetch_related("labels", "lines__dog", "lines__review", "lines__kit_line__replaces__sku__product")
             .order_by("-created_at")
         )
 

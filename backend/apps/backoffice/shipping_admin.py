@@ -156,6 +156,7 @@ def label_data(shipment) -> dict:
     from .label_printing import last_job
 
     mode, detail = labels.fiscal_mode(shipment)
+    active = labels.active_labels(shipment)
     return {
         "enabled": me.is_connected(),
         "provider": shipment.label_provider,
@@ -163,6 +164,8 @@ def label_data(shipment) -> dict:
         "external_status": shipment.label_external_status,
         "service_id": shipment.label_service_id,
         "cost_cents": shipment.label_cost_cents,
+        "count": len(active),
+        "cancel_pending": any(x.cancel_requested_at for x in active),
         "print_url": shipment.label_print_url,
         "commercial": shipment.label_commercial,
         "fiscal_mode": mode,

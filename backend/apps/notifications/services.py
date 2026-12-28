@@ -460,8 +460,9 @@ def shipped(shipment) -> None:
         ref = shipment.cycle.code
     else:
         what, ref = "Sua entrega", shipment.number
+    codes = ", ".join(t["tracking_code"] for t in shipment.trackings()) or shipment.tracking_code
     notify(OutboundEmail.Kind.SHIPPED, shipment.user, dedupe_key=f"shipped:{shipment.pk}",
-           what=what, reference=ref, carrier=shipment.carrier, tracking_code=shipment.tracking_code,
+           what=what, reference=ref, carrier=shipment.carrier, tracking_code=codes,
            tracking_url=shipment.tracking_url or "", is_resend=bool(shipment.resend_of_id),
            address=_address_line(shipment.shipping_address), url=site_url("/minha-vila/entregas"))
 

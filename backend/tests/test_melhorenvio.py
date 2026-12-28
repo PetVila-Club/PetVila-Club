@@ -10,7 +10,7 @@ import pytest
 from apps.core.models import OperationalAlert, OperationalSetting
 from apps.fiscal.models import FiscalDocument
 from apps.logistics import melhorenvio as me
-from apps.logistics.models import MelhorEnvioConfig, Shipment, TrackingEvent
+from apps.logistics.models import MelhorEnvioConfig, Shipment, TrackingEvent, ShipmentVolume
 from apps.orders.models import FreeShippingRule, Order
 
 from .conftest import webhook
@@ -157,7 +157,17 @@ def _paid_checked_shipment(auth, api, tutor, staff):
     base = f"/api/v1/admin/shipments/{shipment.pk}"
     assert operator.post(f"{base}/start/", {}, format="json").status_code == 200
     assert operator.post(f"{base}/check/", {"counted": {product.code: 2}}, format="json").status_code == 200
+    confirm_packing(operator, base)
     return operator, shipment, base
+
+
+def confirm_packing(operator, base):
+    """Conferência de expedição aceitando a sugestão do motor (obrigatória antes da etiqueta da loja)."""
+    volumes = operator.get(f"{base}/packing/").json()["suggestion"]["volumes"]
+    response = operator.post(f"{base}/packing/", {"action": "confirm", "volumes": volumes, "accept_changes": True},
+                             format="json")
+    assert response.status_code == 200, response.json()
+    return response.json()
 
 
 def test_buy_label_tracks_and_ships_on_webhook(auth, api, tutor, staff, fake_me):
@@ -177,7 +187,9 @@ def test_buy_label_tracks_and_ships_on_webhook(auth, api, tutor, staff, fake_me)
     cart = next(c[1] for c in fake_me.calls if c[0] == "cart")
     assert cart["service"] == 1 and cart["options"]["non_commercial"] is True and "invoice" not in cart["options"]
     assert cart["from"]["state_register"] == "" and cart["to"]["document"] and cart["to"]["state_register"] == "ISENTO"
-    assert cart["volumes"] == [{"height": 6.0, "width": 11.0, "length": 16.0, "weight": 0.7}]
+    volume = ShipmentVolume.objects.get(shipment=shipment)  # o que foi confirmado na conferência
+    assert cart["volumes"] == [{"height": float(volume.height_cm), "width": float(volume.width_cm),
+                                "length": float(volume.length_cm), "weight": volume.gross_weight_g / 1000}]
     assert all(isinstance(p["quantity"], str) and isinstance(p["unitary_value"], str) for p in cart["products"])
 
     shipment.refresh_from_db()
@@ -232,7 +244,12 @@ def test_cancel_label_frees_shipment_for_new_one(auth, api, tutor, staff, fake_m
     assert ("cancel", "me-label-1") in fake_me.calls
     shipment.refresh_from_db()
     assert not shipment.tracking_code and not shipment.label_external_id and shipment.label_registered_at is None
-    assert "buy_label" in operator.get(f"{base}/").json()["allowed_actions"]
+    # outra etiqueta só depois de conferir de novo; a cancelada fica no histórico
+    assert "buy_label" not in operator.get(f"{base}/").json()["allowed_actions"]
+    confirm_packing(operator, base)
+    detail = operator.get(f"{base}/").json()
+    assert "buy_label" in detail["allowed_actions"]
+    assert [(x["external_id"], x["active"], x["refund_status"]) for x in detail["labels"]] == [("me-label-1", False, "pending")]
 
 
 def test_admin_connection_status_and_sender(auth, staff, fake_me, settings):

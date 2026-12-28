@@ -165,11 +165,13 @@ export interface OrderLine {
   id: number; sku_code: string; product_name: string; variant_name: string; quantity: number; list_price_cents: number;
   unit_price_cents: number; total_cents: number;
 }
+/** Rastreio de cada volume do envio (só etiquetas ativas). */
+export interface Tracking { volume: number; carrier: string; tracking_code: string; tracking_url: string; delivered: boolean }
 export interface Order {
   id: number; number: string; status: string; status_label: string; subtotal_cents: number; discount_cents: number;
   shipping_cents: number; total_cents: number; credit_cents: number; member_pricing: boolean; shipping_address: Record<string, string>;
   eta_days: number | null; billing_type: string; lines: OrderLine[]; payment: Payment | null; shipping_service?: string;
-  shipments: { id: number; number: string; status: string; status_label: string; tracking_code: string; tracking_url: string }[];
+  shipments: { id: number; number: string; status: string; status_label: string; tracking_code: string; tracking_url: string; trackings?: Tracking[] }[];
   created_at: string; paid_at: string | null;
 }
 
@@ -206,7 +208,7 @@ export interface DeliveryLine {
 }
 export interface Delivery {
   id: number; number: string; kind: string; kind_label: string; status: string; status_label: string; reference: string;
-  content_status: 'previsto' | 'confirmado'; carrier: string; tracking_code: string; tracking_url: string;
+  content_status: 'previsto' | 'confirmado'; carrier: string; tracking_code: string; tracking_url: string; trackings?: Tracking[];
   shipped_at: string | null; delivered_at: string | null; lines: DeliveryLine[]; can_review: boolean; created_at: string;
 }
 

@@ -181,6 +181,10 @@ body.adm-body::before { display: none; }
 .adm-table tfoot td { font-weight: 700; border-top: 1px solid var(--a-line-2); }
 .adm-cell-title { font-weight: 600; }
 .adm-cell-sub { font-size: 0.78rem; color: var(--a-ink-3); }
+.adm-ship .adm-cell-sub { display: block; }
+.adm-ship > .adm-callout, .adm-ship > .adm-row, .adm-ship > .adm-card, .adm-ship > .adm-grid--kpi { margin-bottom: 1rem; }
+.adm-ship__calc { margin-top: 0.75rem; }
+.adm-ship input[type="search"] { width: 16rem; }
 .adm-thumb { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: var(--a-surface-2); border: 1px solid var(--a-line); }
 
 /* -------- DRE */

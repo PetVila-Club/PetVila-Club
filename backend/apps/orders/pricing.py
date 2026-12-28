@@ -193,6 +193,8 @@ class Quote:
     shipping_service: str = ""
     shipping_quoted_cents: int = 0
     free_shipping_rule: str = ""
+    packing: object | None = None
+    shipping_quoted_at: str = ""
     # Frete da mesma entrega para o "outro lado": quanto um membro pagaria (para quem não é) ou quanto quem não é
     # membro pagaria (para o membro). None sem CEP/frete calculado.
     other_side_shipping_cents: int | None = None
@@ -254,6 +256,17 @@ class Quote:
         ship = self.club_shipping_savings_cents
         return {"member": self.member_pricing, "price_cents": price, "shipping_cents": ship,
                 "total_cents": price + ship, "shipping_known": self.other_side_shipping_cents is not None}
+
+    def packing_snapshot(self) -> dict | None:
+        """Composição logística que fica guardada no pedido, com a cotação que o cliente aceitou."""
+        if self.packing is None:
+            return None
+        from django.utils import timezone
+
+        return {**self.packing.as_dict(), "provider": self.shipping_provider, "service_id": self.shipping_service_id,
+                "service": self.shipping_service, "eta_days": self.eta_days, "quoted_cents": self.shipping_quoted_cents,
+                "charged_cents": self.shipping_cents, "free_shipping_rule": self.free_shipping_rule,
+                "quoted_at": self.shipping_quoted_at or timezone.now().isoformat()}
 
     def as_dict(self) -> dict:
         club_offer = None
@@ -332,7 +345,8 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
     from .delivery import quote_delivery
 
     delivery = quote_delivery(cep if lines else None, [(line.sku, line.quantity, line.unit_price_cents) for line in lines],
-                              merchandise_cents=merchandise, member=member, service_id=shipping_service_id)
+                              merchandise_cents=merchandise, member=member, service_id=shipping_service_id,
+                              pack=True)
     if delivery.problem:
         problems.append(delivery.problem)
     from .delivery import price_for
@@ -362,5 +376,6 @@ def build_quote(user, items: list[dict], cep: str | None, subscription_key: str 
                  shipping_provider=delivery.provider, shipping_options=shipping_options,
                  shipping_service_id=delivery.service_id, shipping_service=delivery.label,
                  shipping_quoted_cents=delivery.quoted_cents, free_shipping_rule=delivery.free_rule,
-                 other_side_shipping_cents=other_side)
+                 other_side_shipping_cents=other_side, packing=delivery.packing,
+                 shipping_quoted_at=getattr(delivery.chosen, "quoted_at", ""))
 

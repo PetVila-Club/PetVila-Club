@@ -113,6 +113,8 @@ class Order(TimeStampedModel):
     shipping_quoted_cents = models.PositiveIntegerField("frete cotado cheio (centavos)", default=0,
                                                         help_text="Valor da cotação antes do frete grátis.")
     free_shipping_rule = models.CharField("regra de frete grátis aplicada", max_length=80, blank=True)
+    # Foto da composição logística usada na cotação (volumes, pesos, medidas, serviço). Não muda depois da compra.
+    packing_estimate = models.JSONField("composição logística estimada", null=True, blank=True)
     billing_type = models.CharField("meio de pagamento", max_length=20)
     accepted_terms = models.JSONField("aceite", default=dict)
     idempotency_key = models.CharField(max_length=120)

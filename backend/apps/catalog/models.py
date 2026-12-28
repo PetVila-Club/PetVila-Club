@@ -441,6 +441,16 @@ class SKU(TimeStampedModel):
     length_cm = models.DecimalField("comprimento (cm)", max_digits=6, decimal_places=1, null=True, blank=True)
     width_cm = models.DecimalField("largura (cm)", max_digits=6, decimal_places=1, null=True, blank=True)
     height_cm = models.DecimalField("altura (cm)", max_digits=6, decimal_places=1, null=True, blank=True)
+    # Acomodação na embalagem de expedição (apps/logistics/packing.py). Valem para a loja avulsa.
+    can_rotate = models.BooleanField("pode tombar na caixa", default=True,
+                                     help_text="Desligado: viaja sempre em pé (só gira sobre a base).")
+    can_stack = models.BooleanField("pode ter outro produto em cima", default=True)
+    is_fragile = models.BooleanField("frágil", default=False,
+                                     help_text="Nada vai em cima e o volume leva material de proteção.")
+    needs_protection = models.BooleanField("precisa de proteção extra", default=False)
+    ships_in_own_package = models.BooleanField("pode ir na embalagem original", default=False,
+                                               help_text="Vai sem caixa da PetVila, ex.: saco de ração de 10 kg.")
+    ships_alone = models.BooleanField("vai sempre num volume só dele", default=False)
 
     # PET-02: compatibilidade. Lista vazia de portes = informação desconhecida (exige revisão).
     contains = models.ManyToManyField(Tag, blank=True, related_name="skus", verbose_name="contém (ingredientes/materiais)")
@@ -539,13 +549,16 @@ class SKU(TimeStampedModel):
             missing.append("conferência")
         return missing
 
-    def recommended_data(self) -> list[str]:
-        """Dados que faltam mas não bloqueiam a venda."""
-        missing = []
-        if not self.weight_g:
-            missing.append("peso")
+    def missing_logistics(self) -> list[str]:
+        """O que falta para o frete da loja ser calculado com os dados reais (não bloqueia a venda)."""
+        missing = [] if self.weight_g else ["peso"]
         if not (self.length_cm and self.width_cm and self.height_cm):
             missing.append("dimensões")
+        return missing
+
+    def recommended_data(self) -> list[str]:
+        """Dados que faltam mas não bloqueiam a venda."""
+        missing = self.missing_logistics()
         if not self.product.description:
             missing.append("descrição")
         return missing

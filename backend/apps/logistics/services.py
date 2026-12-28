@@ -25,7 +25,8 @@ def create_shipment_for_order(order) -> Shipment:
     shipment, created = Shipment.objects.get_or_create(
         order=order, resend_of=None,
         defaults={"kind": Shipment.Kind.STORE, "user": order.user, "shipping_address": order.shipping_address,
-                  "service": order.shipping_service, "label_service_id": order.shipping_service_id},
+                  "service": order.shipping_service, "label_service_id": order.shipping_service_id,
+                  "packing_estimate": order.packing_estimate},
     )
     if created:
         for line in order.lines.select_related("sku__product"):
@@ -292,6 +293,8 @@ def register_label(shipment: Shipment, *, carrier: str, tracking_code: str, acto
         if shipment.tracking_code != tracking_code:
             raise DomainError(f"Esta expedição já tem etiqueta ({shipment.tracking_code}). Cancele-a antes de gerar outra.")
         return shipment
+    if shipment.label_external_id:
+        raise DomainError("Há uma etiqueta do Melhor Envio em andamento. Conclua ou cancele antes de registrar outra.")
     if shipment.status != Shipment.Status.CHECKED:
         raise DomainError("Confira os itens antes de registrar a etiqueta.")
     _check_fulfillable(shipment)

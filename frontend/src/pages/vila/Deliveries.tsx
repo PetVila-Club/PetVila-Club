@@ -1,3 +1,4 @@
+import { TrackingList } from '../../components/TrackingList';
 import { useLiveRefresh } from '../../lib/useLiveRefresh';
 import { useState } from 'react';
 import { api } from '../../api/client';
@@ -80,7 +81,7 @@ function DeliveryCard({ delivery, onChange }: { delivery: Delivery; onChange: ()
       <div className="list__item">
         <div>
           <h3>{delivery.kind_label} · {delivery.reference}</h3>
-          <p className="small muted">Expedição {delivery.number}{delivery.tracking_code ? ` · rastreio ${delivery.tracking_code}` : ''}{delivery.carrier ? ` (${delivery.carrier})` : ''}</p>
+          <p className="small muted">Expedição {delivery.number}{delivery.tracking_code && (delivery.trackings?.length ?? 0) < 2 ? ` · rastreio ${delivery.tracking_code}` : ''}{delivery.carrier ? ` (${delivery.carrier})` : ''}</p>
         </div>
         <StatusBadge status={delivery.status} label={delivery.status_label} />
       </div>
@@ -89,7 +90,7 @@ function DeliveryCard({ delivery, onChange }: { delivery: Delivery; onChange: ()
           ? <><span className="badge badge--ok">Conteúdo confirmado</span> Estes são os produtos realmente expedidos.</>
           : <><span className="badge">Previsão</span> Conteúdo previsto; pode mudar até a expedição.</>}
       </p>
-      {delivery.tracking_url && <a href={delivery.tracking_url} target="_blank" rel="noreferrer" className="small">Acompanhar no site da transportadora</a>}
+      {(delivery.trackings?.length ?? 0) > 1 ? <TrackingList trackings={delivery.trackings!} /> : delivery.tracking_url && <a href={delivery.tracking_url} target="_blank" rel="noreferrer" className="small">Acompanhar no site da transportadora</a>}
       {Object.entries(byDog).map(([dog, lines]) => (
         <div key={dog} className="stack" style={{ ['--stack' as string]: '0.5rem' }}>
           {delivery.kind !== 'store' && <p className="eyebrow">{dog}</p>}

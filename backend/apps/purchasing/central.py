@@ -31,6 +31,7 @@ from apps.core.exceptions import DomainError
 from apps.core.services import Roles, audit, get_setting, has_role, raise_alert, require_role
 from apps.inventory import services as stock
 from apps.inventory.models import Lot, StockLevel, StockMovement
+from apps.logistics.models import ShippingPackage
 
 from .models import (ConsumptionRule, GoodsReceiptLine, Payable, PurchaseInvoice, PurchaseInvoiceItem, SkuCostChange,
                      Supplier)
@@ -629,20 +630,29 @@ def consume_for_shipment(shipment, actor=None) -> list:
         operation = "subscriptions"
     elif kind in ("store", "food"):
         rules = ConsumptionRule.objects.filter(is_active=True, per="order")
+        if kind == "store" and shipment.packing_confirmed_at:
+            # A caixa usada é a da conferência; a receita segue valendo para o resto (fita, papel, etiqueta).
+            rules = rules.exclude(sku__in=ShippingPackage.objects.exclude(supply_sku=None).values("supply_sku"))
         operation = "store"
     else:
         return []
+    needs = [(rule.sku, rule.quantity, f"pack:{shipment.pk}:{rule.pk}") for rule in rules.select_related("sku")]
+    volumes = []
+    if kind == "store" and shipment.packing_confirmed_at:
+        volumes = list(shipment.volumes.exclude(package__supply_sku=None).select_related("package__supply_sku"))
+        needs += [(v.package.supply_sku, 1, f"pack:{shipment.pk}:volume:{v.position}") for v in volumes]
     out = []
-    for rule in rules.select_related("sku"):
-        mv = stock.consume(rule.sku, rule.quantity, category="packaging", actor=actor, operation=operation,
-                           reason=f"Embalagem do envio {shipment.number}", reference=shipment, allow_partial=True,
-                           key=f"pack:{shipment.pk}:{rule.pk}")
-        if mv is None or -mv.quantity < rule.quantity:
-            raise_alert("packaging_short", f"Insumo em falta: {rule.sku.code}",
-                        detail=f"O envio {shipment.number} pedia {rule.quantity} un. e o estoque não tinha.",
-                        obj=rule.sku, dedupe_key=f"packaging-short-{rule.sku_id}-{timezone.localdate()}")
+    for sku, quantity, key in needs:
+        mv = stock.consume(sku, quantity, category="packaging", actor=actor, operation=operation,
+                           reason=f"Embalagem do envio {shipment.number}", reference=shipment, allow_partial=True, key=key)
+        if mv is None or -mv.quantity < quantity:
+            raise_alert("packaging_short", f"Insumo em falta: {sku.code}",
+                        detail=f"O envio {shipment.number} pedia {quantity} un. e o estoque não tinha.",
+                        obj=sku, dedupe_key=f"packaging-short-{sku.pk}-{timezone.localdate()}")
         if mv is not None:
             out.append(mv)
+    if volumes:
+        shipment.volumes.filter(pk__in=[v.pk for v in volumes]).update(from_stock=True)
     return out
 
 

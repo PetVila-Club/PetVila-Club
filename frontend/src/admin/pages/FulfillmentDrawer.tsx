@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import type { Order } from '../../api/types';
 import { BILLING_LABEL, dateTime } from '../../lib/format';
-import { adminApi, useAdminApi } from '../api';
+import { adminApi, useAdminApi, type ShippingLabel } from '../api';
 import { Badge, Btn, Drawer, ErrorBox, Field, fmt, Loading, statusTone, useAction } from '../ui';
 import { DeleteTestDrawer } from './CleanupDrawer';
 import { BoxPackageInfo, MelhorEnvioLabel, type LabelInfo } from './MelhorEnvio';
+import { PackingConference, type ConferenceInfo } from './PackingConference';
 import { FiscalEditor, IncidentsPanel, ReturnForm, type FiscalRow, type IncidentRow } from './ShipmentExtras';
 
 type Customer = { name: string; email: string; phone: string };
@@ -15,7 +16,7 @@ type ShipmentDetail = {
   created_at: string; shipped_at: string | null; delivered_at: string | null;
   lines: { id: number; sku_code: string; product_name: string; quantity: number; dog: string | null; lot: string | null }[];
   divergences: { sku: string; expected: number; counted: number; kind: string }[];
-  allowed_actions: string[]; label: LabelInfo; blocked_reason: string;
+  allowed_actions: string[]; label: LabelInfo; labels: ShippingLabel[]; conference: ConferenceInfo | null; blocked_reason: string;
   ship_on?: string | null; expected_delivery_on?: string | null; fiscal_ready: boolean; fiscal_reason: string;
   fiscal_documents: FiscalRow[];
   can_print: boolean;
@@ -83,7 +84,8 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
       {!s.fiscal_ready && !s.can_fiscal && !s.can_issue_fiscal && <p className="adm-muted">O financeiro registra a autorização da nota antes da expedição.</p>}
     </section>
     {s.label.package && <BoxPackageInfo pkg={s.label.package} />}
-    <MelhorEnvioLabel shipmentId={s.id} label={s.label} actions={s.allowed_actions} onChange={onChange} />
+    {s.conference && s.status !== 'canceled' && <PackingConference shipmentId={s.id} info={s.conference} onChange={onChange} />}
+    <MelhorEnvioLabel shipmentId={s.id} label={s.label} labels={s.labels} actions={s.allowed_actions} onChange={onChange} />
     {can('label') && !s.label.pending_purchase && <section className="adm-grid"><h4>{can('buy_label') ? 'Ou registre uma etiqueta feita fora do Melhor Envio' : 'Etiqueta e rastreio'}</h4><div className="adm-form">
       <Field label="Transportadora"><input value={carrier} maxLength={80} onChange={(e) => setCarrier(e.target.value)} /></Field>
       <Field label="Código de rastreio ou registro de entrega"><input value={tracking} maxLength={80} onChange={(e) => setTracking(e.target.value)} /></Field>
@@ -91,7 +93,7 @@ function ShipmentPanel({ shipment: s, onChange }: { shipment: ShipmentDetail; on
       </div><Btn busy={busy} disabled={!carrier.trim() || !tracking.trim()} onClick={() => act('label', {
         carrier, tracking_code: tracking, tracking_url: trackingUrl,
       }, 'Etiqueta registrada')}>Registrar etiqueta</Btn></section>}
-    {s.tracking_code && <p><strong>{s.carrier}</strong> · {s.tracking_code}
+    {s.tracking_code && s.label.count < 2 && <p><strong>{s.carrier}</strong> · {s.tracking_code}
       {s.tracking_url && <> · <a href={s.tracking_url} target="_blank" rel="noreferrer">Acompanhar entrega ↗</a></>}</p>}
     {can('ship') && <Btn variant="primary" busy={busy} onClick={() => window.confirm('Confirma a saída deste envio para a transportadora?') && act('ship', {}, 'Envio confirmado e Minha Vila atualizada')}>Confirmar envio</Btn>}
     {can('deliver') && <Btn variant="primary" busy={busy} onClick={() => window.confirm('Confirma que o cliente recebeu esta entrega?') && act('deliver', {}, 'Entrega confirmada e Minha Vila atualizada')}>Confirmar entrega</Btn>}
