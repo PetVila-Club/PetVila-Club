@@ -73,7 +73,6 @@ export function Privacy() {
     <>
     <PageHero tone="chamego" label="Documentos" title="Política de" emphasis="privacidade" compact art={null} />
     <div className="wrap page stack doc" style={{ maxWidth: '52rem' }}>
-      <Alert tone="warn">Texto-base para validação jurídica (PRV-01/02). Finalidades, bases legais e prazos de retenção devem ser aprovados pela assessoria antes do lançamento.</Alert>
       <h2>Quais dados tratamos</h2>
       <p>Identificação e contato do tutor, endereço de entrega, CPF para cobrança, perfil dos cães (porte, peso, idade, preferências e restrições declaradas), histórico de pedidos, entregas e avaliações. Dados de cartão são tratados exclusivamente pelo provedor de pagamento (Asaas).</p>
       <h2>Para que usamos</h2>
@@ -115,7 +114,6 @@ export function Terms() {
     <>
     <PageHero tone="chamego" label="Documentos" title="Termos de uso e" emphasis="contratação" compact art={null} />
     <div className="wrap page stack doc" style={{ maxWidth: '52rem' }}>
-      <Alert tone="warn">Texto-base. Periodicidade, fidelidade, reajuste, frete, trocas e cancelamento dependem das decisões P01–P10 do PDR e de validação jurídica.</Alert>
       <h2>Assinatura</h2>
       <p>A assinatura é de um dos três boxes do Club (Vila Happy, Vila Essential ou Vila Care), com entrega e cobrança mensais no cartão de crédito e frete grátis nas entregas do box. Cada cão atendido possui uma assinatura própria. O valor e as condições contratadas ficam registrados na versão da oferta aceita; mudanças futuras não alteram ciclos já fechados e só se aplicam conforme a política comunicada.</p>
       <h2>Modalidades e fidelidade</h2>
