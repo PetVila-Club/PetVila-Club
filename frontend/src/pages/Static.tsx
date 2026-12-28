@@ -114,7 +114,6 @@ export function Terms() {
     <>
     <PageHero tone="chamego" label="Documentos" title="Termos de uso e" emphasis="contratação" compact art={null} />
     <div className="wrap page stack doc" style={{ maxWidth: '52rem' }}>
-      <Alert tone="warn">Texto-base. Periodicidade, fidelidade, reajuste, frete, trocas e cancelamento dependem das decisões P01–P10 do PDR e de validação jurídica.</Alert>
       <h2>Assinatura</h2>
       <p>A assinatura é de um dos três boxes do Club (Vila Happy, Vila Essential ou Vila Care), com entrega e cobrança mensais no cartão de crédito e frete grátis nas entregas do box. Cada cão atendido possui uma assinatura própria. O valor e as condições contratadas ficam registrados na versão da oferta aceita; mudanças futuras não alteram ciclos já fechados e só se aplicam conforme a política comunicada.</p>
       <h2>Modalidades e fidelidade</h2>
