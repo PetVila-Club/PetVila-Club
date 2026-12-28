@@ -73,7 +73,6 @@ export function Privacy() {
     <>
     <PageHero tone="chamego" label="Documentos" title="Política de" emphasis="privacidade" compact art={null} />
     <div className="wrap page stack doc" style={{ maxWidth: '52rem' }}>
-      <Alert tone="warn">Texto-base para validação jurídica (PRV-01/02). Finalidades, bases legais e prazos de retenção devem ser aprovados pela assessoria antes do lançamento.</Alert>
       <h2>Quais dados tratamos</h2>
       <p>Identificação e contato do tutor, endereço de entrega, CPF para cobrança, perfil dos cães (porte, peso, idade, preferências e restrições declaradas), histórico de pedidos, entregas e avaliações. Dados de cartão são tratados exclusivamente pelo provedor de pagamento (Asaas).</p>
       <h2>Para que usamos</h2>

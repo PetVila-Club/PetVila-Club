@@ -114,7 +114,7 @@ cópias por 48 horas; se o servidor não conseguir enviar em 47 horas depois do 
   navegador que não volta, 90 dias; eventos de navegação, 90 dias; conversões enviadas, 13 meses; com o pedido
   ficam o canal e a campanha, e o código do navegador sai em 13 meses. Excluir ou
   anonimizar um cliente apaga tudo o que o ligava a isso.
-- O texto da Política de privacidade **precisa de validação jurídica** antes de ligar em produção.
+- O texto da Política de privacidade foi aprovado pelo jurídico em 28/12/2026. Mudou o que é coletado ou enviado? Volta para revisão.
 
 ## Configuração
 
