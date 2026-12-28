@@ -31,6 +31,8 @@ const LABELS: Record<string, string> = {
   site_metrics_enabled: 'Medição de visitas e funil do site',
   melhorenvio_quote_enabled: 'Frete pelo Melhor Envio no checkout',
   melhorenvio_handling_days: 'Dias de separação somados ao prazo do frete',
+  packaging_default_tare_g: 'Peso da embalagem quando nenhuma cadastrada serve (g)',
+  packing_quote_alternatives: 'Combinações de embalagem cotadas por carrinho',
   shipping_reserve_price_cents: 'Frete de reserva (Melhor Envio fora do ar)',
   shipping_reserve_eta_days: 'Prazo do frete de reserva (dias úteis)',
   melhorenvio_allow_content_declaration: 'Etiqueta real sem NF-e (declaração de conteúdo)',
@@ -133,7 +135,7 @@ function SettingsTab({ only }: { only?: string[] }) {
   );
 }
 
-const SHIPPING_KEYS = ['melhorenvio_quote_enabled', 'melhorenvio_handling_days', 'shipping_reserve_price_cents', 'shipping_reserve_eta_days'];
+const SHIPPING_KEYS = ['melhorenvio_quote_enabled', 'melhorenvio_handling_days', 'packaging_default_tare_g', 'packing_quote_alternatives', 'shipping_reserve_price_cents', 'shipping_reserve_eta_days'];
 
 function ShippingTab() {
   return (

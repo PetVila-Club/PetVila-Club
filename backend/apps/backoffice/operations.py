@@ -23,7 +23,12 @@ def customer(user):
 def history(obj):
     labels = {"picking_started": "Separação iniciada", "shipment_checked": "Conferência registrada",
               "label_registered": "Etiqueta registrada", "shipment_shipped": "Enviado",
-              "shipment_delivered": "Entregue", "shipment_canceled": "Expedição cancelada", "incident_opened": "Ocorrência registrada"}
+              "shipment_delivered": "Entregue", "shipment_canceled": "Expedição cancelada", "incident_opened": "Ocorrência registrada",
+              "packing_confirmed": "Embalagem, peso e frete conferidos", "packing_reopened": "Conferência reaberta",
+              "label_cart": "Etiqueta no carrinho do Melhor Envio", "label_canceled": "Etiqueta cancelada",
+              "label_cancel_requested": "Cancelamento da etiqueta pedido", "label_adjusted": "Custo da etiqueta ajustado",
+              "label_refund_confirmed": "Reembolso confirmado", "label_refund_denied": "Etiqueta não reembolsada",
+              "label_print_queued": "Enviado para a impressora", "label_printed": "Impresso"}
     return [{"action": row.action, "label": labels.get(row.action, row.action), "at": row.created_at,
              "actor": row.actor.full_name or row.actor.email if row.actor else "Sistema", "reason": row.reason}
             for row in AuditLog.objects.filter(object_type=obj._meta.label, object_id=str(obj.pk))
@@ -42,7 +47,10 @@ def shipment_data(shipment, user):
     from apps.logistics.melhorenvio import is_connected
 
     from .fulfillment import fiscal_row
+    from .packing_admin import conference_data, label_rows
     from .shipping_admin import label_data
+
+    conference = conference_data(s, user)
 
     me_connected = is_connected()
     actions = []
@@ -54,7 +62,7 @@ def shipment_data(shipment, user):
         if s.status == "checked":
             if not s.tracking_code:
                 actions.append("label")
-                if me_connected:
+                if me_connected and (conference is None or conference["confirmed_at"] or s.label_external_id):
                     actions.append("buy_label")
             elif fiscal_ready:
                 actions.append("ship")
@@ -82,6 +90,7 @@ def shipment_data(shipment, user):
                    "quantity": l.quantity, "dog": l.dog.name if l.dog_id else None,
                    "lot": str(l.lot) if l.lot_id else None} for l in s.lines.select_related("dog", "lot")],
         "divergences": s.divergences, "allowed_actions": actions, "label": label_data(s),
+        "conference": conference, "labels": label_rows(s),
         "blocked_reason": ("" if fulfillable or s.status == "canceled" else BOX_REFUNDED if refunded
                            else "Pedido ou ciclo sem liberação para expedição."),
         "box_cancel": box_cancel if has_role(user, Roles.GESTOR, Roles.FINANCEIRO) else None,

@@ -9,7 +9,7 @@ from apps.subscriptions import admin_api as club_admission
 from apps.tracking import admin_api as tracking
 from apps.visits import admin_api as visits
 
-from . import box_split_admin, box_templates, food_admin, api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, recurring, sales, settings_admin, shipping_admin, team, views
+from . import box_split_admin, box_templates, food_admin, api_keys, club_advantage, banners, label_drafts, photo_import, label_printing, billing, customers, fiscal_admin, fulfillment, operations, packing_admin, recurring, sales, settings_admin, shipping_admin, team, views
 from .auth import AdminLoginView, AdminRefreshView
 
 router = DefaultRouter()
@@ -102,6 +102,12 @@ urlpatterns = [
     path("label-printing/queue/", label_printing.queue, name="admin-label-printing-queue"),
     path("label-printing/jobs/<int:pk>/<str:verb>/", label_printing.job_action, name="admin-label-printing-job"),
     path("shipments/<int:pk>/shipping-options/", shipping_admin.shipment_shipping_options, name="admin-shipment-options"),
+    path("shipments/<int:pk>/packing/", packing_admin.shipment_packing, name="admin-shipment-packing"),
+    path("shipping-packages/", packing_admin.packages, name="admin-shipping-packages"),
+    path("shipping-packages/simulate/", packing_admin.simulate, name="admin-shipping-packages-simulate"),
+    path("shipping-packages/<int:pk>/", packing_admin.package_detail, name="admin-shipping-package"),
+    path("shipping-labels/", packing_admin.labels_list, name="admin-shipping-labels"),
+    path("shipping-labels/<int:pk>/<str:verb>/", packing_admin.label_action, name="admin-shipping-label-action"),
     path("shipments/<int:pk>/<str:verb>/", views.shipment_action, name="admin-shipment-action"),
     path("subscriptions/", views.subscriptions_list, name="admin-subscriptions"),
     path("subscriptions/<int:pk>/", billing.subscription_detail, name="admin-subscription-detail"),

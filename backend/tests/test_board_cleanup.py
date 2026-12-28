@@ -4,7 +4,7 @@ from apps.backoffice.models import PurgeSnapshot
 from apps.core.models import AuditLog
 from apps.curation.models import CycleKit
 from apps.inventory.models import StockLevel
-from apps.logistics.models import Shipment
+from apps.logistics.models import Shipment, ShipmentLabel
 from apps.orders.models import Order
 from apps.payments.asaas import get_client
 from apps.payments.models import Payment
@@ -99,13 +99,12 @@ def test_delete_paid_order_blocked_in_production(auth, api, tutor, staff, settin
 def test_delete_order_cancels_unposted_label_and_blocks_posted(auth, api, tutor, staff, fake_me):  # noqa: F811
     _op, shipment, _base = _paid_checked_shipment(auth, api, tutor, staff)
     order = {"id": shipment.order_id}
-    Shipment.objects.filter(pk=shipment.pk).update(label_provider="melhorenvio", label_external_id="me-1",
-                                                   label_external_status="posted")
+    label = ShipmentLabel.objects.create(shipment=shipment, external_id="me-1", external_status="posted")
     gestor = auth(staff["gestor"])
     prev = gestor.get(f"{A}/orders/{order['id']}/delete-preview/").json()
     assert prev["can_delete"] is False and "Melhor Envio" in prev["blockers"][0]
 
-    Shipment.objects.filter(pk=shipment.pk).update(label_external_status="released")
+    ShipmentLabel.objects.filter(pk=label.pk).update(external_status="released")
     prev = gestor.get(f"{A}/orders/{order['id']}/delete-preview/").json()
     assert prev["can_delete"] is True and any("Melhor Envio" in n for n in prev["notes"])
     r = gestor.post(f"{A}/orders/{order['id']}/delete/", {"confirm": "EXCLUIR"}, format="json")

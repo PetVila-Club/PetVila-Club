@@ -1,3 +1,4 @@
+import { TrackingList } from '../components/TrackingList';
 import { useLiveRefresh } from '../lib/useLiveRefresh';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { AutoCardRedirect, BillingSwitch } from '../components/PayFlow';
@@ -36,8 +37,9 @@ export default function OrderConfirmation() {
         <p>Pagamento confirmado → Em separação → Enviado → Entregue</p>
         {order.shipments.map((shipment) => <div key={shipment.id}>
           <strong>{shipment.number}</strong> · <StatusBadge status={shipment.status} label={shipment.status_label} />
+          {(shipment.trackings?.length ?? 0) > 1 ? <TrackingList trackings={shipment.trackings!} /> : <>
           {shipment.tracking_code && <p>Rastreio: {shipment.tracking_code}</p>}
-          {shipment.tracking_url && <a href={shipment.tracking_url} target="_blank" rel="noreferrer">Acompanhar entrega</a>}
+          {shipment.tracking_url && <a href={shipment.tracking_url} target="_blank" rel="noreferrer">Acompanhar entrega</a>}</>}
         </div>)}
         <button className="btn btn--sm btn--ghost" onClick={reload} disabled={loading}>Atualizar andamento</button>
       </section>

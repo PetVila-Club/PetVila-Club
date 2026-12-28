@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { adminApi, MAX_PRODUCT_IMAGES, uploadProductImages, type AdminProduct, type AdminSKU, type CategoryOption, type Lookups, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
+import { adminApi, MAX_PRODUCT_IMAGES, PACKING_FLAGS, uploadProductImages, type AdminProduct, type AdminSKU, type CategoryOption, type Lookups, type PurgePreview, type PurgeResult, type RemoveResult, useAdminApi } from '../api';
 import { Badge, BulkBar, Btn, Card, ConfirmDelete, Drawer, EmptyState, ErrorBox, Field, fmt, Kpi, Loading, MarginBar, MoneyInput, PageHeader, SelectAllBox, SelectBox, Tabs, useAction, useAdmin, useBulk, useSelection } from '../ui';
 import { currentMemberPrice, MemberPriceField } from '../memberPrice';
 
@@ -452,7 +452,7 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
   const save = () => run(async () => {
     const body = { product: s.product, code: s.code, variant_name: s.variant_name, unit_description: s.unit_description, price_cents: s.price_cents,
       member_price_cents: s.member_price_cents, member_price_auto: s.member_price_auto ?? true, cost_cents: s.cost_cents, weight_g: s.weight_g, length_cm: s.length_cm, width_cm: s.width_cm,
-      height_cm: s.height_cm, is_active: s.is_active ?? true, sellable_in_store: s.sellable_in_store ?? true, ncm: s.ncm || '',
+      height_cm: s.height_cm, ...Object.fromEntries(PACKING_FLAGS.map((f) => [f.key, s[f.key] ?? f.standard])), is_active: s.is_active ?? true, sellable_in_store: s.sellable_in_store ?? true, ncm: s.ncm || '',
       icms_origin: s.icms_origin ?? null, promo_price_cents: s.promo_price_cents ?? null, promo_starts_at: s.promo_starts_at || null,
       promo_ends_at: s.promo_ends_at || null, min_price_cents: s.min_price_cents ?? null,
       gtin: s.gtin || '', cest: s.cest || '', ncm_status: s.ncm_status || '', purpose: s.purpose || 'store_box',
@@ -497,7 +497,7 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
         <Field label="Preço mínimo" hint="Piso: nenhum preço pode ficar abaixo."><MoneyInput value={s.min_price_cents ?? null} onChange={(v) => set({ min_price_cents: v })} disabled={!canEdit} /></Field>
         <Field label="Custo" hint="Interno. Nunca aparece para o cliente."><MoneyInput value={s.cost_cents} onChange={(v) => set({ cost_cents: v ?? 0 })} disabled={!canEdit} /></Field>
         <Field label="Margem"><div className="adm-row"><MarginBar value={margin} /><span className="adm-note">membro</span><MarginBar value={memberMargin} /></div></Field>
-        <Field label="Peso com embalagem (g)"><input type="number" value={s.weight_g ?? ''} onChange={(e) => set({ weight_g: e.target.value ? Number(e.target.value) : null })} disabled={!canEdit} /></Field>
+        <Field label="Peso bruto do produto (g)" hint="Com a embalagem dele, sem a caixa de envio."><input type="number" value={s.weight_g ?? ''} onChange={(e) => set({ weight_g: e.target.value ? Number(e.target.value) : null })} disabled={!canEdit} /></Field>
         <Field label="Dimensões C × L × A (cm)">
           <div className="adm-row" style={{ flexWrap: 'nowrap' }}>
             <input value={dim(s.length_cm)} onChange={(e) => set({ length_cm: e.target.value || null })} aria-label="Comprimento" disabled={!canEdit} />
@@ -505,6 +505,8 @@ function SkuEditor({ sku, canEdit, canStock, onSaved, onRemoved, onDiscard }: {
             <input value={dim(s.height_cm)} onChange={(e) => set({ height_cm: e.target.value || null })} aria-label="Altura" disabled={!canEdit} />
           </div>
         </Field>
+        <Field label="Na expedição" hint="Usado para escolher a embalagem do frete na loja." wide>
+          <span className="adm-row">{PACKING_FLAGS.map((f) => <label key={f.key} className="adm-check"><input type="checkbox" checked={s[f.key] ?? f.standard} onChange={(e) => set({ [f.key]: e.target.checked })} disabled={!canEdit} /> {f.label}</label>)}</span></Field>
         <Field label="NCM" hint="8 dígitos, definido com o contador. Obrigatório para a NF-e.">
           <input value={s.ncm || ''} inputMode="numeric" maxLength={10} placeholder="00000000" onChange={(e) => set({ ncm: e.target.value })} disabled={!canEdit} /></Field>
         <Field label="Origem da mercadoria" hint="Vazio usa a origem padrão das regras da NF-e.">

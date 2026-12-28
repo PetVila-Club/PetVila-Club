@@ -77,6 +77,7 @@ def me(request):
                          "stock_view": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.CURADOR, Roles.FINANCEIRO),
                          "incidents_view": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.ATENDIMENTO),
                          "label_print": has_role(request.user, Roles.GESTOR, Roles.OPERACAO),
+                         "packages_view": has_role(request.user, Roles.GESTOR, Roles.OPERACAO, Roles.FINANCEIRO),
                          "emails_view": has_role(request.user, Roles.GESTOR, Roles.ATENDIMENTO, Roles.FINANCEIRO, Roles.OPERACAO),
                          "emails_edit": has_role(request.user, Roles.GESTOR),
                          # Compras via NF-e e Central de Custos
@@ -1034,7 +1035,8 @@ def shipment_action(request, pk: int, verb: str):
     elif verb == "buy_label":
         from apps.logistics import labels
 
-        labels.buy_label(shipment, actor=request.user, service_id=request.data.get("service_id"))
+        labels.buy_label(shipment, actor=request.user, service_id=request.data.get("service_id"),
+                         expected_cents=request.data.get("expected_cents"))
     elif verb == "cancel_label":
         from apps.logistics import labels
 

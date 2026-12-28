@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { dateTime } from '../../lib/format';
-import { adminApi, useAdminApi } from '../api';
+import { adminApi, useAdminApi, type ShippingLabel } from '../api';
+import { LabelLine } from './ShippingLabels';
 import { Badge, Btn, Card, ErrorBox, Field, fmt, Loading, useAction } from '../ui';
 
 export type LabelInfo = {
@@ -8,7 +9,7 @@ export type LabelInfo = {
   cost_cents: number | null; print_url: string; commercial: boolean | null; fiscal_mode: 'invoice' | 'declaration' | 'blocked';
   fiscal_detail: string; pending_purchase: boolean; can_print: boolean;
   last_print: { id: number; status: string; status_label: string; error: string; printed_at: string | null; created_at: string } | null;
-  package: BoxPackage | null;
+  package: BoxPackage | null; count: number; cancel_pending: boolean;
 };
 export type BoxPackage = {
   plan: string; box_weight_g: number; box_weight_missing: boolean; items_weight_g: number; total_weight_g: number;
@@ -44,13 +45,14 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 /** Etiqueta pelo Melhor Envio dentro da expedição: escolher serviço, comprar, imprimir, cancelar e atualizar rastreio. */
-export function MelhorEnvioLabel({ shipmentId, label, actions, onChange }: {
-  shipmentId: number; label: LabelInfo; actions: string[]; onChange: () => Promise<void>;
+export function MelhorEnvioLabel({ shipmentId, label, labels, actions, onChange }: {
+  shipmentId: number; label: LabelInfo; labels: ShippingLabel[]; actions: string[]; onChange: () => Promise<void>;
 }) {
   const { busy, run } = useAction();
   const [options, setOptions] = useState<Option[] | null>(null);
   const [optionsError, setOptionsError] = useState('');
   const [service, setService] = useState<number | null>(label.service_id);
+  const [attempt, setAttempt] = useState(0);
   const canBuy = actions.includes('buy_label');
   const act = (verb: string, body: unknown, message: string) => run(async () => {
     await adminApi.post(`/shipments/${shipmentId}/${verb}/`, body);
@@ -65,12 +67,18 @@ export function MelhorEnvioLabel({ shipmentId, label, actions, onChange }: {
         setService((current) => current ?? r.chosen_service_id ?? r.options[0]?.id ?? null);
       })
       .catch((e: Error) => setOptionsError(e.message));
-  }, [canBuy, shipmentId, label.pending_purchase]);
+  }, [canBuy, shipmentId, label.pending_purchase, attempt]);
 
   const chosen = options?.find((o) => o.id === service);
   const hasLabel = label.provider === 'melhorenvio' && !!label.external_id;
 
-  if (!canBuy && !hasLabel) return null;
+  const history = labels.filter((l) => !l.active);
+  const buy = async (option: Option) => {
+    const ok = await act('buy_label', { service_id: option.id, expected_cents: option.full_price_cents }, 'Etiqueta comprada e rastreio registrado');
+    if (!ok) { setAttempt((n) => n + 1); await onChange(); }  // preço ou situação podem ter mudado
+  };
+
+  if (!canBuy && !hasLabel && !labels.length) return null;
   return <section className="adm-grid"><h4>Etiqueta pelo Melhor Envio</h4>
     {label.fiscal_mode === 'blocked' && !hasLabel && <div className="adm-callout adm-callout--warn">{label.fiscal_detail}</div>}
     {label.fiscal_mode === 'declaration' && !hasLabel && <p className="adm-muted">Sem NF-e registrada: no ambiente de teste a etiqueta sai com declaração de conteúdo.</p>}
@@ -85,9 +93,10 @@ export function MelhorEnvioLabel({ shipmentId, label, actions, onChange }: {
           </Field>}
       <Btn variant="primary" busy={busy} disabled={!chosen || label.fiscal_mode === 'blocked'} onClick={() =>
         chosen && window.confirm(`Comprar a etiqueta ${chosen.label} por ${fmt.money(chosen.full_price_cents)}? O valor sai do saldo da carteira do Melhor Envio.`)
-        && act('buy_label', { service_id: chosen.id }, 'Etiqueta comprada e rastreio registrado')}>Comprar etiqueta</Btn>
+        && buy(chosen)}>Comprar etiqueta</Btn>
     </>}
-    {label.pending_purchase && <div className="adm-callout adm-callout--warn">A compra parou no meio ({STATUS_LABEL[label.external_status] || label.external_status}).
+    {label.cancel_pending && <div className="adm-callout adm-callout--warn">Cancelamento pedido, mas o Melhor Envio ainda não confirmou. O envio só é liberado depois da confirmação. Use Atualizar rastreio para consultar de novo.</div>}
+    {label.pending_purchase && !label.cancel_pending && <div className="adm-callout adm-callout--warn">A compra parou no meio ({STATUS_LABEL[label.external_status] || label.external_status}).
       Confira o saldo da carteira do Melhor Envio e continue; a mesma etiqueta é aproveitada.
       <div><Btn variant="primary" busy={busy} onClick={() => act('buy_label', {}, 'Etiqueta comprada e rastreio registrado')}>Continuar compra</Btn></div></div>}
     {label.last_print && <p>Impressora: <Badge tone={label.last_print.status === 'printed' ? 'ok' : label.last_print.status === 'failed' ? 'danger' : 'warn'}>{label.last_print.status_label}</Badge>
@@ -96,6 +105,7 @@ export function MelhorEnvioLabel({ shipmentId, label, actions, onChange }: {
     {hasLabel && <p>Situação no Melhor Envio: <Badge tone={label.external_status === 'delivered' ? 'ok' : 'info'}>{STATUS_LABEL[label.external_status] || label.external_status || '—'}</Badge>
       {label.cost_cents != null && <> · custo {fmt.money(label.cost_cents)}</>}
       {label.commercial === false && <> · declaração de conteúdo</>}{label.commercial && <> · com NF-e</>}</p>}
+    {label.count > 1 && <div className="adm-list">{labels.filter((l) => l.active).sort((a, b) => a.volume - b.volume).map((l) => <LabelLine key={l.id} label={l} />)}</div>}
     <div className="adm-row">
       {label.can_print && actions.includes('print_label') && <Btn variant="primary" busy={busy} onClick={() => run(async () => {
         await adminApi.post(`/shipments/${shipmentId}/print_label/`, {});
@@ -106,9 +116,12 @@ export function MelhorEnvioLabel({ shipmentId, label, actions, onChange }: {
       {actions.includes('sync_label') && <Btn busy={busy} onClick={() => act('sync_label', {}, 'Rastreio atualizado')}>Atualizar rastreio</Btn>}
       {actions.includes('cancel_label') && <Btn variant="danger" busy={busy} onClick={() => {
         const reason = window.prompt('Motivo do cancelamento da etiqueta');
-        if (reason?.trim()) act('cancel_label', { reason }, 'Etiqueta cancelada; o valor volta para a carteira do Melhor Envio');
-      }}>Cancelar etiqueta</Btn>}
+        if (!reason?.trim()) return;
+        if (window.confirm(`Cancelar ${label.count > 1 ? `as ${label.count} etiquetas deste envio` : 'esta etiqueta'}${label.cost_cents ? ` (${fmt.money(label.cost_cents)})` : ''}? O pedido, o pagamento, a nota e o estoque continuam como estão.`))
+          act('cancel_label', { reason }, 'Cancelamento enviado ao Melhor Envio');
+      }}>{label.count > 1 ? 'Cancelar etiquetas' : 'Cancelar etiqueta'}</Btn>}
     </div>
+    {history.length > 0 && <details open><summary>Etiquetas anteriores ({history.length})</summary><div className="adm-list">{history.map((l) => <LabelLine key={l.id} label={l} />)}</div></details>}
   </section>;
 }
 

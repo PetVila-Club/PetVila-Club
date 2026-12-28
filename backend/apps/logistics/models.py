@@ -5,6 +5,46 @@ from apps.catalog.models import SKU
 from apps.core.models import TimeStampedModel
 
 
+class ShippingPackage(TimeStampedModel):
+    """Embalagem de expedição da loja. Medidas internas dizem o que cabe; as externas e o peso vão para o frete."""
+
+    class Kind(models.TextChoices):
+        BOX = "box", "Caixa de papelão"
+        ENVELOPE = "envelope", "Envelope"
+        FLEXIBLE = "flexible", "Embalagem flexível"
+        SPECIAL = "special", "Embalagem especial"
+
+    name = models.CharField("nome", max_length=80)
+    code = models.CharField("código", max_length=40, unique=True)
+    kind = models.CharField("tipo", max_length=10, choices=Kind.choices, default=Kind.BOX)
+    weight_g = models.PositiveIntegerField("peso da embalagem vazia (g)")
+    inner_length_cm = models.DecimalField("comprimento interno (cm)", max_digits=6, decimal_places=1)
+    inner_width_cm = models.DecimalField("largura interna (cm)", max_digits=6, decimal_places=1)
+    inner_height_cm = models.DecimalField("altura interna (cm)", max_digits=6, decimal_places=1)
+    outer_length_cm = models.DecimalField("comprimento externo (cm)", max_digits=6, decimal_places=1)
+    outer_width_cm = models.DecimalField("largura externa (cm)", max_digits=6, decimal_places=1)
+    outer_height_cm = models.DecimalField("altura externa (cm)", max_digits=6, decimal_places=1)
+    max_weight_g = models.PositiveIntegerField("aguenta até (g)")
+    cost_cents = models.PositiveIntegerField("custo unitário (centavos)", default=0)
+    needs_protection = models.BooleanField("sempre leva proteção", default=False)
+    protection_weight_g = models.PositiveIntegerField("peso da proteção (g)", default=0)
+    protection_cost_cents = models.PositiveIntegerField("custo da proteção (centavos)", default=0)
+    protection_clearance_cm = models.DecimalField("folga da proteção em cada lado (cm)", max_digits=4, decimal_places=1,
+                                                  default=1)
+    # Insumo do estoque que representa esta embalagem: com a baixa de insumos ligada, sai do estoque no envio.
+    supply_sku = models.ForeignKey(SKU, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                   verbose_name="insumo no estoque")
+    is_active = models.BooleanField("ativa", default=True)
+
+    class Meta:
+        verbose_name = "embalagem de expedição"
+        verbose_name_plural = "embalagens de expedição"
+        ordering = ["-is_active", "name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.code})"
+
+
 class Shipment(TimeStampedModel):
     """Ordem de separação e expedição (LOG-01/02). Um kit por cão, um envio por pedido avulso."""
 
@@ -51,6 +91,14 @@ class Shipment(TimeStampedModel):
     label_cost_cents = models.PositiveIntegerField("custo da etiqueta (centavos)", null=True, blank=True)
     label_print_url = models.URLField("link de impressão", max_length=500, blank=True)
     label_commercial = models.BooleanField("envio com NF-e", null=True, blank=True)
+    # Os campos label_* acima resumem as etiquetas ativas; o histórico completo está em ShipmentLabel.
+    label_busy_until = models.DateTimeField("etiqueta em operação até", null=True, blank=True)
+    # Conferência de expedição (loja avulsa): o estimado fica aqui e o real em ShipmentVolume.
+    packing_estimate = models.JSONField("composição logística estimada", null=True, blank=True)
+    packing_confirmed_at = models.DateTimeField("embalagem conferida em", null=True, blank=True)
+    packing_confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                             related_name="+", verbose_name="embalagem conferida por")
+    packing_quote_cents = models.PositiveIntegerField("frete recotado na conferência (centavos)", null=True, blank=True)
     archived_at = models.DateTimeField("arquivado (fora do board) em", null=True, blank=True)
 
     class Meta:
@@ -71,6 +119,19 @@ class Shipment(TimeStampedModel):
     def number(self) -> str:
         return f"EX-{self.pk:06d}" if self.pk else "EX-novo"
 
+    def trackings(self) -> list[dict]:
+        """Rastreios que o cliente pode ver: um por volume, só de etiquetas ativas e já emitidas."""
+        rows = [{"volume": label.volume_position, "carrier": label.carrier, "tracking_code": label.tracking_code,
+                 "tracking_url": label.tracking_url, "delivered": label.external_status == "delivered"}
+                for label in sorted(self.labels.all(), key=lambda label: label.volume_position)
+                if label.canceled_at is None and label.issued_at]
+        if rows and self.label_registered_at:
+            return rows
+        if not self.tracking_code:
+            return []
+        return [{"volume": 1, "carrier": self.carrier, "tracking_code": self.tracking_code,
+                 "tracking_url": self.tracking_url, "delivered": self.status == self.Status.DELIVERED}]
+
 
 class ShipmentLine(models.Model):
     shipment = models.ForeignKey(Shipment, on_delete=models.CASCADE, related_name="lines")
@@ -90,6 +151,106 @@ class ShipmentLine(models.Model):
 
     def __str__(self):
         return f"{self.quantity} × {self.sku_code}" + (f" → {self.dog.name}" if self.dog_id else "")
+
+
+class ShipmentVolume(TimeStampedModel):
+    """Volume real da expedição, como o operador fechou e pesou. É o que vai para a etiqueta."""
+
+    class Kind(models.TextChoices):
+        PACKAGE = "package", "Embalagem cadastrada"
+        OWN = "own", "Embalagem original do produto"
+        CUSTOM = "custom", "Embalagem avulsa"
+
+    shipment = models.ForeignKey(Shipment, on_delete=models.CASCADE, related_name="volumes")
+    position = models.PositiveSmallIntegerField("volume")
+    kind = models.CharField("tipo", max_length=10, choices=Kind.choices, default=Kind.PACKAGE)
+    package = models.ForeignKey(ShippingPackage, null=True, blank=True, on_delete=models.SET_NULL, related_name="volumes",
+                                verbose_name="embalagem")
+    package_code = models.CharField("código da embalagem", max_length=40, blank=True)
+    package_name = models.CharField("nome da embalagem", max_length=80, blank=True)
+    items = models.JSONField("produtos", default=list)
+    products_weight_g = models.PositiveIntegerField("peso dos produtos (g)", default=0)
+    package_weight_g = models.PositiveIntegerField("peso da embalagem (g)", default=0)
+    protection_weight_g = models.PositiveIntegerField("peso da proteção (g)", default=0)
+    gross_weight_g = models.PositiveIntegerField("peso bruto (g)")
+    length_cm = models.DecimalField("comprimento externo (cm)", max_digits=6, decimal_places=1)
+    width_cm = models.DecimalField("largura externa (cm)", max_digits=6, decimal_places=1)
+    height_cm = models.DecimalField("altura externa (cm)", max_digits=6, decimal_places=1)
+    package_cost_cents = models.PositiveIntegerField("custo da embalagem (centavos)", default=0)
+    protection_cost_cents = models.PositiveIntegerField("custo da proteção (centavos)", default=0)
+    from_stock = models.BooleanField("embalagem baixada do estoque de insumos", default=False)
+
+    class Meta:
+        verbose_name = "volume da expedição"
+        verbose_name_plural = "volumes da expedição"
+        ordering = ["shipment", "position"]
+        constraints = [models.UniqueConstraint(fields=["shipment", "position"], name="one_volume_per_position")]
+
+    def __str__(self):
+        return f"{self.shipment.number} · volume {self.position}"
+
+
+class ShipmentLabel(TimeStampedModel):
+    """Cada etiqueta contratada no Melhor Envio, uma por volume. Nunca é apagada ao cancelar: fica no histórico."""
+
+    class Refund(models.TextChoices):
+        NONE = "none", "Sem reembolso"
+        PENDING = "pending", "Reembolso pendente"
+        CONFIRMED = "confirmed", "Reembolso confirmado"
+        DENIED = "denied", "Não reembolsada"
+
+    shipment = models.ForeignKey(Shipment, on_delete=models.CASCADE, related_name="labels")
+    volume_position = models.PositiveSmallIntegerField("volume", default=1)
+    package = models.JSONField("volume enviado ao Melhor Envio", default=dict, blank=True)
+    external_id = models.CharField("id no Melhor Envio", max_length=80, unique=True)
+    external_status = models.CharField("situação no Melhor Envio", max_length=40, blank=True)
+    service_id = models.PositiveIntegerField("serviço (id)", null=True, blank=True)
+    carrier = models.CharField("transportadora", max_length=80, blank=True)
+    service = models.CharField("serviço", max_length=80, blank=True)
+    cost_cents = models.PositiveIntegerField("custo contratado (centavos)", default=0)
+    adjustment_cents = models.IntegerField("ajuste da transportadora (centavos)", default=0)
+    adjustment_note = models.CharField("motivo do ajuste", max_length=255, blank=True)
+    commercial = models.BooleanField("com NF-e", null=True, blank=True)
+    tracking_code = models.CharField("rastreio", max_length=80, blank=True)
+    tracking_url = models.URLField("link de rastreio", blank=True)
+    print_url = models.URLField("link de impressão", max_length=500, blank=True)
+    checkout_uncertain = models.BooleanField("pagamento sem resposta do provedor", default=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+", verbose_name="comprada por")
+    paid_at = models.DateTimeField("paga em", null=True, blank=True)
+    issued_at = models.DateTimeField("emitida em", null=True, blank=True)
+    cancel_requested_at = models.DateTimeField("cancelamento pedido em", null=True, blank=True)
+    canceled_at = models.DateTimeField("cancelada em", null=True, blank=True)
+    canceled_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="+", verbose_name="cancelada por")
+    cancel_reason = models.CharField("motivo do cancelamento", max_length=255, blank=True)
+    refund_status = models.CharField("reembolso", max_length=10, choices=Refund.choices, default=Refund.NONE)
+    refund_cents = models.PositiveIntegerField("valor do reembolso (centavos)", default=0)
+    refund_at = models.DateTimeField("reembolso resolvido em", null=True, blank=True)
+    refund_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                  related_name="+", verbose_name="reembolso conferido por")
+
+    class Meta:
+        verbose_name = "etiqueta de envio"
+        verbose_name_plural = "etiquetas de envio"
+        ordering = ["-created_at", "-id"]
+        constraints = [models.UniqueConstraint(fields=["shipment", "volume_position"],
+                                               condition=models.Q(canceled_at__isnull=True),
+                                               name="one_active_label_per_volume")]
+
+    def __str__(self):
+        return f"{self.shipment.number} · {self.external_id}"
+
+    @property
+    def total_cents(self) -> int:
+        return max(0, self.cost_cents + self.adjustment_cents)
+
+    @property
+    def lost_cents(self) -> int:
+        """Quanto uma etiqueta cancelada custou de verdade. Reembolso pendente ainda não é prejuízo."""
+        if self.canceled_at is None or self.refund_status in (self.Refund.NONE, self.Refund.PENDING):
+            return 0
+        return max(0, self.total_cents - self.refund_cents)
 
 
 class Incident(TimeStampedModel):
@@ -240,6 +401,8 @@ class LabelPrintJob(TimeStampedModel):
         DANFE = "danfe", "DANFE simplificada"
 
     shipment = models.ForeignKey(Shipment, on_delete=models.CASCADE, related_name="print_jobs")
+    label = models.ForeignKey(ShipmentLabel, null=True, blank=True, on_delete=models.CASCADE, related_name="print_jobs",
+                              verbose_name="etiqueta")
     kind = models.CharField("documento", max_length=8, choices=Kind.choices, default=Kind.LABEL)
     status = models.CharField("situação", max_length=12, choices=Status.choices, default=Status.PENDING,
                               db_index=True)

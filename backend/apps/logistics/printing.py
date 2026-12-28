@@ -28,7 +28,7 @@ from apps.core.services import audit, raise_alert
 from apps.fiscal.services import danfe_label, danfe_label_document
 
 from . import melhorenvio as me
-from .models import LabelPrintJob, LabelPrintSettings, Shipment
+from .models import LabelPrintJob, LabelPrintSettings, Shipment, ShipmentLabel
 
 logger = logging.getLogger(__name__)
 
@@ -127,26 +127,37 @@ def sign(message: str) -> str:
 # ---------------------------------------------------------------- fila
 
 
-def enqueue(shipment: Shipment, *, source: str, actor=None, kind: str = LabelPrintJob.Kind.LABEL) -> LabelPrintJob:
-    """Põe a etiqueta (ou a DANFE simplificada) na fila. Se já houver uma esperando, devolve a mesma (nunca imprime
-    duas vezes por engano)."""
+def enqueue(shipment: Shipment, *, source: str, actor=None, kind: str = LabelPrintJob.Kind.LABEL,
+            label: ShipmentLabel | None = None) -> LabelPrintJob:
+    """Põe a etiqueta (ou a DANFE simplificada) na fila; com vários volumes, uma etiqueta por volume, ou só `label`.
+    Se já houver uma esperando, devolve a mesma (nunca imprime duas vezes por engano)."""
+    targets: list[ShipmentLabel | None] = [None]
     if kind == LabelPrintJob.Kind.DANFE:
         if danfe_label_document(shipment) is None:
             raise DomainError("Esta expedição não tem NF-e autorizada pela Focus NFe para imprimir a DANFE simplificada.")
-    elif not (shipment.label_provider == "melhorenvio" and shipment.label_external_id and shipment.label_registered_at):
+    elif label is not None and label.canceled_at:
+        raise DomainError("Esta etiqueta foi cancelada.")
+    elif not (shipment.label_provider == "melhorenvio" and shipment.label_registered_at):
         raise DomainError("Esta expedição não tem etiqueta comprada pelo Melhor Envio para imprimir.")
-    elif shipment.label_external_status in ("canceled", "cancelled"):
-        raise DomainError("A etiqueta desta expedição foi cancelada.")
+    else:
+        targets = [label] if label is not None else list(
+            shipment.labels.filter(canceled_at__isnull=True).order_by("volume_position"))
+        if not targets:
+            raise DomainError("A etiqueta desta expedição foi cancelada.")
+    jobs, created = [], []
     with transaction.atomic():
         Shipment.objects.select_for_update().filter(pk=shipment.pk).first()
-        existing = LabelPrintJob.objects.filter(shipment=shipment, kind=kind, status__in=OPEN).first()
-        if existing:
-            return existing
-        job = LabelPrintJob.objects.create(
-            shipment=shipment, kind=kind, source=source,
-            requested_by=actor if actor is not None and getattr(actor, "is_authenticated", False) else None)
-    audit(actor, "label_print_queued", shipment, changes={"job": job.pk, "source": source, "kind": kind})
-    return job
+        for target in targets:
+            job = LabelPrintJob.objects.filter(shipment=shipment, kind=kind, label=target, status__in=OPEN).first()
+            if job is None:
+                job = LabelPrintJob.objects.create(
+                    shipment=shipment, kind=kind, source=source, label=target,
+                    requested_by=actor if actor is not None and getattr(actor, "is_authenticated", False) else None)
+                created.append(job)
+            jobs.append(job)
+    for job in created:
+        audit(actor, "label_print_queued", shipment, changes={"job": job.pk, "source": source, "kind": kind})
+    return jobs[0]
 
 
 def queue() -> list[LabelPrintJob]:
@@ -155,7 +166,7 @@ def queue() -> list[LabelPrintJob]:
     LabelPrintJob.objects.filter(status=LabelPrintJob.Status.PRINTING, claimed_at__lt=stale).update(
         status=LabelPrintJob.Status.PENDING, claimed_at=None)
     return list(LabelPrintJob.objects.filter(status=LabelPrintJob.Status.PENDING)
-                .select_related("shipment").order_by("created_at", "pk")[:20])
+                .select_related("shipment", "label").order_by("created_at", "pk")[:20])
 
 
 def claim(job: LabelPrintJob, *, actor, printer: str = "") -> bool:
@@ -186,7 +197,7 @@ def finish(job: LabelPrintJob, *, actor, ok: bool, error: str = "") -> LabelPrin
 
 
 def reprint(job: LabelPrintJob, *, actor) -> LabelPrintJob:
-    return enqueue(job.shipment, source=LabelPrintJob.Source.MANUAL, actor=actor, kind=job.kind)
+    return enqueue(job.shipment, source=LabelPrintJob.Source.MANUAL, actor=actor, kind=job.kind, label=job.label)
 
 
 def cancel(job: LabelPrintJob, *, actor) -> LabelPrintJob:
@@ -206,11 +217,11 @@ def label_file(job: LabelPrintJob) -> tuple[str, bytes]:
             raise DomainError("A NF-e desta expedição não está mais autorizada.")
         return "pdf", danfe_label(doc)
     fmt = LabelPrintSettings.load().file_format
-    shipment = job.shipment
-    if not shipment.label_external_id:
+    label = job.label or job.shipment.labels.filter(canceled_at__isnull=True).order_by("volume_position").first()
+    if label is None or label.canceled_at:
         raise DomainError("A etiqueta desta expedição foi cancelada.")
     try:
-        content = me.get_client().label_file(fmt, shipment.label_external_id)
+        content = me.get_client().label_file(fmt, label.external_id)
     except me.MelhorEnvioError as exc:
         raise DomainError(f"Melhor Envio não entregou o arquivo da etiqueta: {exc.message}", status_code=502) from exc
     if fmt == "pdf" and not content.lstrip().startswith(b"%PDF"):
@@ -255,6 +266,10 @@ def after_invoice_authorized(shipment_id: int) -> None:
         return
     if shipment.label_registered_at or labels.fiscal_mode(shipment)[0] != "invoice":
         return  # já tem etiqueta, ou a nota não vale para etiqueta (ex.: homologação)
+    if labels.needs_conference(shipment) and not shipment.packing_confirmed_at:
+        return  # espera a Conferência de expedição, que chama esta função ao confirmar
+    if shipment.labels.filter(canceled_at__isnull=False).exists():
+        return  # reemissão depois de cancelar é sempre pelo operador
     try:
         labels.buy_label(shipment, actor=None, system=True)
     except DomainError as exc:

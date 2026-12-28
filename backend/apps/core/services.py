@@ -39,6 +39,10 @@ DEFAULT_SETTINGS: dict[str, tuple[Any, str]] = {
                                            "responde (loja e ração todo mês). As regras de frete grátis valem sobre ele."),
     "shipping_reserve_eta_days": (5, "Frete de reserva: prazo em dias úteis mostrado ao cliente"),
     "melhorenvio_handling_days": (1, "Frete: dias úteis de separação somados ao prazo da transportadora"),
+    "packaging_default_tare_g": (130, "Embalagem: peso (g) somado ao volume quando nenhuma embalagem cadastrada serve para "
+                                      "os produtos do pedido da loja"),
+    "packing_quote_alternatives": (2, "Embalagem: quantas composições de embalagem o checkout cota para ficar com a mais "
+                                      "barata (1 = só a melhor estimativa)"),
     "melhorenvio_allow_content_declaration": (False, "Etiqueta: permitir declaração de conteúdo sem NF-e em produção. "
                                                      "Decisão de 09/12/2026: desligado (etiqueta real exige NF-e)."),
     "melhorenvio_auto_ship_on_post": (True, "Rastreio: confirmar o envio sozinho (baixa de estoque e e-mail ao cliente) "

@@ -90,6 +90,7 @@ def _sku_dict(s: SKU, *, items=None, units=1.0, show_cost=False, member_bp: int 
     return {
         "id": s.pk, "code": s.code, "variant_name": s.variant_name, "net_weight_g": s.net_weight_g,
         "weight_g": s.weight_g, "length_cm": s.length_cm, "width_cm": s.width_cm, "height_cm": s.height_cm,
+        **{f: getattr(s, f) for f in SKU_FLAGS},
         "gtin": s.gtin, "price_cents": s.price_cents, "member_price_cents": s.member_price_cents,
         "member_price_auto": s.member_price_auto, "member_discount_bp": member_bp,
         "promo_price_cents": s.promo_price_cents, "promo_starts_at": s.promo_starts_at, "promo_ends_at": s.promo_ends_at,
@@ -360,6 +361,7 @@ def food_import(request):
 
 SKU_TEXT = ("gtin", "supply_notes")
 SKU_INTS = ("weight_g", "net_weight_g")
+SKU_FLAGS = ("can_rotate", "can_stack", "is_fragile", "needs_protection", "ships_in_own_package", "ships_alone")
 SKU_DECIMALS = ("length_cm", "width_cm", "height_cm")
 SKU_PRICES = ("price_cents", "member_price_cents", "promo_price_cents", "min_price_cents")
 
@@ -387,6 +389,9 @@ def _apply_sku(sku: SKU, data: dict, user) -> None:
     for f in SKU_INTS:
         if f in data:
             setattr(sku, f, on_demand._int_or_none(data.get(f), "Peso"))
+    for f in SKU_FLAGS:
+        if f in data:
+            setattr(sku, f, bool(data[f]))
     for f in SKU_DECIMALS:
         if f in data:
             raw = data.get(f)

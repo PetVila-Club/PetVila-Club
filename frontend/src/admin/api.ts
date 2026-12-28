@@ -117,7 +117,7 @@ export interface AdminMe {
   email: string;
   roles: string[];
   is_superuser: boolean;
-  can: { finance: boolean; catalog_edit: boolean; products_purge?: boolean; test_purge?: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean; customers_view?: boolean; support_view?: boolean; reviews_view?: boolean; stock_view?: boolean; incidents_view?: boolean; label_print?: boolean; purchasing_view?: boolean; purchasing_import?: boolean; purchasing_receive?: boolean; costs_central?: boolean; payables?: boolean };
+  can: { finance: boolean; catalog_edit: boolean; products_purge?: boolean; test_purge?: boolean; plans_edit: boolean; marketing_edit: boolean; marketing_view: boolean; operations: boolean; team_manage?: boolean; payments_view?: boolean; subscriptions_manage?: boolean; emails_view?: boolean; emails_edit?: boolean; customers_view?: boolean; support_view?: boolean; reviews_view?: boolean; stock_view?: boolean; incidents_view?: boolean; label_print?: boolean; packages_view?: boolean; purchasing_view?: boolean; purchasing_import?: boolean; purchasing_receive?: boolean; costs_central?: boolean; payables?: boolean };
 }
 
 export interface Option { value: string; label: string }
@@ -329,7 +329,7 @@ export interface CampaignLead {
   revenue_cents: number;
 }
 
-export interface AdminSKU {
+export interface AdminSKU extends PackingFlags {
   id: number; product: number; code: string; variant_name: string; unit_description: string; price_cents: number | null;
   member_price_cents: number | null; cost_cents: number; weight_g: number | null; net_weight_g: number | null;
   length_cm: string | null; width_cm: string | null; height_cm: string | null; suitable_sizes: string[];
@@ -966,3 +966,35 @@ export interface PlanPriceRule {
   budget_cents: number | null; store_value_needed_cents: number | null; cost_reduction_needed_cents: number | null;
   by_value?: boolean; closes: boolean | null; alerts: { level: string; text: string }[];
 }
+
+/* ------------------------------------------------------------------ expedição: embalagens e etiquetas */
+
+export interface ShippingPackage {
+  id: number; name: string; code: string; kind: string; kind_label: string; weight_g: number;
+  inner_length_cm: string; inner_width_cm: string; inner_height_cm: string;
+  outer_length_cm: string; outer_width_cm: string; outer_height_cm: string;
+  max_weight_g: number; cost_cents: number; needs_protection: boolean; protection_weight_g: number; protection_cost_cents: number;
+  protection_clearance_cm: string; supply_sku: number | null; supply_name: string | null; is_active: boolean; uses: number;
+}
+
+export interface ShippingLabel {
+  id: number; shipment_id: number; shipment_number: string; order_number: string; volume: number; external_id: string;
+  status: string; status_label: string; carrier: string; service: string; cost_cents: number; adjustment_cents: number;
+  adjustment_note: string; total_cents: number; tracking_code: string; tracking_url: string; print_url: string;
+  created_at: string; created_by: string | null; active: boolean; cancel_requested_at: string | null; canceled_at: string | null;
+  canceled_by: string | null; cancel_reason: string; refund_status: 'none' | 'pending' | 'confirmed' | 'denied'; refund_label: string;
+  refund_cents: number; refund_at: string | null; refund_by: string | null;
+}
+
+/** Como o produto viaja na caixa (SKU). */
+export interface PackingFlags {
+  can_rotate?: boolean; can_stack?: boolean; is_fragile?: boolean; needs_protection?: boolean; ships_in_own_package?: boolean; ships_alone?: boolean;
+}
+export const PACKING_FLAGS: { key: keyof PackingFlags; label: string; standard: boolean }[] = [
+  { key: 'can_rotate', label: 'Pode deitar ou virar na caixa', standard: true },
+  { key: 'can_stack', label: 'Pode ter outro produto em cima', standard: true },
+  { key: 'is_fragile', label: 'Frágil', standard: false },
+  { key: 'needs_protection', label: 'Precisa de proteção extra', standard: false },
+  { key: 'ships_in_own_package', label: 'Pode ir na embalagem original', standard: false },
+  { key: 'ships_alone', label: 'Sempre em volume separado', standard: false },
+];
