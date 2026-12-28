@@ -118,6 +118,7 @@ class MyMediaViewSet(viewsets.ModelViewSet):
             consent_accepted_at=timezone.now(), consent_version=CONSENT_VERSION,
             consent_store=_bool(request.data.get("consent_store")),
             consent_social=_bool(request.data.get("consent_social")),
+            **services.framing_from(request.data),
         )
         with transaction.atomic():
             services.save_upload(media, f)

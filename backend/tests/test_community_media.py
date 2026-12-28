@@ -56,7 +56,24 @@ def test_team_upload_shrinks_photo_strips_gps_and_goes_live(api, auth, staff, se
         assert not img.getexif().get(0x8825)  # sem GPS
     items = public(api)
     assert [i["credit"] for i in items] == ["Thor e Ana"]
-    assert set(items[0]) == {"id", "kind", "url", "poster", "caption", "credit", "width", "height"}
+    assert set(items[0]) == {"id", "kind", "url", "poster", "caption", "credit", "width", "height",
+                             "fit", "focus_x", "focus_y"}
+    assert items[0]["fit"] == "auto"  # sem ajuste, a loja decide pelo formato da foto
+
+
+def test_framing_is_saved_on_upload_and_edit(api, auth, staff, seeded):
+    g = auth(staff["gestor"])
+    item = send(g, fit="cover", focus_x="50", focus_y="3").json()
+    assert (item["fit"], item["focus_x"], item["focus_y"]) == ("cover", 50, 3)
+    assert public(api)[0]["focus_y"] == 3
+    url = f"{URL}{item['id']}/"
+    assert g.patch(url, {"fit": "contain"}, format="json").status_code == 200
+    assert public(api)[0]["fit"] == "contain"
+    assert g.patch(url, {"focus_y": 101}, format="json").status_code == 400
+    assert g.patch(url, {"fit": "zoom"}, format="json").status_code == 400
+    odd = send(g, fit="cover", focus_x="nan", focus_y="900").json()
+    assert (odd["focus_x"], odd["focus_y"]) == (50, 100)
+    assert send(g, fit="zoom", focus_y="3").json()["fit"] == "auto"
 
 
 def test_consent_is_required_and_only_gestor_sends(auth, staff, seeded):

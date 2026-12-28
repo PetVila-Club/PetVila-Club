@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { adminApi, type AdminCommunityList, type AdminCommunityMedia, uploadCommunityMedia, useAdminApi } from '../api';
+import { AUTO_FRAMING, FramedImage, FramingEditor, framingFields, type Framing } from '../../components/Framing';
 import { Badge, BulkBar, Btn, Card, Drawer, EmptyState, ErrorBox, Field, fmt, Loading, PageHeader, SelectAllBox, SelectBox, useAction, useAdmin, useBulk, useSelection } from '../ui';
 
 const LIST = '/admin/community-media/';
@@ -12,7 +13,7 @@ function Thumb({ m }: { m: AdminCommunityMedia }) {
       {m.processing === 'processing' ? <span className="adm-moment__wait"><span className="adm-spin" /> Comprimindo o vídeo…</span>
         : m.processing === 'failed' ? <span className="adm-moment__wait">Vídeo com problema</span>
           : m.kind === 'video' && !src ? <video src={m.url} muted playsInline preload="metadata" />
-            : <img src={src} alt="" loading="lazy" />}
+            : <div className="adm-moment__pic"><FramedImage media={m} src={src} alt="" loading="lazy" /></div>}
       {m.kind === 'video' && <span className="adm-moment__kind">▶ vídeo{m.duration_seconds ? ` · ${Math.round(Number(m.duration_seconds))} s` : ''}</span>}
     </div>
   );
@@ -129,7 +130,9 @@ function SendDrawer({ limits, onClose, onSent }: { limits: AdminCommunityList['l
   const [note, setNote] = useState('');
   const [show, setShow] = useState(true);
   const [progress, setProgress] = useState<number | null>(null);
+  const [framing, setFraming] = useState<Framing>(AUTO_FRAMING);
   useEffect(() => {
+    setFraming(AUTO_FRAMING);
     if (!file) { setPreview(''); return; }
     const url = URL.createObjectURL(file);
     setPreview(url);
@@ -142,7 +145,7 @@ function SendDrawer({ limits, onClose, onSent }: { limits: AdminCommunityList['l
     setProgress(0);
     try {
       await uploadCommunityMedia({ credit, caption, consent_store: consentStore ? '1' : '0', consent_social: consentSocial ? '1' : '0',
-        consent_note: note, show_in_store: show ? '1' : '0' }, file, setProgress);
+        consent_note: note, show_in_store: show ? '1' : '0', ...(isVideo ? {} : framingFields(framing)) }, file, setProgress);
       toast(isVideo ? 'Vídeo enviado. A compressão leva cerca de um minuto.' : 'Foto enviada');
       onSent();
     } catch (err) {
@@ -165,7 +168,7 @@ function SendDrawer({ limits, onClose, onSent }: { limits: AdminCommunityList['l
         </Field>
         {preview && (
           <div className="adm-field--wide adm-moment-preview">
-            {isVideo ? <video src={preview} muted playsInline controls /> : <img src={preview} alt="" />}
+            {isVideo ? <video src={preview} muted playsInline controls /> : <FramingEditor key={preview} src={preview} value={framing} onChange={setFraming} />}
             {tooBig && <p className="adm-cell-sub" style={{ color: "var(--a-danger)" }}>Arquivo maior que o limite.</p>}
           </div>
         )}
@@ -188,18 +191,20 @@ function EditDrawer({ media, onClose, onSaved }: { media: AdminCommunityMedia; o
   const [caption, setCaption] = useState(media.caption);
   const [consentSocial, setConsentSocial] = useState(media.consent_social);
   const [consentStore, setConsentStore] = useState(media.consent_store);
+  const [framing, setFraming] = useState<Framing>({ fit: media.fit, focus_x: media.focus_x, focus_y: media.focus_y });
+  const frameSrc = media.processing === 'ready' ? (media.kind === 'video' ? media.poster_url : media.url) : '';
   const { busy, run } = useAction();
   const subscriber = media.source === 'subscriber';
   const save = () => run(async () => {
     await adminApi.patch(`/community-media/${media.id}/`, { credit, caption, consent_social: consentSocial, consent_store: consentStore,
-      ...(consentStore ? {} : { show_in_store: false }) });
+      ...framing, ...(consentStore ? {} : { show_in_store: false }) });
     onSaved();
   }, 'Salvo');
   return (
     <Drawer open title="Editar" onClose={onClose}
       footer={<><Btn onClick={onClose}>Cancelar</Btn><Btn variant="primary" onClick={save} busy={busy}>Salvar</Btn></>}>
       <div className="adm-form">
-        <div className="adm-field--wide"><Thumb m={media} /></div>
+        <div className="adm-field--wide">{frameSrc ? <FramingEditor src={frameSrc} value={framing} onChange={setFraming} /> : <Thumb m={media} />}</div>
         <Field label="Assinatura na moldura"><input value={credit} maxLength={60} onChange={(e) => setCredit(e.target.value)} /></Field>
         <Field label="Legenda"><input value={caption} maxLength={120} onChange={(e) => setCaption(e.target.value)} /></Field>
         <div className="adm-field--wide adm-consent">
@@ -242,6 +247,7 @@ export function CommunityReview() {
   const [tab, setTab] = useState<ReviewTab>('pending');
   const [rejecting, setRejecting] = useState<number | null>(null);
   const [reason, setReason] = useState(REASONS[0]);
+  const [editing, setEditing] = useState<AdminCommunityMedia | null>(null);
   const subs = (list.data?.items || []).filter((m) => m.source === 'subscriber');
   const count = (t: ReviewTab) => subs.filter((m) => m.status === t).length;
   const shown = subs.filter((m) => m.status === tab)
@@ -321,6 +327,7 @@ export function CommunityReview() {
                       <Btn size="sm" variant={m.consent_store ? undefined : 'primary'} disabled={busy || m.processing !== 'ready'} onClick={() => act(m, 'approve', { show_in_store: false }, 'Aprovada, no mural')}>Aprovar para o mural</Btn>
                       <Btn size="sm" variant="danger" disabled={busy} onClick={() => { setReason(REASONS[0]); setRejecting(m.id); }}>Recusar</Btn>
                     </>}
+                    {(tab === 'pending' || tab === 'approved') && m.consent_store && m.processing === 'ready' && <Btn size="sm" disabled={busy} onClick={() => setEditing(m)}>Enquadrar</Btn>}
                     {tab === 'approved' && <Btn size="sm" disabled={busy} onClick={() => act(m, 'archive', {}, 'Saiu do mural')}>Tirar do mural</Btn>}
                     {(tab === 'archived' || tab === 'rejected') && <Btn size="sm" disabled={busy || m.processing !== 'ready'} onClick={() => act(m, 'approve', { show_in_store: false }, 'Voltou para o mural')}>Pôr no mural</Btn>}
                   </div>
@@ -331,6 +338,7 @@ export function CommunityReview() {
         </div></Card>
         </>
       )}
+      {editing && <EditDrawer media={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
     </div>
   );
 }

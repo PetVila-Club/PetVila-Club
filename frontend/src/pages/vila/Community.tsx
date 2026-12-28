@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client';
 import { Alert, Empty, Spinner } from '../../components/common';
+import { AUTO_FRAMING, FramingEditor, framingFields, type Framing } from '../../components/Framing';
 import { date } from '../../lib/format';
 import { errorMessage, useApi } from '../../lib/useApi';
 
@@ -207,14 +208,17 @@ function SendForm({ list, onSent }: { list: MyList; onSent: () => void }) {
   const [showTerms, setShowTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [framing, setFraming] = useState<Framing>(AUTO_FRAMING);
 
   useEffect(() => {
+    setFraming(AUTO_FRAMING);
     if (!file) { setPreview(''); return undefined; }
     const url = URL.createObjectURL(file);
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
+  const isVideo = file?.type.startsWith('video/');
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) { setError('Escolha uma foto ou um vídeo.'); return; }
@@ -228,6 +232,7 @@ function SendForm({ list, onSent }: { list: MyList; onSent: () => void }) {
     form.append('consent_store', store ? '1' : '0');
     form.append('consent_social', social ? '1' : '0');
     form.append('accept_terms', '1');
+    if (store && !isVideo) Object.entries(framingFields(framing)).forEach(([k, v]) => form.append(k, v));
     try {
       await api('/me/community/photos/', { method: 'POST', body: form });
       setFile(null); setCaption(''); setTerms(false);
@@ -240,7 +245,6 @@ function SendForm({ list, onSent }: { list: MyList; onSent: () => void }) {
     }
   };
 
-  const isVideo = file?.type.startsWith('video/');
   return (
     <form className="card vila-send" onSubmit={submit}>
       <button type="button" className="vila-send__pick" onClick={() => input.current?.click()}>
@@ -270,6 +274,12 @@ function SendForm({ list, onSent }: { list: MyList; onSent: () => void }) {
           <label className="check small"><input type="checkbox" checked={store} onChange={(e) => setStore(e.target.checked)} /> Site da loja, no carrossel “É sobre viver junto”</label>
           <label className="check small"><input type="checkbox" checked={social} onChange={(e) => setSocial(e.target.checked)} /> Redes sociais da PetVila</label>
         </fieldset>
+        {store && preview && !isVideo && (
+          <div>
+            <p className="small" style={{ fontWeight: 700, marginBottom: '0.5rem' }}>Como a foto fica no carrossel da loja</p>
+            <FramingEditor key={preview} src={preview} value={framing} onChange={setFraming} />
+          </div>
+        )}
         <label className="check small">
           <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
           <span>Li e aceito a <button type="button" className="btn--link" onClick={() => setShowTerms((v) => !v)}>autorização de uso de imagem</button>.</span>
