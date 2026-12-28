@@ -6,6 +6,7 @@ autorização de uso de imagem na loja.
 """
 
 from django.conf import settings
+from django.core.validators import MaxValueValidator
 from django.db import models
 
 from apps.core.models import TimeStampedModel
@@ -30,6 +31,11 @@ class CommunityMedia(TimeStampedModel):
         READY = "ready", "Pronto"
         PROCESSING = "processing", "Comprimindo"
         FAILED = "failed", "Falhou"
+
+    class Fit(models.TextChoices):
+        AUTO = "auto", "Automático"
+        COVER = "cover", "Preenche a moldura"
+        CONTAIN = "contain", "Foto inteira"
 
     customer = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE,
                                  related_name="community_media", verbose_name="cliente")
@@ -60,6 +66,11 @@ class CommunityMedia(TimeStampedModel):
     processing_error = models.CharField("erro do processamento", max_length=240, blank=True)
     width = models.PositiveIntegerField("largura", null=True, blank=True)
     height = models.PositiveIntegerField("altura", null=True, blank=True)
+    # Enquadramento na moldura do carrossel. O arquivo nunca é cortado: a loja só muda a parte que mostra.
+    fit = models.CharField("encaixe na moldura", max_length=10, choices=Fit.choices, default=Fit.AUTO,
+                           help_text="Automático: preenche a moldura, menos foto muito alta, que aparece inteira.")
+    focus_x = models.PositiveSmallIntegerField("foco horizontal (%)", default=50, validators=[MaxValueValidator(100)])
+    focus_y = models.PositiveSmallIntegerField("foco vertical (%)", default=50, validators=[MaxValueValidator(100)])
     duration_seconds = models.DecimalField("duração (s)", max_digits=6, decimal_places=2, null=True, blank=True)
     size_bytes = models.PositiveBigIntegerField("tamanho (bytes)", null=True, blank=True)
 

@@ -66,6 +66,12 @@ def test_member_sends_photo_pending_with_consent(auth, tutor, member):
     assert c.get(MURAL).json()["items"] == []
 
 
+def test_member_framing_goes_to_the_carousel(auth, tutor, member):
+    pk = send(auth(tutor), consent_store="1", fit="cover", focus_y="3").json()["id"]
+    media = CommunityMedia.objects.get(pk=pk)
+    assert (media.fit, media.focus_x, media.focus_y) == ("cover", 50, 3)
+
+
 def test_send_requires_terms_membership_and_own_dog(auth, tutor, other_tutor, member):
     c = auth(tutor)
     assert send(c, accept_terms="").status_code == 400

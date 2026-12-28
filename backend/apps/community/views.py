@@ -14,7 +14,8 @@ class PublicMediaSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CommunityMedia
-        fields = ["id", "kind", "url", "poster", "caption", "credit", "width", "height"]
+        fields = ["id", "kind", "url", "poster", "caption", "credit", "width", "height",
+                  "fit", "focus_x", "focus_y"]
 
     def get_url(self, obj):
         return obj.file.url if obj.file else ""

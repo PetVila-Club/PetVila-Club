@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { Link } from 'react-router-dom';
 import type { CommunityMediaItem, CommunityMediaResponse } from '../api/types';
 import { useApi } from '../lib/useApi';
+import { FramedImage, framedStyle, isWhole } from './Framing';
 import './community-carousel.css';
 
 const PHOTO_SECONDS = 5;
@@ -44,16 +45,17 @@ function Polaroid({ item, depth, total, index, playing, onEnded, onUserPlay }: {
         {item.kind === 'video' ? (
           front ? (
             <>
-              <video ref={video} src={item.url} poster={item.poster || undefined} muted playsInline preload="metadata"
+              {isWhole(item) && item.poster && <img className="framed-bg" src={item.poster} alt="" aria-hidden="true" />}
+              <video ref={video} style={framedStyle(item)} src={item.url} poster={item.poster || undefined} muted playsInline preload="metadata"
                 onEnded={onEnded} aria-label={label(item)} disablePictureInPicture />
               {(!playing || blocked) && (
                 <button type="button" className="vila-moments__play" onClick={() => { setBlocked(false); onUserPlay(); video.current?.play().catch(() => setBlocked(true)); }}
                   aria-label={`Assistir o vídeo de ${item.credit || 'assinante'}`}>▶</button>
               )}
             </>
-          ) : <img src={item.poster} alt="" loading="lazy" decoding="async" />
+          ) : <FramedImage media={item} src={item.poster} alt="" loading="lazy" />
         ) : (
-          <img src={item.url} alt={front ? label(item) : ''} loading={front ? 'eager' : 'lazy'} decoding="async" />
+          <FramedImage media={item} src={item.url} alt={front ? label(item) : ''} loading={front ? 'eager' : 'lazy'} />
         )}
       </div>
       <figcaption>

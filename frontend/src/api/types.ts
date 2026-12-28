@@ -259,6 +259,9 @@ export interface CommunityMediaItem {
   credit: string;
   width: number | null;
   height: number | null;
+  fit: 'auto' | 'cover' | 'contain';
+  focus_x: number;
+  focus_y: number;
 }
 
 export interface CommunityMediaResponse {

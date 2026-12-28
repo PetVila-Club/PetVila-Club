@@ -58,6 +58,21 @@ def kind_of(f) -> str:
     raise DomainError("Envie uma foto (JPG, PNG, WebP) ou um vídeo (MP4, MOV, WebM).")
 
 
+def framing_from(data) -> dict:
+    """Enquadramento escolhido no envio (multipart). Sem escolha, ou com valor estranho, fica no automático."""
+    fit = data.get("fit")
+    if fit not in (CommunityMedia.Fit.COVER, CommunityMedia.Fit.CONTAIN):
+        return {}
+
+    def pct(key: str) -> int:
+        try:
+            return min(100, max(0, round(float(data.get(key, 50)))))
+        except (TypeError, ValueError, OverflowError):
+            return 50
+
+    return {"fit": fit, "focus_x": pct("focus_x"), "focus_y": pct("focus_y")}
+
+
 def _photo_bytes(f) -> tuple[bytes, int, int]:
     from PIL import Image, ImageOps, UnidentifiedImageError
 

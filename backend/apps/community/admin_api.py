@@ -42,8 +42,8 @@ class AdminMediaSerializer(serializers.ModelSerializer):
                   "status_label", "rejection_reason", "show_in_store", "in_store", "position", "customer",
                   "customer_name", "customer_email", "dog", "dog_name", "reviewed_by_name", "reviewed_at",
                   "consent_accepted_at", "consent_version", "consent_store", "consent_social", "consent_note",
-                  "processing", "processing_error", "width", "height", "duration_seconds", "size_bytes",
-                  "likes", "created_at", "updated_at"]
+                  "processing", "processing_error", "width", "height", "fit", "focus_x", "focus_y",
+                  "duration_seconds", "size_bytes", "likes", "created_at", "updated_at"]
         read_only_fields = ["kind", "source", "status", "rejection_reason", "position", "customer", "dog",
                             "reviewed_at", "consent_accepted_at", "consent_version", "processing", "processing_error",
                             "width", "height", "duration_seconds", "size_bytes"]
@@ -123,6 +123,7 @@ class CommunityMediaViewSet(viewsets.ModelViewSet):
             consent_accepted_at=timezone.now(), consent_version=TEAM_CONSENT_VERSION, consent_store=True,
             consent_social=_bool(request.data.get("consent_social")),
             consent_note=(request.data.get("consent_note") or "").strip()[:200],
+            **services.framing_from(request.data),
         )
         with transaction.atomic():
             services.save_upload(media, f)

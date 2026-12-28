@@ -1,0 +1,14 @@
+/* Encaixe das fotos da Vila na moldura (carrossel da loja, /admin e Minha Vila). */
+img.framed-bg.framed-bg { position: absolute; inset: -8%; width: 116%; height: 116%; max-width: none; object-fit: cover; filter: blur(16px) brightness(.9); }
+.framing { display: grid; gap: .6rem; width: 100%; max-width: 16rem; }
+.framing .framing__frame { position: relative; overflow: hidden; width: 100%; border: .5rem solid #fffaf3; border-radius: 4px; background: #f4ece2; box-shadow: 0 1px 0 #562a2214, 4px 6px 0 #562a221a; user-select: none; box-sizing: content-box; margin-inline: 0; max-width: calc(100% - 1rem); }
+.framing .framing__frame img { display: block; width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0; }
+.framing__frame.is-movable { cursor: grab; touch-action: none; }
+.framing__frame.is-movable:active { cursor: grabbing; }
+.framing__modes { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+.framing__modes button { padding: .5rem .4rem; border: 1.5px solid #562a2255; border-radius: .6rem; background: transparent; color: #562a22; font: inherit; font-size: .8rem; font-weight: 700; line-height: 1.15; cursor: pointer; }
+.framing__modes button[aria-pressed="true"] { background: #562a22; border-color: #562a22; color: #ffe1bc; }
+.framing__modes button:focus-visible { outline: 3px solid #e25d28; outline-offset: 2px; }
+.framing__range { display: grid; gap: .3rem; font-size: .8rem; }
+.framing__range input { width: 100%; padding: 0; accent-color: #e25d28; }
+.framing__hint { font-size: .85rem; margin: 0; }

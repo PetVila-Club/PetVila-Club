@@ -486,6 +486,7 @@ img.adm-photo { width: 112px; object-fit: cover; }
 .adm-moment.is-off { opacity: .6; }
 .adm-moment__thumb { position: relative; aspect-ratio: 4 / 5; padding: .5rem .5rem 1.6rem; background: #fffaf3; border-radius: 4px; box-shadow: 0 1px 0 #562a2214, 4px 6px 0 #562a221a; }
 .adm-moment__thumb img, .adm-moment__thumb video { width: 100%; height: 100%; object-fit: cover; border-radius: 2px; display: block; }
+.adm-moment__pic { position: relative; height: 100%; overflow: hidden; border-radius: 2px; }
 .adm-moment__wait { display: flex; align-items: center; justify-content: center; gap: .4rem; height: 100%; background: #f4ece2; font-size: .8rem; text-align: center; padding: .5rem; }
 .adm-moment__kind { position: absolute; left: .9rem; top: .9rem; background: #301f03cc; color: #ffe1bc; font-size: .7rem; font-weight: 700; padding: .15rem .5rem; border-radius: 99px; }
 .adm-moment__info { display: grid; gap: .2rem; }
